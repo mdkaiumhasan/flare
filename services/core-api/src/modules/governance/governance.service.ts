@@ -8,16 +8,27 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { createHash, createPublicKey, randomUUID, verify as cryptoVerify } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  createPublicKey,
+  randomUUID,
+  verify as cryptoVerify,
+} from 'node:crypto';
 import {
   NuclearApprovalStatus,
   StaffRole,
   type StaffRoleCode,
 } from '@flare/proto';
-import { verifyMerkleAuditChain } from '@flare/shared';
+import { constantTimeTokenEqual, verifyMerkleAuditChain } from '@flare/shared';
+import type { CoreApiConfig } from '../../common/config.js';
 import { NatsEventBusService } from '../../common/nats-bus.service.js';
 import { TelemetryService } from '../../common/telemetry.js';
 import { CORE_CONTROL_STORE, type CoreControlStore } from '../../store/core-store.interface.js';
+import { CORE_API_CONFIG } from '../auth/auth.service.js';
+
+const MAX_CONSUMED_STAFF_NONCES = 10_000;
+const STAFF_SIG_MAX_SKEW_MS = 60_000;
 
 const ROLE_NAME_BY_CODE: Readonly<Record<number, string>> = {
   [StaffRole.STAFF_ROLE_FOUNDER_SOVEREIGN]: 'FOUNDER_SOVEREIGN',
@@ -55,36 +66,38 @@ const ACTION_ALLOWED_ROLES: Readonly<Record<string, ReadonlySet<StaffRoleCode>>>
   ]),
 };
 
+/**
+ * Recursively sorts object keys at every nesting depth for deterministic SHA-256 hashing.
+ */
+export function canonicalJsonStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJsonStringify(item)).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const sortedKeys = Object.keys(obj).sort();
+  const pairs = sortedKeys.map(
+    (k) => `${JSON.stringify(k)}:${canonicalJsonStringify(obj[k])}`,
+  );
+  return `{${pairs.join(',')}}`;
+}
+
 @Injectable()
 export class GovernanceService {
+  private readonly consumedStaffNonces = new Map<string, number>();
+
   constructor(
     @Inject(CORE_CONTROL_STORE) private readonly store: CoreControlStore,
+    @Inject(CORE_API_CONFIG) private readonly config: CoreApiConfig,
     private readonly nats: NatsEventBusService,
     private readonly telemetry: TelemetryService,
   ) {}
 
-  async registerStaffPrincipal(
-    params: {
-      staffId: string;
-      handle: string;
-      role: StaffRoleCode;
-      passkeyPublicKeyPem: string;
-    },
-    nowUnixMs = Date.now(),
-  ) {
-    if (!ROLE_NAME_BY_CODE[params.role]) {
-      throw new BadRequestException('INVALID_STAFF_ROLE');
-    }
-    return this.store.upsertStaffPrincipal({
-      staffId: params.staffId,
-      handle: params.handle,
-      role: params.role,
-      passkeyPublicKeyPem: params.passkeyPublicKeyPem,
-      isActive: true,
-      createdAtUnixMs: nowUnixMs,
-    });
-  }
-
+  /**
+   * Supports both Ed25519 and Apple Secure Enclave / YubiKey ES256 (ECDSA P-256) staff hardware keys.
+   */
   private verifyStaffSignature(
     publicKeyPem: string,
     canonicalMessage: string,
@@ -92,37 +105,159 @@ export class GovernanceService {
   ): boolean {
     try {
       const pubKey = createPublicKey(publicKeyPem);
-      return cryptoVerify(
-        null,
-        Buffer.from(canonicalMessage, 'utf8'),
-        pubKey,
-        Buffer.from(signatureBase64Url, 'base64url'),
-      );
+      const keyType = pubKey.asymmetricKeyType;
+      const data = Buffer.from(canonicalMessage, 'utf8');
+      const sig = Buffer.from(signatureBase64Url, 'base64url');
+      if (keyType === 'ed25519') {
+        return cryptoVerify(null, data, pubKey, sig);
+      }
+      if (keyType === 'ec') {
+        return cryptoVerify('sha256', data, pubKey, sig);
+      }
+      return false;
     } catch {
       return false;
     }
   }
 
-  private canonicalPayloadHash(payload: Record<string, unknown>): string {
-    const sortedKeys = Object.keys(payload).sort();
-    const normalized: Record<string, unknown> = {};
-    for (const k of sortedKeys) {
-      normalized[k] = payload[k];
+  private assertFreshStaffNonce(
+    staffId: string,
+    nonce: string,
+    signedAtUnixMs: number,
+    nowUnixMs: number,
+  ): void {
+    if (Math.abs(nowUnixMs - signedAtUnixMs) > STAFF_SIG_MAX_SKEW_MS) {
+      throw new UnauthorizedException('STAFF_SIGNATURE_TIMESTAMP_EXPIRED');
     }
-    return createHash('sha256').update(JSON.stringify(normalized), 'utf8').digest('hex');
+    if (this.consumedStaffNonces.size >= MAX_CONSUMED_STAFF_NONCES) {
+      for (const [k, exp] of this.consumedStaffNonces.entries()) {
+        if (nowUnixMs > exp) this.consumedStaffNonces.delete(k);
+      }
+      while (this.consumedStaffNonces.size >= MAX_CONSUMED_STAFF_NONCES) {
+        const first = this.consumedStaffNonces.keys().next().value;
+        if (first === undefined) break;
+        this.consumedStaffNonces.delete(first);
+      }
+    }
+    const compositeKey = `${staffId}:${nonce}`;
+    if (this.consumedStaffNonces.has(compositeKey)) {
+      this.telemetry.increment('flare_staff_replay_attacks_blocked_total');
+      throw new ConflictException('STAFF_SIGNATURE_REPLAY_DETECTED');
+    }
+    this.consumedStaffNonces.set(compositeKey, nowUnixMs + STAFF_SIG_MAX_SKEW_MS * 2);
+  }
+
+  private canonicalPayloadHash(payload: Record<string, unknown>): string {
+    return createHash('sha256').update(canonicalJsonStringify(payload), 'utf8').digest('hex');
   }
 
   /**
-   * Step 1 of Two-Key Nuclear Protocol:
-   * Initiator signs proposal with hardware Passkey. Action NEVER executes with 1 key;
-   * enters PENDING_SECOND_KEY for a strict 5-minute window.
+   * Zero-Trust Staff Registration:
+   * - Genesis principal (when count === 0) MUST present valid SOVEREIGN_BOOTSTRAP_SECRET HMAC and role === FOUNDER_SOVEREIGN.
+   * - All subsequent staff principals MUST be cryptographically signed by an existing active FOUNDER_SOVEREIGN.
    */
+  async registerStaffPrincipal(
+    params: {
+      staffId: string;
+      handle: string;
+      role: StaffRoleCode;
+      passkeyPublicKeyPem: string;
+      bootstrapTokenHmac?: string;
+      authorizerStaffId?: string;
+      nonce?: string;
+      signedAtUnixMs?: number;
+      authorizerPasskeySig?: string;
+    },
+    nowUnixMs = Date.now(),
+  ) {
+    if (!ROLE_NAME_BY_CODE[params.role]) {
+      throw new BadRequestException('INVALID_STAFF_ROLE');
+    }
+
+    const pubKeyHash = createHash('sha256')
+      .update(params.passkeyPublicKeyPem.trim(), 'utf8')
+      .digest('hex');
+    const existingCount = await this.store.countStaffPrincipals();
+
+    let auditActorId: string;
+    if (existingCount === 0) {
+      if (params.role !== StaffRole.STAFF_ROLE_FOUNDER_SOVEREIGN) {
+        throw new ForbiddenException('GENESIS_PRINCIPAL_MUST_BE_FOUNDER_SOVEREIGN');
+      }
+      if (!params.bootstrapTokenHmac) {
+        throw new UnauthorizedException('GENESIS_BOOTSTRAP_TOKEN_REQUIRED');
+      }
+      const expectedBootstrap = createHmac(
+        'sha256',
+        Buffer.from(this.config.SOVEREIGN_BOOTSTRAP_SECRET, 'hex'),
+      )
+        .update(`bootstrap-genesis:v1:${params.staffId}:${params.handle}:${pubKeyHash}`, 'utf8')
+        .digest('hex');
+      if (!constantTimeTokenEqual(expectedBootstrap, params.bootstrapTokenHmac)) {
+        throw new UnauthorizedException('INVALID_GENESIS_BOOTSTRAP_TOKEN');
+      }
+      auditActorId = params.staffId;
+    } else {
+      if (
+        !params.authorizerStaffId ||
+        !params.nonce ||
+        params.signedAtUnixMs === undefined ||
+        !params.authorizerPasskeySig
+      ) {
+        throw new UnauthorizedException('FOUNDER_SOVEREIGN_AUTHORIZATION_REQUIRED');
+      }
+      const authorizer = await this.store.getStaffPrincipal(params.authorizerStaffId);
+      if (!authorizer || !authorizer.isActive) {
+        throw new UnauthorizedException('AUTHORIZER_STAFF_NOT_ACTIVE');
+      }
+      if (authorizer.role !== StaffRole.STAFF_ROLE_FOUNDER_SOVEREIGN) {
+        throw new ForbiddenException('ONLY_FOUNDER_SOVEREIGN_MAY_APPOINT_STAFF');
+      }
+
+      const canonicalAuthMsg = `staff-appoint:v1:${params.staffId}:${params.handle}:${params.role}:${pubKeyHash}:${params.nonce}:${params.signedAtUnixMs}`;
+      if (
+        !this.verifyStaffSignature(
+          authorizer.passkeyPublicKeyPem,
+          canonicalAuthMsg,
+          params.authorizerPasskeySig,
+        )
+      ) {
+        throw new UnauthorizedException('AUTHORIZER_PASSKEY_SIGNATURE_INVALID');
+      }
+      this.assertFreshStaffNonce(authorizer.staffId, params.nonce, params.signedAtUnixMs, nowUnixMs);
+      auditActorId = authorizer.staffId;
+    }
+
+    const created = await this.store.upsertStaffPrincipal({
+      staffId: params.staffId,
+      handle: params.handle,
+      role: params.role,
+      passkeyPublicKeyPem: params.passkeyPublicKeyPem,
+      isActive: true,
+      createdAtUnixMs: nowUnixMs,
+    });
+
+    await this.store.appendMerkleAuditRecord({
+      timestampUnixMs: nowUnixMs,
+      actorStaffId: auditActorId,
+      staffRole: 'FOUNDER_SOVEREIGN',
+      actionCode: 'REGISTER_STAFF_PRINCIPAL',
+      targetScope: `staff:${params.staffId}:${ROLE_NAME_BY_CODE[params.role]}`,
+      cosignerStaffId: '',
+      payloadSha256: pubKeyHash,
+    });
+
+    return created;
+  }
+
   async proposeNuclearDirective(
     params: {
       actionCode: string;
       targetScope: string;
       payload: Record<string, unknown>;
       initiatorStaffId: string;
+      nonce: string;
+      signedAtUnixMs: number;
       initiatorPasskeySig: string;
     },
     nowUnixMs = Date.now(),
@@ -141,13 +276,14 @@ export class GovernanceService {
     }
 
     const payloadSha256 = this.canonicalPayloadHash(params.payload);
-    const canonicalMsg = `nuclear-propose:v1:${params.actionCode}:${params.targetScope}:${payloadSha256}`;
+    const canonicalMsg = `nuclear-propose:v1:${params.actionCode}:${params.targetScope}:${payloadSha256}:${params.nonce}:${params.signedAtUnixMs}`;
     if (!this.verifyStaffSignature(staff.passkeyPublicKeyPem, canonicalMsg, params.initiatorPasskeySig)) {
       throw new UnauthorizedException('INITIATOR_PASSKEY_SIGNATURE_INVALID');
     }
+    this.assertFreshStaffNonce(staff.staffId, params.nonce, params.signedAtUnixMs, nowUnixMs);
 
     const directiveId = randomUUID();
-    const expiresAtUnixMs = nowUnixMs + 300_000; // Strict 5-minute window
+    const expiresAtUnixMs = nowUnixMs + 300_000;
 
     const directive = await this.store.createNuclearDirective({
       directiveId,
@@ -181,14 +317,12 @@ export class GovernanceService {
     return directive;
   }
 
-  /**
-   * Step 2 of Two-Key Nuclear Protocol:
-   * Distinct second authorized senior staff member cosigns with their hardware Passkey.
-   */
   async cosignNuclearDirective(
     params: {
       directiveId: string;
       cosignerStaffId: string;
+      nonce: string;
+      signedAtUnixMs: number;
       cosignerPasskeySig: string;
     },
     nowUnixMs = Date.now(),
@@ -225,10 +359,11 @@ export class GovernanceService {
       throw new ForbiddenException('COSIGNER_ROLE_NOT_AUTHORIZED_FOR_ACTION');
     }
 
-    const canonicalCosignMsg = `nuclear-cosign:v1:${directive.directiveId}:${directive.actionCode}:${directive.targetScope}:${directive.payloadSha256}`;
+    const canonicalCosignMsg = `nuclear-cosign:v1:${directive.directiveId}:${directive.actionCode}:${directive.targetScope}:${directive.payloadSha256}:${params.nonce}:${params.signedAtUnixMs}`;
     if (!this.verifyStaffSignature(cosigner.passkeyPublicKeyPem, canonicalCosignMsg, params.cosignerPasskeySig)) {
       throw new UnauthorizedException('COSIGNER_PASSKEY_SIGNATURE_INVALID');
     }
+    this.assertFreshStaffNonce(cosigner.staffId, params.nonce, params.signedAtUnixMs, nowUnixMs);
 
     const executed = await this.store.finalizeNuclearDirective({
       directiveId: directive.directiveId,
@@ -275,6 +410,8 @@ export class GovernanceService {
       directiveId: string;
       reviewerStaffId: string;
       reason: string;
+      nonce: string;
+      signedAtUnixMs: number;
       reviewerPasskeySig: string;
     },
     nowUnixMs = Date.now(),
@@ -296,10 +433,11 @@ export class GovernanceService {
       throw new ForbiddenException('REVIEWER_ROLE_NOT_AUTHORIZED_FOR_ACTION');
     }
 
-    const canonicalRejectMsg = `nuclear-reject:v1:${directive.directiveId}:${params.reason}`;
+    const canonicalRejectMsg = `nuclear-reject:v1:${directive.directiveId}:${params.reason}:${params.nonce}:${params.signedAtUnixMs}`;
     if (!this.verifyStaffSignature(reviewer.passkeyPublicKeyPem, canonicalRejectMsg, params.reviewerPasskeySig)) {
       throw new UnauthorizedException('REVIEWER_PASSKEY_SIGNATURE_INVALID');
     }
+    this.assertFreshStaffNonce(reviewer.staffId, params.nonce, params.signedAtUnixMs, nowUnixMs);
 
     const rejected = await this.store.finalizeNuclearDirective({
       directiveId: directive.directiveId,
@@ -326,15 +464,13 @@ export class GovernanceService {
     };
   }
 
-  /**
-   * Tactical Trust & Safety Enclave Ban Hammer:
-   * Cryptographically signed by TRUST_SAFETY or FOUNDER_SOVEREIGN; revokes sessions & blocks device hardware ID.
-   */
   async banHardwareEnclave(
     params: {
       actorStaffId: string;
       deviceEnclaveId: string;
       reason: string;
+      nonce: string;
+      signedAtUnixMs: number;
       staffPasskeySig: string;
     },
     nowUnixMs = Date.now(),
@@ -348,10 +484,11 @@ export class GovernanceService {
       throw new ForbiddenException('ROLE_NOT_AUTHORIZED_FOR_ENCLAVE_BAN');
     }
 
-    const canonicalMsg = `enclave-ban:v1:${params.deviceEnclaveId}:${params.reason}`;
+    const canonicalMsg = `enclave-ban:v1:${params.deviceEnclaveId}:${params.reason}:${params.nonce}:${params.signedAtUnixMs}`;
     if (!this.verifyStaffSignature(staff.passkeyPublicKeyPem, canonicalMsg, params.staffPasskeySig)) {
       throw new UnauthorizedException('STAFF_PASSKEY_SIGNATURE_INVALID');
     }
+    this.assertFreshStaffNonce(staff.staffId, params.nonce, params.signedAtUnixMs, nowUnixMs);
 
     await this.store.banHardwareEnclave(params.deviceEnclaveId, params.reason);
     const payloadHash = createHash('sha256').update(canonicalMsg, 'utf8').digest('hex');
@@ -380,7 +517,10 @@ export class GovernanceService {
     };
   }
 
-  async verifyFullAuditLedger() {
+  /**
+   * Public Zero-Leak Cryptographic Integrity Proof (exposes zero internal staff IDs or scopes).
+   */
+  async verifyPublicAuditIntegritySummary() {
     const chain = await this.store.getMerkleAuditChain();
     const verification = verifyMerkleAuditChain(chain);
     const headHash = chain.length > 0 ? chain[chain.length - 1]?.entryHash ?? null : null;
@@ -389,6 +529,37 @@ export class GovernanceService {
       tamperedIndex: verification.tamperedIndex,
       entryCount: chain.length,
       headHash,
+    };
+  }
+
+  /**
+   * Authenticated Staff-Only Full Merkle Audit Explorer.
+   */
+  async getAuthenticatedAuditRecords(
+    params: {
+      staffId: string;
+      nonce: string;
+      signedAtUnixMs: number;
+      staffPasskeySig: string;
+    },
+    nowUnixMs = Date.now(),
+  ) {
+    const staff = await this.store.getStaffPrincipal(params.staffId);
+    if (!staff || !staff.isActive) {
+      throw new UnauthorizedException('STAFF_PRINCIPAL_NOT_ACTIVE');
+    }
+    const msg = `audit-read:v1:${params.staffId}:${params.nonce}:${params.signedAtUnixMs}`;
+    if (!this.verifyStaffSignature(staff.passkeyPublicKeyPem, msg, params.staffPasskeySig)) {
+      throw new UnauthorizedException('STAFF_PASSKEY_SIGNATURE_INVALID');
+    }
+    this.assertFreshStaffNonce(staff.staffId, params.nonce, params.signedAtUnixMs, nowUnixMs);
+
+    const chain = await this.store.getMerkleAuditChain();
+    const verification = verifyMerkleAuditChain(chain);
+    return {
+      valid: verification.valid,
+      tamperedIndex: verification.tamperedIndex,
+      entryCount: chain.length,
       records: chain,
     };
   }

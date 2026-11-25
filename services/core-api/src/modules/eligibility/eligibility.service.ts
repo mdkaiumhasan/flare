@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -24,8 +25,22 @@ const FORBIDDEN_RAW_ID_KEYS = new Set([
   'biometricTemplate',
 ]);
 
+const MAX_CAMPUS_OTP_FAILED_ATTEMPTS = 5;
+const MAX_TRACKED_CAMPUS_TICKETS = 10_000;
+
+interface FailedOtpAttemptState {
+  count: number;
+  expiresAtUnixMs: number;
+}
+
 @Injectable()
 export class EligibilityService {
+  /**
+   * Bounded online brute-force limiter for 6-digit Campus OTPs.
+   * Keyed by SHA-256(challengeTicket) so raw tickets never sit in memory.
+   */
+  private readonly failedOtpAttempts = new Map<string, FailedOtpAttemptState>();
+
   constructor(
     @Inject(CORE_CONTROL_STORE) private readonly store: CoreControlStore,
     @Inject(CORE_API_CONFIG) private readonly config: CoreApiConfig,
@@ -156,6 +171,13 @@ export class EligibilityService {
       throw new UnauthorizedException('CAMPUS_OTP_EXPIRED');
     }
 
+    const ticketKey = createHash('sha256').update(params.challengeTicket, 'utf8').digest('hex');
+    const attemptState = this.failedOtpAttempts.get(ticketKey);
+    if (attemptState && attemptState.count >= MAX_CAMPUS_OTP_FAILED_ATTEMPTS) {
+      this.telemetry.increment('flare_campus_otp_bruteforce_blocked_total');
+      throw new HttpException('CAMPUS_OTP_ATTEMPTS_EXHAUSTED', 429);
+    }
+
     const expectedSig = this.computeCampusTicketMac(
       userId,
       campusDomain,
@@ -164,8 +186,10 @@ export class EligibilityService {
       expiresAtUnixMs,
     );
     if (!constantTimeTokenEqual(expectedSig, ticketSig)) {
+      this.recordFailedOtpAttempt(ticketKey, expiresAtUnixMs, nowUnixMs);
       throw new UnauthorizedException('CAMPUS_OTP_INVALID');
     }
+    this.failedOtpAttempts.delete(ticketKey);
 
     const existingClaim = await this.store.findCampusByEmailHash(blindedEmailHash);
     if (existingClaim && existingClaim.userId !== userId) {
@@ -192,6 +216,25 @@ export class EligibilityService {
       campusDomain: updated.campusDomain,
       ringStatus: 'UNLOCKED',
     };
+  }
+
+  private recordFailedOtpAttempt(ticketKey: string, expiresAtUnixMs: number, nowUnixMs: number): void {
+    const existing = this.failedOtpAttempts.get(ticketKey);
+    if (existing) {
+      existing.count += 1;
+      return;
+    }
+    if (this.failedOtpAttempts.size >= MAX_TRACKED_CAMPUS_TICKETS) {
+      for (const [key, state] of this.failedOtpAttempts) {
+        if (state.expiresAtUnixMs < nowUnixMs) this.failedOtpAttempts.delete(key);
+      }
+      while (this.failedOtpAttempts.size >= MAX_TRACKED_CAMPUS_TICKETS) {
+        const oldestKey = this.failedOtpAttempts.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.failedOtpAttempts.delete(oldestKey);
+      }
+    }
+    this.failedOtpAttempts.set(ticketKey, { count: 1, expiresAtUnixMs });
   }
 
   private computeBlindedEmailHash(normalizedEmail: string): string {

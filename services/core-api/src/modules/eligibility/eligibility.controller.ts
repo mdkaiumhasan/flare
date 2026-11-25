@@ -25,15 +25,14 @@ export class EligibilityController {
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: unknown,
   ) {
-    const claims = this.auth.verifyAccessToken(authHeader);
+    const claims = await this.auth.verifyActiveSessionPrincipal(authHeader);
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       throw new BadRequestException('INVALID_AGE_ASSURANCE_BODY');
     }
-    const result = await this.eligibility.verifyZeroKnowledgeAdultClaim(
+    return this.eligibility.verifyZeroKnowledgeAdultClaim(
       claims.sub,
       body as Record<string, unknown>,
     );
-    return result;
   }
 
   @Post('campus/challenge')
@@ -42,7 +41,7 @@ export class EligibilityController {
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: unknown,
   ) {
-    const claims = this.auth.verifyAccessToken(authHeader);
+    const claims = await this.auth.verifyActiveSessionPrincipal(authHeader);
     const parsed = CampusChallengeSchema.safeParse(body);
     if (!parsed.success) {
       throw new BadRequestException('INVALID_STUDENT_EMAIL');
@@ -56,7 +55,7 @@ export class EligibilityController {
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: unknown,
   ) {
-    const claims = this.auth.verifyAccessToken(authHeader);
+    const claims = await this.auth.verifyActiveSessionPrincipal(authHeader);
     const parsed = CampusVerifySchema.safeParse(body);
     if (!parsed.success) {
       throw new BadRequestException('INVALID_CAMPUS_OTP_PAYLOAD');

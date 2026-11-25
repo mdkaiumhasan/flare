@@ -8,11 +8,13 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { CoreApiAppModule, type CoreApiModuleOptions } from './app.module.js';
-import { loadCoreApiConfig } from './common/config.js';
+import { loadCoreApiConfig, parseCorsAllowedOrigins } from './common/config.js';
+import { createTraceparent, parseTraceparent } from './common/trace-context.js';
 
 export async function createCoreApiFastifyApp(
   options: CoreApiModuleOptions = {},
 ): Promise<NestFastifyApplication> {
+  const resolvedConfig = options.config ?? loadCoreApiConfig();
   const adapter = new FastifyAdapter({
     logger: false,
     bodyLimit: 262_144, // 256 KB strict JSON control-plane limit
@@ -29,9 +31,19 @@ export async function createCoreApiFastifyApp(
   );
 
   app.enableCors({
-    origin: true,
+    origin: parseCorsAllowedOrigins(resolvedConfig.CORS_ALLOWED_ORIGINS),
     credentials: true,
   });
+
+  // W3C Trace Context propagation (OpenTelemetry wire-compatible).
+  // Full OpenTelemetry SDK + OTLP exporter is wired in Phase 12.
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .addHook('onRequest', async (request, reply) => {
+      const incoming = parseTraceparent(request.headers['traceparent']);
+      reply.header('traceparent', createTraceparent(incoming?.traceId, incoming?.flags ?? '01'));
+    });
 
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
@@ -59,6 +71,8 @@ export * from './app.module.js';
 export * from './common/config.js';
 export * from './common/nats-bus.service.js';
 export * from './common/telemetry.js';
+export * from './common/trace-context.js';
+export * from './modules/governance/governance.service.js';
 export * from './store/core-store.interface.js';
 export * from './store/in-memory-core.store.js';
 export * from './store/postgres-core.store.js';

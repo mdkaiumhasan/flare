@@ -34,7 +34,7 @@ export class PrivacyController {
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: unknown,
   ) {
-    const claims = this.auth.verifyAccessToken(authHeader);
+    const claims = await this.auth.verifyActiveSessionPrincipal(authHeader);
     const parsed = RecordConsentSchema.safeParse(body);
     if (!parsed.success) {
       throw new BadRequestException('INVALID_PRIVACY_CONSENT_PAYLOAD');
@@ -44,7 +44,7 @@ export class PrivacyController {
 
   @Get('export')
   async exportMyData(@Headers('authorization') authHeader: string | undefined) {
-    const claims = this.auth.verifyAccessToken(authHeader);
+    const claims = await this.auth.verifyActiveSessionPrincipal(authHeader);
     return this.privacy.exportTransparencyDossier(claims.sub);
   }
 
@@ -54,7 +54,7 @@ export class PrivacyController {
     @Headers('authorization') authHeader: string | undefined,
     @Body() body: unknown,
   ) {
-    const claims = this.auth.verifyAccessToken(authHeader);
+    const claims = await this.auth.verifyActiveSessionPrincipal(authHeader);
     const parsed = ShredRequestSchema.safeParse(body);
     if (!parsed.success) {
       throw new BadRequestException('IRREVERSIBLE_SHRED_CONFIRMATION_REQUIRED');

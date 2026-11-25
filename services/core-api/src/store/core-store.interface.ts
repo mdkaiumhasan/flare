@@ -23,6 +23,13 @@ export interface UserEntity {
   readonly shreddedAtUnixMs: number | null;
 }
 
+export interface OidcIdentityEntity {
+  readonly providerSubjectHash: string;
+  readonly provider: 'apple' | 'google';
+  readonly userId: string;
+  readonly linkedAtUnixMs: number;
+}
+
 export interface PasskeyCredentialEntity {
   readonly credentialId: string;
   readonly userId: string;
@@ -37,7 +44,7 @@ export interface PasskeyCredentialEntity {
 
 export interface DeviceAttestationEntity {
   readonly deviceEnclaveId: string;
-  readonly userId: string;
+  readonly userId: string | null;
   readonly platform: AttestationPlatform;
   readonly enclavePublicKeyPem: string;
   readonly assertionCounter: number;
@@ -117,6 +124,9 @@ export interface CoreControlStore {
   assignUserCampusDomain(membership: CampusMembershipEntity): Promise<UserEntity>;
   findCampusByEmailHash(blindedHash: string): Promise<CampusMembershipEntity | null>;
 
+  findOidcIdentity(providerSubjectHash: string): Promise<OidcIdentityEntity | null>;
+  linkOidcIdentity(identity: OidcIdentityEntity): Promise<void>;
+
   savePasskey(cred: PasskeyCredentialEntity): Promise<void>;
   getPasskeyById(credentialId: string): Promise<PasskeyCredentialEntity | null>;
   updatePasskeySignCount(credentialId: string, nextSignCount: number, usedAtUnixMs: number): Promise<void>;
@@ -137,6 +147,7 @@ export interface CoreControlStore {
   executeCryptoShred(receipt: CryptoShreddingReceiptEntity): Promise<CryptoShreddingReceiptEntity>;
   getCryptoShredReceipt(userId: string): Promise<CryptoShreddingReceiptEntity | null>;
 
+  countStaffPrincipals(): Promise<number>;
   upsertStaffPrincipal(staff: StaffPrincipalEntity): Promise<StaffPrincipalEntity>;
   getStaffPrincipal(staffId: string): Promise<StaffPrincipalEntity | null>;
 

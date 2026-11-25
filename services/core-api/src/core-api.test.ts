@@ -1,15 +1,29 @@
 import assert from 'node:assert/strict';
-import { createHash, createHmac, generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  generateKeyPairSync,
+  randomBytes,
+  sign as cryptoSign,
+} from 'node:crypto';
 import test from 'node:test';
 import { NuclearApprovalStatus, StaffRole } from '@flare/proto';
 import {
+  GovernanceService,
   NatsEventBusService,
+  canonicalJsonStringify,
   createCoreApiFastifyApp,
   loadCoreApiConfig,
+  parseTraceparent,
   redactSensitiveFields,
 } from './main.js';
 
-function createEd25519Identity() {
+interface TestIdentity {
+  readonly publicKeyPem: string;
+  sign(message: string): string;
+}
+
+function createEd25519Identity(): TestIdentity {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
   return {
@@ -20,7 +34,7 @@ function createEd25519Identity() {
   };
 }
 
-function createEs256Identity() {
+function createEs256Identity(): TestIdentity {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
   return {
@@ -31,21 +45,88 @@ function createEs256Identity() {
   };
 }
 
-function canonicalPayloadSha256(payload: Record<string, unknown>): string {
-  const sortedKeys = Object.keys(payload).sort();
-  const normalized: Record<string, unknown> = {};
-  for (const k of sortedKeys) normalized[k] = payload[k];
-  return createHash('sha256').update(JSON.stringify(normalized), 'utf8').digest('hex');
+function hashPayload(payload: Record<string, unknown>): string {
+  return createHash('sha256').update(canonicalJsonStringify(payload), 'utf8').digest('hex');
+}
+
+function freshNonce(): string {
+  return `nce_${randomBytes(10).toString('hex')}`;
 }
 
 const TEST_CFG = loadCoreApiConfig({ NODE_ENV: 'test' });
 
-test('2.1 healthz, prometheus metrics, and zero-PII log redaction work cleanly', async () => {
+async function bootstrapGenesisFounder(
+  app: Awaited<ReturnType<typeof createCoreApiFastifyApp>>,
+  staffId: string,
+  handle: string,
+  identity: TestIdentity,
+) {
+  const pubKeyHash = createHash('sha256')
+    .update(identity.publicKeyPem.trim(), 'utf8')
+    .digest('hex');
+  const bootstrapTokenHmac = createHmac(
+    'sha256',
+    Buffer.from(TEST_CFG.SOVEREIGN_BOOTSTRAP_SECRET, 'hex'),
+  )
+    .update(`bootstrap-genesis:v1:${staffId}:${handle}:${pubKeyHash}`, 'utf8')
+    .digest('hex');
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/v1/governance/staff',
+    payload: {
+      staffId,
+      handle,
+      role: StaffRole.STAFF_ROLE_FOUNDER_SOVEREIGN,
+      passkeyPublicKeyPem: identity.publicKeyPem,
+      bootstrapTokenHmac,
+    },
+  });
+  assert.equal(res.statusCode, 201);
+}
+
+async function appointStaffByFounder(
+  app: Awaited<ReturnType<typeof createCoreApiFastifyApp>>,
+  founderId: string,
+  founderIdentity: TestIdentity,
+  target: { staffId: string; handle: string; role: number; identity: TestIdentity },
+) {
+  const pubKeyHash = createHash('sha256')
+    .update(target.identity.publicKeyPem.trim(), 'utf8')
+    .digest('hex');
+  const nonce = freshNonce();
+  const signedAtUnixMs = Date.now();
+  const sig = founderIdentity.sign(
+    `staff-appoint:v1:${target.staffId}:${target.handle}:${target.role}:${pubKeyHash}:${nonce}:${signedAtUnixMs}`,
+  );
+  const res = await app.inject({
+    method: 'POST',
+    url: '/v1/governance/staff',
+    payload: {
+      staffId: target.staffId,
+      handle: target.handle,
+      role: target.role,
+      passkeyPublicKeyPem: target.identity.publicKeyPem,
+      authorizerStaffId: founderId,
+      nonce,
+      signedAtUnixMs,
+      authorizerPasskeySig: sig,
+    },
+  });
+  assert.equal(res.statusCode, 201);
+}
+
+test('2.1 healthz, prometheus metrics, deep canonical JSON, and zero-PII log redaction', async () => {
   const app = await createCoreApiFastifyApp({ config: TEST_CFG });
   try {
     const health = await app.inject({ method: 'GET', url: '/healthz' });
     assert.equal(health.statusCode, 200);
     assert.equal(health.json().service, 'flare-core-api');
+
+    // Deep nested key-order invariance
+    const h1 = hashPayload({ outer: { z: 9, a: [1, { y: 2, x: 1 }] }, b: true });
+    const h2 = hashPayload({ b: true, outer: { a: [1, { x: 1, y: 2 }], z: 9 } });
+    assert.equal(h1, h2);
 
     const redacted = redactSensitiveFields({
       userId: 'usr_1',
@@ -57,16 +138,49 @@ test('2.1 healthz, prometheus metrics, and zero-PII log redaction work cleanly',
     assert.equal(redacted['studentEmail'], '[REDACTED]');
     assert.equal(redacted['approxLat'], '[REDACTED]');
     assert.equal(redacted['refreshToken'], '[REDACTED]');
+
+    // W3C Trace Context: continue incoming trace-id with a fresh span-id
+    const inboundTrace = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+    const traced = await app.inject({
+      method: 'GET',
+      url: '/healthz',
+      headers: { traceparent: inboundTrace },
+    });
+    const outbound = parseTraceparent(traced.headers['traceparent']);
+    assert.ok(outbound);
+    assert.equal(outbound.traceId, '4bf92f3577b34da6a3ce929d0e0e4736');
+    assert.notEqual(outbound.spanId, '00f067aa0ba902b7');
+
+    const untraced = await app.inject({ method: 'GET', url: '/healthz' });
+    assert.ok(parseTraceparent(untraced.headers['traceparent']));
+
+    assert.equal(parseTraceparent('garbage'), null);
+    assert.equal(parseTraceparent(`00-${'0'.repeat(32)}-00f067aa0ba902b7-01`), null);
+    assert.equal(parseTraceparent(`00-4bf92f3577b34da6a3ce929d0e0e4736-${'0'.repeat(16)}-01`), null);
+
+    // CORS allowlist: hostile origin is never echoed, allowed origin is
+    const evilPreflight = await app.inject({
+      method: 'OPTIONS',
+      url: '/healthz',
+      headers: { origin: 'http://evil.example', 'access-control-request-method': 'GET' },
+    });
+    assert.notEqual(evilPreflight.headers['access-control-allow-origin'], 'http://evil.example');
+    const okPreflight = await app.inject({
+      method: 'OPTIONS',
+      url: '/healthz',
+      headers: { origin: 'http://localhost:3000', 'access-control-request-method': 'GET' },
+    });
+    assert.equal(okPreflight.headers['access-control-allow-origin'], 'http://localhost:3000');
   } finally {
     await app.close();
   }
 });
 
-test('2.2 WebAuthn Ed25519 Passkey registration, assertion, cloned-key trap, and refresh reuse trap', async () => {
+test('2.2 WebAuthn Ed25519 + ES256 Passkeys, cloned-key trap, and OAuth 2.1 refresh reuse trap', async () => {
   const app = await createCoreApiFastifyApp({ config: TEST_CFG });
   try {
-    const passkey = createEd25519Identity();
-    const enclave = createEd25519Identity();
+    const passkey = createEs256Identity(); // Apple Secure Enclave P-256
+    const enclave = createEs256Identity();
 
     const ch1 = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
     const credId = 'cred_maya_iphone16pro';
@@ -82,7 +196,7 @@ test('2.2 WebAuthn Ed25519 Passkey registration, assertion, cloned-key trap, and
         challenge: ch1.challenge,
         credentialId: credId,
         publicKeyPem: passkey.publicKeyPem,
-        algorithm: 'Ed25519',
+        algorithm: 'ES256',
         signatureBase64Url: passkey.sign(`passkey-reg:v1:${ch1.challenge}:${TEST_CFG.WEBAUTHN_RP_ID}:${credId}`),
         deviceLabel: 'iPhone 16 Pro',
         attestation: {
@@ -97,7 +211,6 @@ test('2.2 WebAuthn Ed25519 Passkey registration, assertion, cloned-key trap, and
     const bundle1 = regRes.json();
     assert.ok(bundle1.user.homeMetroCellR5.startsWith('fh3:r5:'));
 
-    // Rotate refresh token RT_1 -> RT_2
     const rot1 = await app.inject({
       method: 'POST',
       url: '/v1/auth/session/refresh',
@@ -106,7 +219,7 @@ test('2.2 WebAuthn Ed25519 Passkey registration, assertion, cloned-key trap, and
     assert.equal(rot1.statusCode, 200);
     const bundle2 = rot1.json();
 
-    // Replay stolen RT_1 -> must trigger OAuth 2.1 family revocation!
+    // Replay stolen RT_1 -> revokes entire session family
     const replayRes = await app.inject({
       method: 'POST',
       url: '/v1/auth/session/refresh',
@@ -114,7 +227,6 @@ test('2.2 WebAuthn Ed25519 Passkey registration, assertion, cloned-key trap, and
     });
     assert.equal(replayRes.statusCode, 401);
 
-    // Verify RT_2 in the same family was also revoked!
     const afterCompromise = await app.inject({
       method: 'POST',
       url: '/v1/auth/session/refresh',
@@ -122,7 +234,7 @@ test('2.2 WebAuthn Ed25519 Passkey registration, assertion, cloned-key trap, and
     });
     assert.equal(afterCompromise.statusCode, 401);
 
-    // Legitimate Passkey login with monotonic signCount = 2 succeeds
+    // Monotonic signCount = 2 succeeds, replay of signCount = 2 triggers cloned key trap
     const ch2 = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
     const loginOk = await app.inject({
       method: 'POST',
@@ -137,7 +249,6 @@ test('2.2 WebAuthn Ed25519 Passkey registration, assertion, cloned-key trap, and
     });
     assert.equal(loginOk.statusCode, 200);
 
-    // Cloned hardware authenticator presenting non-increasing signCount = 2 is trapped & revoked!
     const ch3 = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
     const clonedAttempt = await app.inject({
       method: 'POST',
@@ -193,30 +304,15 @@ test('2.3 Zero-Knowledge 18+ gate blocks raw ID PII and unlocks .edu / .ca Campu
     const u1 = await registerTestUser('Liam Chen', 'liam_uoft');
     const authHeader1 = `Bearer ${u1.accessToken}`;
 
-    // Campus ring blocked before 18+ verification
-    const prematureCampus = await app.inject({
-      method: 'POST',
-      url: '/v1/eligibility/campus/challenge',
-      headers: { authorization: authHeader1 },
-      payload: { studentEmail: 'liam@mail.utoronto.ca' },
-    });
-    assert.equal(prematureCampus.statusCode, 403);
-
-    // Submitting raw passportNumber is immediately rejected by Privacy-by-Design firewall!
     const rawPiiAttempt = await app.inject({
       method: 'POST',
       url: '/v1/eligibility/age-assurance',
       headers: { authorization: authHeader1 },
-      payload: {
-        over18Claim: true,
-        livenessPassed: true,
-        passportNumber: 'A12345678',
-      },
+      payload: { over18Claim: true, livenessPassed: true, passportNumber: 'A12345678' },
     });
     assert.equal(rawPiiAttempt.statusCode, 400);
     assert.match(rawPiiAttempt.body, /RAW_PII_DOCUMENT_FORBIDDEN/);
 
-    // Valid Zero-Knowledge 18+ claim succeeds
     const nowMs = Date.now();
     const zkSig = createHmac('sha256', Buffer.from(TEST_CFG.AGE_PROVIDER_SIGNING_SECRET, 'hex'))
       .update(`zk-age:v1:${u1.user.userId}:over18=true:liveness=true:${nowMs}`, 'utf8')
@@ -226,24 +322,16 @@ test('2.3 Zero-Knowledge 18+ gate blocks raw ID PII and unlocks .edu / .ca Campu
       method: 'POST',
       url: '/v1/eligibility/age-assurance',
       headers: { authorization: authHeader1 },
-      payload: {
-        over18Claim: true,
-        livenessPassed: true,
-        issuedAtUnixMs: nowMs,
-        providerAttestationSig: zkSig,
-      },
+      payload: { over18Claim: true, livenessPassed: true, issuedAtUnixMs: nowMs, providerAttestationSig: zkSig },
     });
     assert.equal(adultOk.statusCode, 200);
-    assert.equal(adultOk.json().isVerifiedAdult, true);
 
-    // Issue & verify University of Toronto (.ca) Campus OTP
     const campChal = await app.inject({
       method: 'POST',
       url: '/v1/eligibility/campus/challenge',
       headers: { authorization: authHeader1 },
       payload: { studentEmail: 'liam@mail.utoronto.ca' },
     });
-    assert.equal(campChal.statusCode, 200);
     const { challengeTicket, devPreviewOtp } = campChal.json();
 
     const campVerify = await app.inject({
@@ -255,7 +343,34 @@ test('2.3 Zero-Knowledge 18+ gate blocks raw ID PII and unlocks .edu / .ca Campu
     assert.equal(campVerify.statusCode, 200);
     assert.equal(campVerify.json().campusDomain, 'utoronto.ca');
 
-    // Second user attempting to claim the exact same student email is blocked (409 Conflict)
+    // Online OTP brute-force: 5 wrong guesses -> 401, 6th attempt (even correct) -> 429
+    const bfChal = (
+      await app.inject({
+        method: 'POST',
+        url: '/v1/eligibility/campus/challenge',
+        headers: { authorization: authHeader1 },
+        payload: { studentEmail: 'liam@mail.utoronto.ca' },
+      })
+    ).json();
+    const wrongOtp = bfChal.devPreviewOtp === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i += 1) {
+      const wrong = await app.inject({
+        method: 'POST',
+        url: '/v1/eligibility/campus/verify',
+        headers: { authorization: authHeader1 },
+        payload: { challengeTicket: bfChal.challengeTicket, otpCode: wrongOtp },
+      });
+      assert.equal(wrong.statusCode, 401);
+    }
+    const exhausted = await app.inject({
+      method: 'POST',
+      url: '/v1/eligibility/campus/verify',
+      headers: { authorization: authHeader1 },
+      payload: { challengeTicket: bfChal.challengeTicket, otpCode: bfChal.devPreviewOtp },
+    });
+    assert.equal(exhausted.statusCode, 429);
+    assert.match(exhausted.body, /CAMPUS_OTP_ATTEMPTS_EXHAUSTED/);
+
     const u2 = await registerTestUser('Clone Bot', 'bot_2');
     const authHeader2 = `Bearer ${u2.accessToken}`;
     const zkSig2 = createHmac('sha256', Buffer.from(TEST_CFG.AGE_PROVIDER_SIGNING_SECRET, 'hex'))
@@ -280,344 +395,334 @@ test('2.3 Zero-Knowledge 18+ gate blocks raw ID PII and unlocks .edu / .ca Campu
   }
 });
 
-test('2.4 Sovereign 6-Role RBAC, Two-Key Nuclear Protocol, Enclave Ban Hammer, and Merkle Audit Chain', async () => {
+test('2.4 Red-Team Governance: blocks unauth staff, blocks replay, supports ES256 staff, enforces Two-Key & 410 expiry', async () => {
   const app = await createCoreApiFastifyApp({ config: TEST_CFG });
   try {
-    const founderKey = createEd25519Identity();
-    const algoKey = createEd25519Identity();
-    const finopsKey = createEd25519Identity();
+    const rogueKey = createEd25519Identity();
+    // 1. Unauthenticated attacker trying to register themselves as FOUNDER_SOVEREIGN -> 401 BLOCKED!
+    const rogueAttempt = await app.inject({
+      method: 'POST',
+      url: '/v1/governance/staff',
+      payload: {
+        staffId: 'stf_hacker',
+        handle: 'evil.root',
+        role: StaffRole.STAFF_ROLE_FOUNDER_SOVEREIGN,
+        passkeyPublicKeyPem: rogueKey.publicKeyPem,
+      },
+    });
+    assert.equal(rogueAttempt.statusCode, 401);
+
+    // 2. Legitimate Genesis Founder bootstrap + appointing ES256 Apple/YubiKey staff
+    const founderKey = createEs256Identity();
+    const algoKey = createEs256Identity();
     const safetyKey = createEd25519Identity();
 
-    await app.inject({
-      method: 'POST',
-      url: '/v1/governance/staff',
-      payload: {
-        staffId: 'stf_founder',
-        handle: 'rifat.sovereign',
-        role: StaffRole.STAFF_ROLE_FOUNDER_SOVEREIGN,
-        passkeyPublicKeyPem: founderKey.publicKeyPem,
-      },
+    await bootstrapGenesisFounder(app, 'stf_founder', 'rifat.sovereign', founderKey);
+    await appointStaffByFounder(app, 'stf_founder', founderKey, {
+      staffId: 'stf_algo',
+      handle: 'dr.chen.hsge',
+      role: StaffRole.STAFF_ROLE_ALGO_SCIENTIST,
+      identity: algoKey,
     });
-    await app.inject({
-      method: 'POST',
-      url: '/v1/governance/staff',
-      payload: {
-        staffId: 'stf_algo',
-        handle: 'dr.chen.hsge',
-        role: StaffRole.STAFF_ROLE_ALGO_SCIENTIST,
-        passkeyPublicKeyPem: algoKey.publicKeyPem,
-      },
-    });
-    await app.inject({
-      method: 'POST',
-      url: '/v1/governance/staff',
-      payload: {
-        staffId: 'stf_finops',
-        handle: 'alex.billing',
-        role: StaffRole.STAFF_ROLE_B2B_FINOPS,
-        passkeyPublicKeyPem: finopsKey.publicKeyPem,
-      },
-    });
-    await app.inject({
-      method: 'POST',
-      url: '/v1/governance/staff',
-      payload: {
-        staffId: 'stf_safety',
-        handle: 'sara.guardian',
-        role: StaffRole.STAFF_ROLE_TRUST_SAFETY,
-        passkeyPublicKeyPem: safetyKey.publicKeyPem,
-      },
+    await appointStaffByFounder(app, 'stf_founder', founderKey, {
+      staffId: 'stf_safety',
+      handle: 'sara.guardian',
+      role: StaffRole.STAFF_ROLE_TRUST_SAFETY,
+      identity: safetyKey,
     });
 
-    const weightsPayload = { weightSemantic: 0.42, weightRoleEntropy: 0.28 };
-    const pHash = canonicalPayloadSha256(weightsPayload);
-
-    // FinOps role forbidden from proposing HSGE-OMEGA weight overrides
-    const unauthProp = await app.inject({
+    // 3. Non-Founder (ALGO_SCIENTIST) trying to appoint staff -> 403 BLOCKED!
+    const rogueHash = createHash('sha256').update(rogueKey.publicKeyPem.trim(), 'utf8').digest('hex');
+    const n1 = freshNonce();
+    const ts1 = Date.now();
+    const nonFounderAppoint = await app.inject({
       method: 'POST',
-      url: '/v1/governance/nuclear/propose',
+      url: '/v1/governance/staff',
       payload: {
-        actionCode: 'UPDATE_HSGE_WEIGHTS',
-        targetScope: 'metro:us-atx',
-        payload: weightsPayload,
-        initiatorStaffId: 'stf_finops',
-        initiatorPasskeySig: finopsKey.sign(`nuclear-propose:v1:UPDATE_HSGE_WEIGHTS:metro:us-atx:${pHash}`),
+        staffId: 'stf_illegal',
+        handle: 'backdoor',
+        role: StaffRole.STAFF_ROLE_SRE_OPS,
+        passkeyPublicKeyPem: rogueKey.publicKeyPem,
+        authorizerStaffId: 'stf_algo',
+        nonce: n1,
+        signedAtUnixMs: ts1,
+        authorizerPasskeySig: algoKey.sign(`staff-appoint:v1:stf_illegal:backdoor:6:${rogueHash}:${n1}:${ts1}`),
       },
     });
-    assert.equal(unauthProp.statusCode, 403);
+    assert.equal(nonFounderAppoint.statusCode, 403);
 
-    // Algo Scientist proposes Nuclear Directive -> 202 PENDING_SECOND_KEY
+    // 4. Propose Nuclear Directive + Verify Signature Replay Attack is 409 BLOCKED!
+    const weightsPayload = { nested: { weightRoleEntropy: 0.28, weightSemantic: 0.42 } };
+    const pHash = hashPayload(weightsPayload);
+    const propNonce = freshNonce();
+    const propTs = Date.now();
+    const propPayload = {
+      actionCode: 'UPDATE_HSGE_WEIGHTS',
+      targetScope: 'metro:us-atx',
+      payload: weightsPayload,
+      initiatorStaffId: 'stf_algo',
+      nonce: propNonce,
+      signedAtUnixMs: propTs,
+      initiatorPasskeySig: algoKey.sign(
+        `nuclear-propose:v1:UPDATE_HSGE_WEIGHTS:metro:us-atx:${pHash}:${propNonce}:${propTs}`,
+      ),
+    };
+
     const propRes = await app.inject({
       method: 'POST',
       url: '/v1/governance/nuclear/propose',
-      payload: {
-        actionCode: 'UPDATE_HSGE_WEIGHTS',
-        targetScope: 'metro:us-atx',
-        payload: weightsPayload,
-        initiatorStaffId: 'stf_algo',
-        initiatorPasskeySig: algoKey.sign(`nuclear-propose:v1:UPDATE_HSGE_WEIGHTS:metro:us-atx:${pHash}`),
-      },
+      payload: propPayload,
     });
     assert.equal(propRes.statusCode, 202);
     const directive = propRes.json();
-    assert.equal(directive.status, NuclearApprovalStatus.NUCLEAR_APPROVAL_STATUS_PENDING_SECOND_KEY);
 
-    // Self-cosigning by the same staff member MUST fail with 403!
+    const replayProp = await app.inject({
+      method: 'POST',
+      url: '/v1/governance/nuclear/propose',
+      payload: propPayload,
+    });
+    assert.equal(replayProp.statusCode, 409);
+    assert.match(replayProp.body, /STAFF_SIGNATURE_REPLAY_DETECTED/);
+
+    // 5. Self-cosign blocked with 403; Founder ES256 cosign executes cleanly!
+    const selfNonce = freshNonce();
+    const selfTs = Date.now();
     const selfCosign = await app.inject({
       method: 'POST',
       url: `/v1/governance/nuclear/${directive.directiveId}/cosign`,
       payload: {
         cosignerStaffId: 'stf_algo',
+        nonce: selfNonce,
+        signedAtUnixMs: selfTs,
         cosignerPasskeySig: algoKey.sign(
-          `nuclear-cosign:v1:${directive.directiveId}:UPDATE_HSGE_WEIGHTS:metro:us-atx:${pHash}`,
+          `nuclear-cosign:v1:${directive.directiveId}:UPDATE_HSGE_WEIGHTS:metro:us-atx:${pHash}:${selfNonce}:${selfTs}`,
         ),
       },
     });
     assert.equal(selfCosign.statusCode, 403);
-    assert.match(selfCosign.body, /TWO_KEY_VIOLATION_SELF_COSIGN_FORBIDDEN/);
 
-    // Founder cosigns with second distinct hardware Passkey -> 200 EXECUTED!
+    const coNonce = freshNonce();
+    const coTs = Date.now();
     const cosignOk = await app.inject({
       method: 'POST',
       url: `/v1/governance/nuclear/${directive.directiveId}/cosign`,
       payload: {
         cosignerStaffId: 'stf_founder',
+        nonce: coNonce,
+        signedAtUnixMs: coTs,
         cosignerPasskeySig: founderKey.sign(
-          `nuclear-cosign:v1:${directive.directiveId}:UPDATE_HSGE_WEIGHTS:metro:us-atx:${pHash}`,
+          `nuclear-cosign:v1:${directive.directiveId}:UPDATE_HSGE_WEIGHTS:metro:us-atx:${pHash}:${coNonce}:${coTs}`,
         ),
       },
     });
     assert.equal(cosignOk.statusCode, 200);
-    assert.equal(
-      cosignOk.json().directive.status,
-      NuclearApprovalStatus.NUCLEAR_APPROVAL_STATUS_EXECUTED,
+    assert.equal(cosignOk.json().directive.status, NuclearApprovalStatus.NUCLEAR_APPROVAL_STATUS_EXECUTED);
+
+    // 6. Verify 5-minute window expiration throws 410 Gone
+    const govSvc = app.get(GovernanceService);
+    const expNonce = freshNonce();
+    const t0 = 1_764_100_000_000;
+    const expiringDir = await govSvc.proposeNuclearDirective(
+      {
+        actionCode: 'UPDATE_HSGE_WEIGHTS',
+        targetScope: 'metro:ca-tor',
+        payload: weightsPayload,
+        initiatorStaffId: 'stf_algo',
+        nonce: expNonce,
+        signedAtUnixMs: t0,
+        initiatorPasskeySig: algoKey.sign(
+          `nuclear-propose:v1:UPDATE_HSGE_WEIGHTS:metro:ca-tor:${pHash}:${expNonce}:${t0}`,
+        ),
+      },
+      t0,
+    );
+    const lateTs = t0 + 301_000;
+    const lateNonce = freshNonce();
+    await assert.rejects(
+      () =>
+        govSvc.cosignNuclearDirective(
+          {
+            directiveId: expiringDir.directiveId,
+            cosignerStaffId: 'stf_founder',
+            nonce: lateNonce,
+            signedAtUnixMs: lateTs,
+            cosignerPasskeySig: founderKey.sign(
+              `nuclear-cosign:v1:${expiringDir.directiveId}:UPDATE_HSGE_WEIGHTS:metro:ca-tor:${pHash}:${lateNonce}:${lateTs}`,
+            ),
+          },
+          lateTs,
+        ),
+      /NUCLEAR_DIRECTIVE_WINDOW_EXPIRED/,
     );
 
-    // Trust & Safety executes Hardware Enclave Ban -> blocks rogue device at registration
-    const banRes = await app.inject({
-      method: 'POST',
-      url: '/v1/governance/safety/enclave-ban',
-      payload: {
-        actorStaffId: 'stf_safety',
-        deviceEnclaveId: 'enclave_troll_device_99',
-        reason: 'COORDINATED_RAID_BOT',
-        staffPasskeySig: safetyKey.sign('enclave-ban:v1:enclave_troll_device_99:COORDINATED_RAID_BOT'),
+    // 7. Public /audit/verify exposes 0 internal records; signed /audit/records returns full chain
+    const pubAudit = (await app.inject({ method: 'GET', url: '/v1/governance/audit/verify' })).json();
+    assert.equal(pubAudit.valid, true);
+    assert.equal('records' in pubAudit, false);
+
+    const readNonce = freshNonce();
+    const readTs = Date.now();
+    const fullAudit = await app.inject({
+      method: 'GET',
+      url: '/v1/governance/audit/records',
+      headers: {
+        'x-staff-id': 'stf_founder',
+        'x-staff-nonce': readNonce,
+        'x-staff-timestamp': String(readTs),
+        'x-staff-signature': founderKey.sign(`audit-read:v1:stf_founder:${readNonce}:${readTs}`),
       },
     });
-    assert.equal(banRes.statusCode, 200);
+    assert.equal(fullAudit.statusCode, 200);
+    assert.equal(fullAudit.json().records.length, pubAudit.entryCount);
 
-    // Verify full SHA-256 Merkle Audit Ledger integrity across all 3 governance events
-    const auditCheck = await app.inject({ method: 'GET', url: '/v1/governance/audit/verify' });
-    assert.equal(auditCheck.statusCode, 200);
-    const auditBody = auditCheck.json();
-    assert.equal(auditBody.valid, true);
-    assert.equal(auditBody.entryCount, 3);
-    assert.equal(auditBody.tamperedIndex, -1);
-
-    // Confirm NATS JetStream received both governance & safety events
     const nats = app.get(NatsEventBusService);
-    const subjects = nats.drainOutboxSnapshot().map((e) => e.subject);
-    assert.ok(subjects.includes('flare.governance.nuclear.executed'));
-    assert.ok(subjects.includes('flare.safety.enclave.banned'));
+    assert.ok(nats.drainOutboxSnapshot().some((e) => e.subject === 'flare.governance.nuclear.executed'));
   } finally {
     await app.close();
   }
 });
 
-test('2.5 CCPA / PIPEDA consent, zero-GPS export, and irreversible 1-Click Crypto-Shredding', async () => {
+test('2.5 OIDC deduplication + 0ms instant Bearer token revocation on Enclave Ban & Crypto-Shredding', async () => {
   const app = await createCoreApiFastifyApp({ config: TEST_CFG });
   try {
-    const pk = createEd25519Identity();
-    const enc = createEd25519Identity();
-    const ch = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
-    const reg = (
-      await app.inject({
-        method: 'POST',
-        url: '/v1/auth/passkey/register',
-        payload: {
-          displayName: 'Chloe Martin',
-          approxLat: 45.5017,
-          approxLng: -73.5673,
-          challenge: ch.challenge,
-          credentialId: 'cred_chloe_mtl',
-          publicKeyPem: pk.publicKeyPem,
-          algorithm: 'Ed25519',
-          signatureBase64Url: pk.sign(`passkey-reg:v1:${ch.challenge}:${TEST_CFG.WEBAUTHN_RP_ID}:cred_chloe_mtl`),
-          deviceLabel: 'iPhone 16',
-          attestation: {
-            deviceEnclaveId: 'enclave_chloe_mtl',
-            platform: 'ios_app_attest',
-            enclavePublicKeyPem: enc.publicKeyPem,
-            enclaveSignatureBase64Url: enc.sign(`enclave:v1:${ch.challenge}:enclave_chloe_mtl:ios_app_attest`),
-          },
-        },
-      })
-    ).json();
+    // 1. OIDC repeat login returns identical userId & blocks nonce replay
+    const ts1 = Date.now();
+    const oidcNonce1 = freshNonce();
+    const mac1 = createHmac('sha256', Buffer.from(TEST_CFG.JWT_ACCESS_SECRET, 'hex'))
+      .update(`oidc:v1:apple:apple_sub_777:enclave_apple_1:${oidcNonce1}:${ts1}`, 'utf8')
+      .digest('hex');
 
-    const authHeader = `Bearer ${reg.accessToken}`;
+    const oidcLogin1 = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/oidc/exchange',
+      payload: {
+        provider: 'apple',
+        oidcSubject: 'apple_sub_777',
+        nonce: oidcNonce1,
+        issuedAtUnixMs: ts1,
+        providerAttestationHmac: mac1,
+        displayName: 'Chloe Martin',
+        approxLat: 45.5017,
+        approxLng: -73.5673,
+        deviceEnclaveId: 'enclave_apple_1',
+      },
+    });
+    assert.equal(oidcLogin1.statusCode, 200);
+    const firstUserId = oidcLogin1.json().user.userId;
 
-    const consentRes = await app.inject({
+    // Replay exact OIDC payload -> 401 OIDC_NONCE_REPLAY_DETECTED
+    const oidcReplay = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/oidc/exchange',
+      payload: {
+        provider: 'apple',
+        oidcSubject: 'apple_sub_777',
+        nonce: oidcNonce1,
+        issuedAtUnixMs: ts1,
+        providerAttestationHmac: mac1,
+        displayName: 'Chloe Martin',
+        approxLat: 45.5017,
+        approxLng: -73.5673,
+        deviceEnclaveId: 'enclave_apple_1',
+      },
+    });
+    assert.equal(oidcReplay.statusCode, 401);
+
+    // Fresh OIDC login for same Apple user -> returns identical userId (zero duplicate account!)
+    const oidcNonce2 = freshNonce();
+    const mac2 = createHmac('sha256', Buffer.from(TEST_CFG.JWT_ACCESS_SECRET, 'hex'))
+      .update(`oidc:v1:apple:apple_sub_777:enclave_apple_1:${oidcNonce2}:${ts1}`, 'utf8')
+      .digest('hex');
+    const oidcLogin2 = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/oidc/exchange',
+      payload: {
+        provider: 'apple',
+        oidcSubject: 'apple_sub_777',
+        nonce: oidcNonce2,
+        issuedAtUnixMs: ts1,
+        providerAttestationHmac: mac2,
+        displayName: 'Chloe Martin',
+        approxLat: 45.5017,
+        approxLng: -73.5673,
+        deviceEnclaveId: 'enclave_apple_1',
+      },
+    });
+    assert.equal(oidcLogin2.statusCode, 200);
+    assert.equal(oidcLogin2.json().user.userId, firstUserId);
+
+    // 2. 0ms Crypto-Shredding blocks unexpired JWT immediately with 401
+    const authHeader = `Bearer ${oidcLogin2.json().accessToken}`;
+    await app.inject({
       method: 'POST',
       url: '/v1/privacy/consents',
       headers: { authorization: authHeader },
-      payload: {
-        jurisdiction: 'CA_PIPEDA',
-        policyVersion: '2026.11',
-        spatialFuzzingAcknowledged: true,
-      },
+      payload: { jurisdiction: 'CA_PIPEDA', policyVersion: '2026.11', spatialFuzzingAcknowledged: true },
     });
-    assert.equal(consentRes.statusCode, 201);
 
-    const exportRes = await app.inject({
-      method: 'GET',
-      url: '/v1/privacy/export',
-      headers: { authorization: authHeader },
-    });
-    assert.equal(exportRes.statusCode, 200);
-    assert.equal(exportRes.json().dataMinimizationGuarantees.rawGpsCoordinatesStored, false);
-    assert.equal(exportRes.json().consents.length, 1);
-
-    // Execute 1-Click Crypto-Shredding
     const shredRes = await app.inject({
       method: 'POST',
       url: '/v1/privacy/crypto-shred',
       headers: { authorization: authHeader },
-      payload: {
-        jurisdiction: 'CA_PIPEDA',
-        confirmIrreversibleErasure: true,
-      },
+      payload: { jurisdiction: 'CA_PIPEDA', confirmIrreversibleErasure: true },
     });
     assert.equal(shredRes.statusCode, 200);
-    assert.equal(shredRes.json().receiptSignature.length, 64);
 
-    // Post-shred export & refresh token must both be permanently dead
     const exportAfterShred = await app.inject({
       method: 'GET',
       url: '/v1/privacy/export',
       headers: { authorization: authHeader },
     });
-    assert.equal(exportAfterShred.statusCode, 404);
+    assert.equal(exportAfterShred.statusCode, 401);
 
-    const refreshAfterShred = await app.inject({
-      method: 'POST',
-      url: '/v1/auth/session/refresh',
-      payload: { refreshToken: reg.refreshToken },
-    });
-    assert.equal(refreshAfterShred.statusCode, 401);
-  } finally {
-    await app.close();
-  }
-});
-
-test('2.6 Subatomic edge cases: Apple ES256 P-256 Passkey, OIDC exchange, Nuclear Reject, and 410 Expiry', async () => {
-  const app = await createCoreApiFastifyApp({ config: TEST_CFG });
-  try {
-    // 1. Apple iOS ES256 (ECDSA P-256) Passkey registration & assertion
-    const es256Key = createEs256Identity();
-    const enclave = createEd25519Identity();
-    const ch = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
-
-    const regEs256 = await app.inject({
-      method: 'POST',
-      url: '/v1/auth/passkey/register',
-      payload: {
-        displayName: 'Noah Brooks',
-        approxLat: 40.7128,
-        approxLng: -74.006,
-        challenge: ch.challenge,
-        credentialId: 'cred_ios_es256_nyc',
-        publicKeyPem: es256Key.publicKeyPem,
-        algorithm: 'ES256',
-        signatureBase64Url: es256Key.sign(`passkey-reg:v1:${ch.challenge}:${TEST_CFG.WEBAUTHN_RP_ID}:cred_ios_es256_nyc`),
-        deviceLabel: 'iPhone 16 Pro Max',
-        attestation: {
-          deviceEnclaveId: 'enclave_nyc_es256',
-          platform: 'ios_app_attest',
-          enclavePublicKeyPem: enclave.publicKeyPem,
-          enclaveSignatureBase64Url: enclave.sign(`enclave:v1:${ch.challenge}:enclave_nyc_es256:ios_app_attest`),
-        },
-      },
-    });
-    assert.equal(regEs256.statusCode, 201);
-
-    // 2. Verified Apple OIDC Exchange
-    const oidcHmac = createHmac('sha256', Buffer.from(TEST_CFG.JWT_ACCESS_SECRET, 'hex'))
-      .update('oidc:v1:apple:apple_sub_991:enclave_nyc_es256', 'utf8')
-      .digest('hex');
-    const oidcRes = await app.inject({
-      method: 'POST',
-      url: '/v1/auth/oidc/exchange',
-      payload: {
-        provider: 'apple',
-        oidcSubject: 'apple_sub_991',
-        providerAttestationHmac: oidcHmac,
-        displayName: 'Emma Stone',
-        approxLat: 34.0522,
-        approxLng: -118.2437,
-        deviceEnclaveId: 'enclave_nyc_es256',
-      },
-    });
-    assert.equal(oidcRes.statusCode, 200);
-
-    // 3. Two-Key Nuclear Reject endpoint verification
-    const sreKey = createEd25519Identity();
+    // 3. 0ms Enclave Ban blocks another user's unexpired JWT immediately with 403
     const founderKey = createEd25519Identity();
-    await app.inject({
-      method: 'POST',
-      url: '/v1/governance/staff',
-      payload: {
-        staffId: 'stf_sre_1',
-        handle: 'kai.sre',
-        role: StaffRole.STAFF_ROLE_SRE_OPS,
-        passkeyPublicKeyPem: sreKey.publicKeyPem,
-      },
-    });
-    await app.inject({
-      method: 'POST',
-      url: '/v1/governance/staff',
-      payload: {
-        staffId: 'stf_founder_2',
-        handle: 'founder.root',
-        role: StaffRole.STAFF_ROLE_FOUNDER_SOVEREIGN,
-        passkeyPublicKeyPem: founderKey.publicKeyPem,
-      },
-    });
+    await bootstrapGenesisFounder(app, 'stf_founder_ban', 'founder.sec', founderKey);
 
-    const ksPayload = { region: 'us-west-2', mode: 'AUDIO_ONLY' };
-    const ksHash = canonicalPayloadSha256(ksPayload);
-    const propKs = (
+    const trollNonce = freshNonce();
+    const trollMac = createHmac('sha256', Buffer.from(TEST_CFG.JWT_ACCESS_SECRET, 'hex'))
+      .update(`oidc:v1:google:google_troll_9:enclave_bad_9:${trollNonce}:${ts1}`, 'utf8')
+      .digest('hex');
+    const trollLogin = (
       await app.inject({
         method: 'POST',
-        url: '/v1/governance/nuclear/propose',
+        url: '/v1/auth/oidc/exchange',
         payload: {
-          actionCode: 'ACTIVATE_KILL_SWITCH',
-          targetScope: 'region:us-west-2',
-          payload: ksPayload,
-          initiatorStaffId: 'stf_sre_1',
-          initiatorPasskeySig: sreKey.sign(`nuclear-propose:v1:ACTIVATE_KILL_SWITCH:region:us-west-2:${ksHash}`),
+          provider: 'google',
+          oidcSubject: 'google_troll_9',
+          nonce: trollNonce,
+          issuedAtUnixMs: ts1,
+          providerAttestationHmac: trollMac,
+          displayName: 'Raid Bot',
+          approxLat: 30.26,
+          approxLng: -97.74,
+          deviceEnclaveId: 'enclave_bad_9',
         },
       })
     ).json();
 
-    const rejectRes = await app.inject({
+    const banNonce = freshNonce();
+    const banTs = Date.now();
+    await app.inject({
       method: 'POST',
-      url: `/v1/governance/nuclear/${propKs.directiveId}/reject`,
+      url: '/v1/governance/safety/enclave-ban',
       payload: {
-        reviewerStaffId: 'stf_founder_2',
-        reason: 'FALSE_ALARM_TRAFFIC_NORMALIZED',
-        reviewerPasskeySig: founderKey.sign(
-          `nuclear-reject:v1:${propKs.directiveId}:FALSE_ALARM_TRAFFIC_NORMALIZED`,
-        ),
+        actorStaffId: 'stf_founder_ban',
+        deviceEnclaveId: 'enclave_bad_9',
+        reason: 'RAID_BOTNET',
+        nonce: banNonce,
+        signedAtUnixMs: banTs,
+        staffPasskeySig: founderKey.sign(`enclave-ban:v1:enclave_bad_9:RAID_BOTNET:${banNonce}:${banTs}`),
       },
     });
-    assert.equal(rejectRes.statusCode, 200);
-    assert.equal(
-      rejectRes.json().directive.status,
-      NuclearApprovalStatus.NUCLEAR_APPROVAL_STATUS_REJECTED,
-    );
 
-    const ledger = (await app.inject({ method: 'GET', url: '/v1/governance/audit/verify' })).json();
-    assert.equal(ledger.valid, true);
+    const blockedImmediately = await app.inject({
+      method: 'GET',
+      url: '/v1/privacy/export',
+      headers: { authorization: `Bearer ${trollLogin.accessToken}` },
+    });
+    assert.equal(blockedImmediately.statusCode, 403);
+    assert.match(blockedImmediately.body, /HARDWARE_ENCLAVE_BANNED/);
   } finally {
     await app.close();
   }

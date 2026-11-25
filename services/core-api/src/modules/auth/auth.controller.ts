@@ -35,6 +35,8 @@ const RefreshSessionSchema = z.object({
 const OidcExchangeSchema = z.object({
   provider: z.enum(['apple', 'google']),
   oidcSubject: z.string().min(4).max(128),
+  nonce: z.string().min(12).max(128),
+  issuedAtUnixMs: z.number().int().positive(),
   providerAttestationHmac: z.string().length(64),
   displayName: z.string().min(2).max(48),
   approxLat: z.number().min(-85).max(85),

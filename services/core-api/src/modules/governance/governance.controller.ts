@@ -3,9 +3,11 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Param,
   Post,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { z } from 'zod';
 import type { StaffRoleCode } from '@flare/proto';
@@ -16,6 +18,11 @@ const RegisterStaffSchema = z.object({
   handle: z.string().min(2).max(64),
   role: z.number().int().min(1).max(6),
   passkeyPublicKeyPem: z.string().min(32),
+  bootstrapTokenHmac: z.string().length(64).optional(),
+  authorizerStaffId: z.string().min(3).max(64).optional(),
+  nonce: z.string().min(12).max(128).optional(),
+  signedAtUnixMs: z.number().int().positive().optional(),
+  authorizerPasskeySig: z.string().min(16).optional(),
 });
 
 const ProposeNuclearSchema = z.object({
@@ -23,17 +30,23 @@ const ProposeNuclearSchema = z.object({
   targetScope: z.string().min(2).max(120),
   payload: z.record(z.string(), z.unknown()),
   initiatorStaffId: z.string().min(3).max(64),
+  nonce: z.string().min(12).max(128),
+  signedAtUnixMs: z.number().int().positive(),
   initiatorPasskeySig: z.string().min(16),
 });
 
 const CosignNuclearSchema = z.object({
   cosignerStaffId: z.string().min(3).max(64),
+  nonce: z.string().min(12).max(128),
+  signedAtUnixMs: z.number().int().positive(),
   cosignerPasskeySig: z.string().min(16),
 });
 
 const RejectNuclearSchema = z.object({
   reviewerStaffId: z.string().min(3).max(64),
   reason: z.string().min(4).max(160),
+  nonce: z.string().min(12).max(128),
+  signedAtUnixMs: z.number().int().positive(),
   reviewerPasskeySig: z.string().min(16),
 });
 
@@ -41,6 +54,8 @@ const EnclaveBanSchema = z.object({
   actorStaffId: z.string().min(3).max(64),
   deviceEnclaveId: z.string().min(8).max(128),
   reason: z.string().min(4).max(120),
+  nonce: z.string().min(12).max(128),
+  signedAtUnixMs: z.number().int().positive(),
   staffPasskeySig: z.string().min(16),
 });
 
@@ -113,7 +128,26 @@ export class GovernanceController {
   }
 
   @Get('audit/verify')
-  async verifyAuditLedger() {
-    return this.governance.verifyFullAuditLedger();
+  async verifyAuditLedgerSummary() {
+    return this.governance.verifyPublicAuditIntegritySummary();
+  }
+
+  @Get('audit/records')
+  async readAuthenticatedAuditRecords(
+    @Headers('x-staff-id') staffId: string | undefined,
+    @Headers('x-staff-nonce') nonce: string | undefined,
+    @Headers('x-staff-timestamp') tsRaw: string | undefined,
+    @Headers('x-staff-signature') sig: string | undefined,
+  ) {
+    const signedAtUnixMs = Number(tsRaw);
+    if (!staffId || !nonce || !Number.isFinite(signedAtUnixMs) || !sig) {
+      throw new UnauthorizedException('MISSING_STAFF_AUDIT_HEADERS');
+    }
+    return this.governance.getAuthenticatedAuditRecords({
+      staffId,
+      nonce,
+      signedAtUnixMs,
+      staffPasskeySig: sig,
+    });
   }
 }

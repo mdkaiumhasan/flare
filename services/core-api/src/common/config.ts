@@ -24,8 +24,20 @@ const CoreApiEnvSchema = z.object({
     .string()
     .min(64)
     .default('99887766554433221100ffeeddccbbaa99887766554433221100ffeeddccbbaa'),
+  SOVEREIGN_BOOTSTRAP_SECRET: z
+    .string()
+    .min(64)
+    .default('aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55'),
   WEBAUTHN_RP_ID: z.string().default('flare.app'),
+  CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3001'),
 });
+
+export function parseCorsAllowedOrigins(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+}
 
 export type CoreApiConfig = z.infer<typeof CoreApiEnvSchema>;
 

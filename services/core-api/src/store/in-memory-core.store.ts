@@ -7,6 +7,7 @@ import type {
   CryptoShreddingReceiptEntity,
   DeviceAttestationEntity,
   NuclearDirectiveEntity,
+  OidcIdentityEntity,
   PasskeyCredentialEntity,
   PrivacyConsentEntity,
   StaffPrincipalEntity,
@@ -16,6 +17,7 @@ import type {
 @Injectable()
 export class InMemoryCoreStore implements CoreControlStore {
   private readonly users = new Map<string, UserEntity>();
+  private readonly oidcBySubjectHash = new Map<string, OidcIdentityEntity>();
   private readonly passkeys = new Map<string, PasskeyCredentialEntity>();
   private readonly devices = new Map<string, DeviceAttestationEntity>();
   private readonly sessionsByHash = new Map<string, AuthSessionEntity>();
@@ -80,6 +82,14 @@ export class InMemoryCoreStore implements CoreControlStore {
     return this.campusByEmailHash.get(blindedHash) ?? null;
   }
 
+  async findOidcIdentity(providerSubjectHash: string): Promise<OidcIdentityEntity | null> {
+    return this.oidcBySubjectHash.get(providerSubjectHash) ?? null;
+  }
+
+  async linkOidcIdentity(identity: OidcIdentityEntity): Promise<void> {
+    this.oidcBySubjectHash.set(identity.providerSubjectHash, Object.freeze({ ...identity }));
+  }
+
   async savePasskey(cred: PasskeyCredentialEntity): Promise<void> {
     if (this.passkeys.has(cred.credentialId)) {
       throw new Error('CREDENTIAL_ALREADY_REGISTERED');
@@ -135,7 +145,7 @@ export class InMemoryCoreStore implements CoreControlStore {
         deviceEnclaveId,
         Object.freeze({
           deviceEnclaveId,
-          userId: '00000000-0000-0000-0000-000000000000',
+          userId: null,
           platform: 'ios_app_attest',
           enclavePublicKeyPem: '',
           assertionCounter: 0,
@@ -144,17 +154,27 @@ export class InMemoryCoreStore implements CoreControlStore {
           verifiedAtUnixMs: Date.now(),
         }),
       );
-      return;
+    } else {
+      this.devices.set(
+        deviceEnclaveId,
+        Object.freeze({
+          ...existing,
+          isHardwareBanned: true,
+          banReason: reason,
+        }),
+      );
+      if (existing.userId) {
+        await this.revokeAllUserSessions(existing.userId);
+      }
     }
-    this.devices.set(
-      deviceEnclaveId,
-      Object.freeze({
-        ...existing,
-        isHardwareBanned: true,
-        banReason: reason,
-      }),
-    );
-    await this.revokeAllUserSessions(existing.userId);
+
+    for (const [id, sess] of this.sessionsById.entries()) {
+      if (sess.deviceEnclaveId === deviceEnclaveId && !sess.isRevoked) {
+        const updated = Object.freeze({ ...sess, isRevoked: true });
+        this.sessionsById.set(id, updated);
+        this.sessionsByHash.set(sess.refreshTokenSha256, updated);
+      }
+    }
   }
 
   async createSession(session: AuthSessionEntity): Promise<void> {
@@ -224,6 +244,12 @@ export class InMemoryCoreStore implements CoreControlStore {
     });
     this.users.set(user.userId, tombstoned);
 
+    for (const [hash, oidc] of this.oidcBySubjectHash.entries()) {
+      if (oidc.userId === user.userId) {
+        this.oidcBySubjectHash.delete(hash);
+      }
+    }
+
     const campus = this.campusByUser.get(user.userId);
     if (campus) {
       this.campusByEmailHash.delete(campus.blindedEmailUniquenessHash);
@@ -240,6 +266,10 @@ export class InMemoryCoreStore implements CoreControlStore {
 
   async getCryptoShredReceipt(userId: string): Promise<CryptoShreddingReceiptEntity | null> {
     return this.shredReceipts.get(userId) ?? null;
+  }
+
+  async countStaffPrincipals(): Promise<number> {
+    return this.staff.size;
   }
 
   async upsertStaffPrincipal(staff: StaffPrincipalEntity): Promise<StaffPrincipalEntity> {

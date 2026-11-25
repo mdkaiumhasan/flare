@@ -30,6 +30,8 @@ import {
 
 export const CORE_API_CONFIG = Symbol('CORE_API_CONFIG');
 
+const MAX_BOUNDED_CHALLENGES = 10_000;
+
 export interface AccessTokenClaims {
   readonly sub: string;
   readonly deviceEnclaveId: string;
@@ -58,6 +60,7 @@ export class AuthService {
     string,
     { readonly rpId: string; readonly expiresAtUnixMs: number }
   >();
+  private readonly consumedOidcNonces = new Map<string, number>();
 
   constructor(
     @Inject(CORE_CONTROL_STORE) private readonly store: CoreControlStore,
@@ -70,6 +73,7 @@ export class AuthService {
     readonly rpId: string;
     readonly expiresAtUnixMs: number;
   } {
+    this.sweepBoundedMap(this.pendingChallenges, nowUnixMs, (v) => v.expiresAtUnixMs);
     const challenge = randomBytes(32).toString('base64url');
     const expiresAtUnixMs = nowUnixMs + 60_000;
     this.pendingChallenges.set(challenge, {
@@ -83,6 +87,24 @@ export class AuthService {
     };
   }
 
+  private sweepBoundedMap<T>(
+    map: Map<string, T>,
+    nowUnixMs: number,
+    getExp: (val: T) => number,
+  ): void {
+    if (map.size < MAX_BOUNDED_CHALLENGES) return;
+    for (const [k, v] of map.entries()) {
+      if (nowUnixMs > getExp(v)) {
+        map.delete(k);
+      }
+    }
+    while (map.size >= MAX_BOUNDED_CHALLENGES) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
+    }
+  }
+
   private consumeChallenge(challenge: string, nowUnixMs: number): void {
     const entry = this.pendingChallenges.get(challenge);
     this.pendingChallenges.delete(challenge);
@@ -92,19 +114,26 @@ export class AuthService {
   }
 
   verifyAsymmetricSignature(params: {
-    algorithm: PasskeyAlgorithm;
     publicKeyPem: string;
     message: string;
     signatureBase64Url: string;
+    expectedAlgorithm?: PasskeyAlgorithm;
   }): boolean {
     try {
       const pubKey = createPublicKey(params.publicKeyPem);
+      const keyType = pubKey.asymmetricKeyType;
+      if (params.expectedAlgorithm === 'Ed25519' && keyType !== 'ed25519') return false;
+      if (params.expectedAlgorithm === 'ES256' && keyType !== 'ec') return false;
+
       const data = Buffer.from(params.message, 'utf8');
       const sig = Buffer.from(params.signatureBase64Url, 'base64url');
-      if (params.algorithm === 'Ed25519') {
+      if (keyType === 'ed25519') {
         return cryptoVerify(null, data, pubKey, sig);
       }
-      return cryptoVerify('sha256', data, pubKey, sig);
+      if (keyType === 'ec') {
+        return cryptoVerify('sha256', data, pubKey, sig);
+      }
+      return false;
     } catch {
       return false;
     }
@@ -140,10 +169,9 @@ export class AuthService {
       throw new ForbiddenException('HARDWARE_ENCLAVE_BANNED');
     }
 
-    // Verify hardware enclave signature over challenge:deviceEnclaveId:platform
+    // Supports both Ed25519 and Apple Secure Enclave ES256 P-256 hardware attestation keys
     const enclaveMsg = `enclave:v1:${params.challenge}:${params.attestation.deviceEnclaveId}:${params.attestation.platform}`;
     const enclaveOk = this.verifyAsymmetricSignature({
-      algorithm: 'Ed25519',
       publicKeyPem: params.attestation.enclavePublicKeyPem,
       message: enclaveMsg,
       signatureBase64Url: params.attestation.enclaveSignatureBase64Url,
@@ -152,10 +180,9 @@ export class AuthService {
       throw new UnauthorizedException('DEVICE_ATTESTATION_SIGNATURE_INVALID');
     }
 
-    // Verify WebAuthn Passkey registration signature over challenge:rpId:credentialId
     const passkeyMsg = `passkey-reg:v1:${params.challenge}:${this.config.WEBAUTHN_RP_ID}:${params.credentialId}`;
     const passkeyOk = this.verifyAsymmetricSignature({
-      algorithm: params.algorithm,
+      expectedAlgorithm: params.algorithm,
       publicKeyPem: params.publicKeyPem,
       message: passkeyMsg,
       signatureBase64Url: params.signatureBase64Url,
@@ -164,7 +191,6 @@ export class AuthService {
       throw new UnauthorizedException('PASSKEY_REGISTRATION_SIGNATURE_INVALID');
     }
 
-    // Convert coordinates immediately to coarse Resolution-5 Metro Hex Cell (discarding raw GPS!)
     const metroCell = latLngToHexCell(params.approxLat, params.approxLng, 5);
     const userId = randomUUID();
     const rawUserMasterKey = randomBytes(32).toString('hex');
@@ -245,7 +271,7 @@ export class AuthService {
 
     const authMsg = `passkey-assert:v1:${params.challenge}:${this.config.WEBAUTHN_RP_ID}:${params.credentialId}:${params.signCount}`;
     const sigOk = this.verifyAsymmetricSignature({
-      algorithm: cred.algorithm,
+      expectedAlgorithm: cred.algorithm,
       publicKeyPem: cred.publicKeyPem,
       message: authMsg,
       signatureBase64Url: params.signatureBase64Url,
@@ -254,7 +280,6 @@ export class AuthService {
       throw new UnauthorizedException('PASSKEY_ASSERTION_SIGNATURE_INVALID');
     }
 
-    // Monotonic signCount check: detects cloned hardware authenticators
     if (params.signCount <= cred.signCount) {
       await this.store.revokeAllUserPasskeys(user.userId);
       await this.store.revokeAllUserSessions(user.userId);
@@ -277,7 +302,6 @@ export class AuthService {
       throw new UnauthorizedException('REFRESH_TOKEN_INVALID');
     }
 
-    // OAuth 2.1 Reuse Detection: if a previously rotated token is replayed, nuke the entire family!
     if (session.isRotated) {
       await this.store.revokeSessionFamily(session.familyId);
       this.telemetry.increment('flare_refresh_token_reuse_compromises_total');
@@ -307,6 +331,8 @@ export class AuthService {
     params: {
       provider: 'apple' | 'google';
       oidcSubject: string;
+      nonce: string;
+      issuedAtUnixMs: number;
       providerAttestationHmac: string;
       displayName: string;
       approxLat: number;
@@ -315,16 +341,44 @@ export class AuthService {
     },
     nowUnixMs = Date.now(),
   ): Promise<AuthBundleResponse> {
+    if (Math.abs(nowUnixMs - params.issuedAtUnixMs) > 60_000) {
+      throw new UnauthorizedException('OIDC_ATTESTATION_EXPIRED');
+    }
+    this.sweepBoundedMap(this.consumedOidcNonces, nowUnixMs, (exp) => exp);
+    if (this.consumedOidcNonces.has(params.nonce)) {
+      throw new UnauthorizedException('OIDC_NONCE_REPLAY_DETECTED');
+    }
+
     const expectedHmac = createHmac('sha256', Buffer.from(this.config.JWT_ACCESS_SECRET, 'hex'))
-      .update(`oidc:v1:${params.provider}:${params.oidcSubject}:${params.deviceEnclaveId}`, 'utf8')
+      .update(
+        `oidc:v1:${params.provider}:${params.oidcSubject}:${params.deviceEnclaveId}:${params.nonce}:${params.issuedAtUnixMs}`,
+        'utf8',
+      )
       .digest('hex');
     if (!constantTimeTokenEqual(expectedHmac, params.providerAttestationHmac)) {
       throw new UnauthorizedException('OIDC_ATTESTATION_INVALID');
     }
+    this.consumedOidcNonces.set(params.nonce, nowUnixMs + 120_000);
 
     const enclave = await this.store.getDeviceAttestation(params.deviceEnclaveId);
     if (enclave?.isHardwareBanned) {
       throw new ForbiddenException('HARDWARE_ENCLAVE_BANNED');
+    }
+
+    const providerSubjectHash = createHmac(
+      'sha256',
+      Buffer.from(this.config.BLIND_HMAC_EPOCH_MASTER_KEY, 'hex'),
+    )
+      .update(`oidc-subject:v1:${params.provider}:${params.oidcSubject}`, 'utf8')
+      .digest('hex');
+
+    const existingIdentity = await this.store.findOidcIdentity(providerSubjectHash);
+    if (existingIdentity) {
+      const existingUser = await this.store.getUserById(existingIdentity.userId);
+      if (!existingUser || existingUser.isCryptoShredded) {
+        throw new UnauthorizedException('ACCOUNT_NOT_AVAILABLE');
+      }
+      return this.mintSessionBundle(existingUser, params.deviceEnclaveId, randomUUID(), nowUnixMs);
     }
 
     const metroCell = latLngToHexCell(params.approxLat, params.approxLng, 5);
@@ -350,11 +404,18 @@ export class AuthService {
       shreddedAtUnixMs: null,
     });
 
+    await this.store.linkOidcIdentity({
+      providerSubjectHash,
+      provider: params.provider,
+      userId,
+      linkedAtUnixMs: nowUnixMs,
+    });
+
     return this.mintSessionBundle(user, params.deviceEnclaveId, randomUUID(), nowUnixMs);
   }
 
   signAccessToken(user: UserEntity, deviceEnclaveId: string, nowUnixMs = Date.now()): string {
-    const exp = Math.floor(nowUnixMs / 1000) + 900; // 15 minutes
+    const exp = Math.floor(nowUnixMs / 1000) + 900;
     const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
     const claims: AccessTokenClaims = {
       sub: user.userId,
@@ -392,6 +453,27 @@ export class AuthService {
     const claims = JSON.parse(Buffer.from(p, 'base64url').toString('utf8')) as AccessTokenClaims;
     if (Math.floor(nowUnixMs / 1000) >= claims.exp) {
       throw new UnauthorizedException('ACCESS_TOKEN_EXPIRED');
+    }
+    return claims;
+  }
+
+  /**
+   * Zero-Latency Perimeter Session Guard:
+   * Verifies JWT signature AND enforces immediate 0ms revocation on Crypto-Shredding or Enclave Ban.
+   */
+  async verifyActiveSessionPrincipal(
+    bearerHeader: string | undefined,
+    nowUnixMs = Date.now(),
+  ): Promise<AccessTokenClaims> {
+    const claims = this.verifyAccessToken(bearerHeader, nowUnixMs);
+    const enclave = await this.store.getDeviceAttestation(claims.deviceEnclaveId);
+    if (enclave?.isHardwareBanned) {
+      this.telemetry.increment('flare_blocked_enclave_attempts_total');
+      throw new ForbiddenException('HARDWARE_ENCLAVE_BANNED');
+    }
+    const user = await this.store.getUserById(claims.sub);
+    if (!user || user.isCryptoShredded) {
+      throw new UnauthorizedException('ACCOUNT_REVOKED_OR_SHREDDED');
     }
     return claims;
   }

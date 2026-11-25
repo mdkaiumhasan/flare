@@ -7,15 +7,13 @@ import type {
   CryptoShreddingReceiptEntity,
   DeviceAttestationEntity,
   NuclearDirectiveEntity,
+  OidcIdentityEntity,
   PasskeyCredentialEntity,
   PrivacyConsentEntity,
   StaffPrincipalEntity,
   UserEntity,
 } from './core-store.interface.js';
 
-/**
- * Production PostgreSQL 17 + PgBouncer repository implementation for core.* and governance.* schemas.
- */
 export class PostgresCoreStore implements CoreControlStore {
   constructor(private readonly pool: Pool) {}
 
@@ -64,7 +62,7 @@ export class PostgresCoreStore implements CoreControlStore {
       ageAssuranceReceiptHash: row.age_assurance_receipt_hash ? String(row.age_assurance_receipt_hash) : null,
       campusDomain: row.campus_domain ? String(row.campus_domain) : null,
       trustAura: Number(row.trust_aura),
-      resonatePodsSeen: Number(row.resonate_pods_seen),
+      resonatePodsSeen: Number(row.resonatePodsSeen ?? row.resonate_pods_seen),
       resonateCastCount: Number(row.resonate_cast_count),
       wrappedUserMasterDek: String(row.wrapped_user_master_dek),
       isCryptoShredded: Boolean(row.is_crypto_shredded),
@@ -133,6 +131,35 @@ export class PostgresCoreStore implements CoreControlStore {
     };
   }
 
+  async findOidcIdentity(providerSubjectHash: string): Promise<OidcIdentityEntity | null> {
+    const res = await this.pool.query(
+      `SELECT provider_subject_hash, provider, user_id, EXTRACT(EPOCH FROM linked_at)*1000 AS lnk_ms
+       FROM core.oidc_identities WHERE provider_subject_hash = $1`,
+      [providerSubjectHash],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      providerSubjectHash: String(r.provider_subject_hash),
+      provider: r.provider as 'apple' | 'google',
+      userId: String(r.user_id),
+      linkedAtUnixMs: Math.round(Number(r.lnk_ms)),
+    };
+  }
+
+  async linkOidcIdentity(identity: OidcIdentityEntity): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO core.oidc_identities (provider_subject_hash, provider, user_id, linked_at)
+       VALUES ($1,$2,$3,to_timestamp($4 / 1000.0))`,
+      [
+        identity.providerSubjectHash,
+        identity.provider,
+        identity.userId,
+        identity.linkedAtUnixMs,
+      ],
+    );
+  }
+
   async savePasskey(cred: PasskeyCredentialEntity): Promise<void> {
     await this.pool.query(
       `INSERT INTO core.webauthn_passkeys
@@ -193,11 +220,17 @@ export class PostgresCoreStore implements CoreControlStore {
   }
 
   async upsertDeviceAttestation(att: DeviceAttestationEntity): Promise<void> {
+    const existing = await this.getDeviceAttestation(att.deviceEnclaveId);
+    if (existing?.isHardwareBanned) {
+      throw new Error('HARDWARE_ENCLAVE_BANNED');
+    }
     await this.pool.query(
       `INSERT INTO core.device_attestations
        (device_enclave_id, user_id, platform, enclave_public_key_pem, assertion_counter, is_hardware_banned, ban_reason, verified_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,to_timestamp($8 / 1000.0))
-       ON CONFLICT (device_enclave_id) DO UPDATE SET assertion_counter = EXCLUDED.assertion_counter`,
+       ON CONFLICT (device_enclave_id) DO UPDATE SET
+         user_id = COALESCE(EXCLUDED.user_id, core.device_attestations.user_id),
+         assertion_counter = EXCLUDED.assertion_counter`,
       [
         att.deviceEnclaveId,
         att.userId,
@@ -222,7 +255,7 @@ export class PostgresCoreStore implements CoreControlStore {
     if (!r) return null;
     return {
       deviceEnclaveId: String(r.device_enclave_id),
-      userId: String(r.user_id),
+      userId: r.user_id ? String(r.user_id) : null,
       platform: r.platform as DeviceAttestationEntity['platform'],
       enclavePublicKeyPem: String(r.enclave_public_key_pem),
       assertionCounter: Number(r.assertion_counter),
@@ -233,10 +266,28 @@ export class PostgresCoreStore implements CoreControlStore {
   }
 
   async banHardwareEnclave(deviceEnclaveId: string, reason: string): Promise<void> {
-    await this.pool.query(
-      `UPDATE core.device_attestations SET is_hardware_banned = TRUE, ban_reason = $2 WHERE device_enclave_id = $1`,
-      [deviceEnclaveId, reason],
-    );
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO core.device_attestations
+         (device_enclave_id, user_id, platform, enclave_public_key_pem, assertion_counter, is_hardware_banned, ban_reason)
+         VALUES ($1, NULL, 'ios_app_attest', '', 0, TRUE, $2)
+         ON CONFLICT (device_enclave_id) DO UPDATE
+         SET is_hardware_banned = TRUE, ban_reason = EXCLUDED.ban_reason`,
+        [deviceEnclaveId, reason],
+      );
+      await client.query(
+        `UPDATE core.auth_sessions SET is_revoked = TRUE WHERE device_enclave_id = $1`,
+        [deviceEnclaveId],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   async createSession(session: AuthSessionEntity): Promise<void> {
@@ -348,6 +399,7 @@ export class PostgresCoreStore implements CoreControlStore {
          WHERE user_id = $1`,
         [receipt.userId, receipt.executedAtUnixMs],
       );
+      await client.query(`DELETE FROM core.oidc_identities WHERE user_id = $1`, [receipt.userId]);
       await client.query(`DELETE FROM core.campus_memberships WHERE user_id = $1`, [receipt.userId]);
       await client.query(`DELETE FROM core.privacy_consents WHERE user_id = $1`, [receipt.userId]);
       await client.query(`UPDATE core.webauthn_passkeys SET is_revoked = TRUE WHERE user_id = $1`, [
@@ -396,6 +448,11 @@ export class PostgresCoreStore implements CoreControlStore {
       receiptSignature: String(r.receipt_signature),
       executedAtUnixMs: Math.round(Number(r.exec_ms)),
     };
+  }
+
+  async countStaffPrincipals(): Promise<number> {
+    const res = await this.pool.query(`SELECT COUNT(*)::int AS cnt FROM governance.staff_principals`);
+    return Number(res.rows[0]?.cnt ?? 0);
   }
 
   async upsertStaffPrincipal(staff: StaffPrincipalEntity): Promise<StaffPrincipalEntity> {

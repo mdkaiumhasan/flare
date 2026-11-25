@@ -18,7 +18,7 @@
 ### [x] PHASE 01 — Monorepo Foundation, Local Cloud Cluster, Protobuf Contracts, Core Crypto & UI Tokens *(COMPLETED)*
 * [x] **1.1 Polyglot Monorepo & Zero-Emoji Linter:** `package.json`, `tsconfig.base.json`, `turbo.json`, `go.work`, `.gitattributes`, and CI scanner `scripts/lint-zero-emoji.mjs`.
 * [x] **1.2 Local Enterprise Cloud Cluster:** `infra/docker/docker-compose.yml` + init SQL/configs (`Postgres 17 + PostGIS`, `PgBouncer`, `Valkey 8`, `Qdrant`, `NATS JetStream`, `LiveKit`, `MinIO 2h-Lifecycle`, `ClickHouse`, `Prometheus/Grafana`).
-* [x] **1.3 Canonical Protobuf & Codegen (`@flare/proto`):** 5 `.proto` files (`9 enums`, `18 messages`) + zero-dependency deterministic generator outputting `packages/proto/src/generated/contracts.ts` & `services/realtime-go/pkg/contracts/contracts_gen.go`.
+* [x] **1.3 Canonical Protobuf & Codegen (`@flare/proto`):** 5 `.proto` files (`11 enums`, `24 messages`) + zero-dependency deterministic generator outputting `packages/proto/src/generated/contracts.ts` & `services/realtime-go/pkg/contracts/contracts_gen.go`.
 * [x] **1.4 Cross-Language Crypto, Spatial & Game-Theory Core (`@flare/shared` + `realtime-go/pkg/corecrypto`):** Identical Go & TS implementations of `FH3` hex grid + `kRing` + coordinate fuzzing, rotating epoch blinded `HMAC-SHA256`, `AES-256-GCM` Constellation envelope encryption, keystroke kinematics anti-paste/anti-bot verifier, scarcity game-theory weight decay, `.edu/.ca` campus validator, and `SHA-256` Merkle audit chain.
 * [x] **1.5 Dual-Polarity Enterprise UI Tokens & Professional Icons (`@flare/ui-tokens`):** `Obsidian Carbon (Night)` + `Alabaster Precision (Day)` + `Overwatch Tactical (Night & Day)` with WCAG 2.1 contrast validation (`>= 12:1` primary text) and 28-icon `Lucide + Phosphor` semantic registry.
 * **Gate 01 Verification:** `npm run build` PASS | `npm run typecheck` PASS | `npm run lint` (0 emojis) PASS | `npm run test` (`9/9`) PASS | `npm run proto:check` PASS | `go vet ./...` PASS.
@@ -31,7 +31,26 @@
 * [x] **2.3** Strict `18+` zero-knowledge boolean age assurance (with raw government ID PII firewall) + North American `.edu / .ca` Magic-OTP Campus Ring verification & blinded email deduplication.
 * [x] **2.4** 6-role Staff RBAC (`FOUNDER_SOVEREIGN`, `ALGO_SCIENTIST`, `CITY_COMMANDER`, `TRUST_SAFETY`, `B2B_FINOPS`, `SRE_OPS`), **Two-Key Nuclear Approval** (`propose`, `cosign`, `reject`, self-cosign block & 5m expiry), Tactical Hardware Enclave Ban Hammer, and **Merkle Audit Ledger** `/v1/governance/audit/verify`.
 * [x] **2.5** `CCPA/CPRA` (USA) & `PIPEDA` (Canada) consent ledger, zero-GPS transparency export + `1-Click Crypto-Shredding` async `NATS` deletion cascade & signed receipt.
-* **Gate 02 Verification:** `16/16` workspace tests PASS (`6/6` Core API E2E suites) | `0` TS errors | `0` emojis | `0` npm audit vulnerabilities.
+* **Gate 02 Verification:** `15/15` workspace tests PASS (`5/5` Core API red-team E2E suites) | `0` TS errors | `0` emojis | `proto:check` in sync | `0` npm audit vulnerabilities.
+
+#### Phase 02 Subatomic Adversarial Audit (13 findings, all sealed)
+| # | Finding | Fix |
+| :--- | :--- | :--- |
+| 1 | `POST /v1/governance/staff` had no caller auth (privilege escalation) | Genesis `SOVEREIGN_BOOTSTRAP_SECRET` HMAC (only while 0 staff exist) + `FOUNDER_SOVEREIGN` Passkey-signed appointment + Merkle entry |
+| 2 | Staff signatures replayable | `nonce + signedAtUnixMs` in every signed message, 60s skew, bounded consumed-nonce map (`409 STAFF_SIGNATURE_REPLAY_DETECTED`) |
+| 3 | Staff key verify was Ed25519-only | `asymmetricKeyType` dispatch: `Ed25519` + `ES256 (P-256)` |
+| 4 | OIDC created duplicate users, no nonce freshness | `core.oidc_identities` subject-hash dedup + nonce/issuedAt replay shield |
+| 5 | 15m JWT stayed valid after shred/ban | `verifyActiveSessionPrincipal` on every authenticated route (0ms revocation) |
+| 6 | Postgres preemptive enclave ban failed on unknown devices | nullable `user_id` + transactional `INSERT ... ON CONFLICT` + session revocation |
+| 7 | Payload hash sorted top-level keys only | Recursive `canonicalJsonStringify` |
+| 8 | Declarative partitioning missing | `PARTITION BY HASH` (`auth_sessions`) + `PARTITION BY RANGE` (`privacy_consents`) |
+| 9 | `pendingChallenges` unbounded | 10,000 cap + expired sweep + oldest eviction |
+| 10 | Public `/audit/verify` leaked records | Zero-leak public summary + staff-signed `/audit/records` |
+| 11 | Campus OTP online brute-force (unlimited guesses) | Per-ticket SHA-256-keyed limiter, 5 failures -> `429 CAMPUS_OTP_ATTEMPTS_EXHAUSTED` |
+| 12 | CORS `origin: true` with credentials | `CORS_ALLOWED_ORIGINS` explicit allowlist |
+| 13 | OpenTelemetry trace context missing (plan 2.1) | W3C `traceparent` propagation hook (OTLP exporter wired in Phase 12) |
+
+* **Not yet exercised live:** `PostgresCoreStore` + partitioned migration against a running Postgres container (Docker Desktop stopped on host); covered by in-memory store E2E suites.
 
 ---
 
