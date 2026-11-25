@@ -6,7 +6,17 @@ FLARE connects verified live humans experiencing parallel moments in real time t
 
 ---
 
-## Monorepo Architecture
+## Living Engineering Documentation
+
+* **[System Architecture (`ARCHITECTURE.md`)](./ARCHITECTURE.md)** — Dual-Plane (`Go` + `NestJS`) topology, Polyglot Data Layer, 11 Consumer Engines, 10-Core `HSGE-OMEGA` Algorithm, and 13-Module `Sovereign Overwatch`.
+* **[Progress Checkpoint (`PROGRESS_CHECKPOINT.md`)](./PROGRESS_CHECKPOINT.md)** — Live atomic checklist (`Phase 01` through `Phase 12`), commit ledger, Gate verification status, and next target.
+* **[Design Governance (`docs/DESIGN_GOVERNANCE.md`)](./docs/DESIGN_GOVERNANCE.md)** — Strict Zero-Emoji mandate, `Lucide + Phosphor` unified icon registry, and `Obsidian Night` / `Alabaster Day` semantic tokens.
+* **[Security & Privacy (`docs/SECURITY_AND_PRIVACY.md`)](./docs/SECURITY_AND_PRIVACY.md)** — `Passkeys`, `App Attest / Play Integrity`, `FH3` spatial minimization (`CCPA/PIPEDA`), blinded `HMAC`, `AES-256-GCM` vault, and `Two-Key Merkle Governance`.
+* **[Developer Runbook (`docs/DEVELOPER_RUNBOOK.md`)](./docs/DEVELOPER_RUNBOOK.md)** — Workspace scripts, local Docker cluster port matrix, and Windows/Docker test workflows.
+
+---
+
+## Monorepo Layout
 
 ```text
 flare/
@@ -20,16 +30,11 @@ flare/
 │   └── ai-worker/          # 4-Modal State Tensor, Acoustic Prosody, ORACLE Co-Pilot & Alibi Voice AI
 ├── packages/
 │   ├── proto/              # Canonical Protobuf Schemas & Cross-Language Go/TypeScript Codegen
-│   ├── shared/             # Cryptographic Primitives, H3 Spatial Fuzzing, Game Theory & Merkle Chain
+│   ├── shared/             # Cryptographic Primitives, FH3 Spatial Fuzzing, Game Theory & Merkle Chain
 │   └── ui-tokens/          # Dual-Polarity Design Tokens (Obsidian Night / Alabaster Day) & Icon System
+├── docs/                   # Enterprise Governance, Security & Operations Specifications
 └── infra/
     ├── docker/             # Local Enterprise Cloud Cluster (Postgres+PostGIS, Valkey, Qdrant, NATS, LiveKit, MinIO, ClickHouse)
     ├── k8s/                # Kubernetes Helm Charts, Karpenter ARM64 & ArgoCD GitOps
     └── terraform/          # Multi-Region AWS EKS & Cloudflare Edge IaC
 ```
-
-## Design & Engineering Mandates
-
-1. **Zero-Emoji UI Policy:** Enforced in CI via `npm run lint:zero-emoji`. All UI surfaces use unified `Lucide` and `Phosphor` vector iconography.
-2. **Dual-Polarity Parity:** First-class `Obsidian Carbon` (Night) and `Alabaster Precision` (Day) semantic tokens across Mobile, Web, and Overwatch.
-3. **Zero Ephemeral Disk Bloat:** Pod room streams reside strictly in `Valkey` RAM with cryptographic TTL auto-destruction; raw GPS coordinates never persist to disk.

@@ -1,0 +1,120 @@
+# FLARE — Atomic Progress Checkpoint Tracker
+
+> **Purpose:** Living engineering checkpoint updated at the completion of every Phase so work can resume seamlessly at any point with 100% context.
+
+---
+
+## Current Milestone Status
+
+* **Overall Progress:** `Phase 01 / 12 Completed` (`8.3%`)
+* **Latest Verified Commit:** `015f28d` on `main` (`origin`: `https://github.com/mdkaiumhasan/flare.git`)
+* **Next Active Target:** **`Phase 02` — Core Business Control Plane (`services/core-api`), Passkey Auth, `18+/.edu` Eligibility & Sovereign Two-Key Merkle Governance**
+
+---
+
+## Phase-by-Phase Execution Ledger
+
+### [x] PHASE 01 — Monorepo Foundation, Local Cloud Cluster, Protobuf Contracts, Core Crypto & UI Tokens *(COMPLETED)*
+* [x] **1.1 Polyglot Monorepo & Zero-Emoji Linter:** `package.json`, `tsconfig.base.json`, `turbo.json`, `go.work`, `.gitattributes`, and CI scanner `scripts/lint-zero-emoji.mjs`.
+* [x] **1.2 Local Enterprise Cloud Cluster:** `infra/docker/docker-compose.yml` + init SQL/configs (`Postgres 17 + PostGIS`, `PgBouncer`, `Valkey 8`, `Qdrant`, `NATS JetStream`, `LiveKit`, `MinIO 2h-Lifecycle`, `ClickHouse`, `Prometheus/Grafana`).
+* [x] **1.3 Canonical Protobuf & Codegen (`@flare/proto`):** 5 `.proto` files (`9 enums`, `18 messages`) + zero-dependency deterministic generator outputting `packages/proto/src/generated/contracts.ts` & `services/realtime-go/pkg/contracts/contracts_gen.go`.
+* [x] **1.4 Cross-Language Crypto, Spatial & Game-Theory Core (`@flare/shared` + `realtime-go/pkg/corecrypto`):** Identical Go & TS implementations of `FH3` hex grid + `kRing` + coordinate fuzzing, rotating epoch blinded `HMAC-SHA256`, `AES-256-GCM` Constellation envelope encryption, keystroke kinematics anti-paste/anti-bot verifier, scarcity game-theory weight decay, `.edu/.ca` campus validator, and `SHA-256` Merkle audit chain.
+* [x] **1.5 Dual-Polarity Enterprise UI Tokens & Professional Icons (`@flare/ui-tokens`):** `Obsidian Carbon (Night)` + `Alabaster Precision (Day)` + `Overwatch Tactical (Night & Day)` with WCAG 2.1 contrast validation (`>= 12:1` primary text) and 28-icon `Lucide + Phosphor` semantic registry.
+* **Gate 01 Verification:** `npm run build` PASS | `npm run typecheck` PASS | `npm run lint` (0 emojis) PASS | `npm run test` (`9/9`) PASS | `npm run proto:check` PASS | `go vet ./...` PASS.
+
+---
+
+### [ ] PHASE 02 — Core Business Control Plane (`services/core-api`), Zero-Trust Identity & Sovereign Governance *(NEXT UP)*
+* [ ] **2.1** `NestJS + Fastify` bootstrap, structured zero-PII logging, health/metrics endpoints, and partitioned `PostgreSQL 17` schema & repository layer.
+* [ ] **2.2** Passwordless `FIDO2 / WebAuthn Passkeys` + OIDC + `Apple App Attest / Google Play Integrity` verification service & session rotation.
+* [ ] **2.3** Strict `18+` zero-knowledge boolean age assurance + North American `.edu / .ca` Magic-OTP Campus Ring verification.
+* [ ] **2.4** 6-role Staff RBAC (`FOUNDER_SOVEREIGN`, `ALGO_SCIENTIST`, `CITY_COMMANDER`, `TRUST_SAFETY`, `B2B_FINOPS`, `SRE_OPS`), **Two-Key Nuclear Approval** state machine, and **Merkle Audit Ledger** persistence & verification API.
+* [ ] **2.5** `CCPA/CPRA` (USA) & `PIPEDA` (Canada) consent ledger + `1-Click Crypto-Shredding` async deletion cascade.
+* **Gate 02 Target:** Passkey auth test, `.edu` ring test, Dual-Key nuclear block/cosign test, and Merkle tamper test 100% green.
+
+---
+
+### [ ] PHASE 03 — Invisible AI Worker (`services/ai-worker`)
+* [ ] **3.1** Low-latency inference service (`gRPC / HTTP + NATS` event worker).
+* [ ] **3.2** 4-Modal Human State Tensor (`768-dim` semantic + *Sarcasm vs Sincerity* + Circumplex *Valence/Arousal/Depth* + Acoustic Micro-Prosody + Scene Vibe).
+* [ ] **3.3** Multimodal Toxicity, Harassment & Self-Harm Crisis Guardrail + On-Device NSFW token verifier.
+* [ ] **3.4** `ORACLE` Executive AI Chief-of-Staff (Bangla/English safe Read-Only ClickHouse/Prometheus planner) + `<300ms` `Alibi Rescue Call` conversational voice engine.
+
+---
+
+### [ ] PHASE 04 — `Go` High-Concurrency Real-Time Gateway (`services/realtime-go`), Radar & Reality Vortex
+* [ ] **4.1** Zero-allocation `Go` WebSocket hub, backpressure control, `Ristretto` L1 cache, `Valkey` L2 & `NATS` bridge.
+* [ ] **4.2** Zero-Slop Flare drop validator (attestation, `<10s` capture freshness, anti-paste kinematics) & `R2` presigned upload issuer.
+* [ ] **4.3** 3D `H3` Radar streamer & server-enforced `3s Mutual Curiosity Unlock Gate`.
+* [ ] **4.4** `Reality Vortex` cluster detector (`5+` attested live cameras within `500m` / `10m`).
+
+---
+
+### [ ] PHASE 05 — 10-Core `HSGE-OMEGA` Master Algorithm & 10,000-Agent City Simulator
+* [ ] **5.1** Core 1 (`Hawkes Receptivity Predictor`) & Core 9 (`Monolith 10s Streaming Feature Store`).
+* [ ] **5.2** Elastic `H3` Liquidity Ring (`0% Empty Pod Guarantee`, `<3s` match SLA).
+* [ ] **5.3** Core 3 (`Simplicial Hypergraph Pod Solver` with `Catalyst + Listener` balance) & Core 5 (`Scarcity Game Theory`).
+* [ ] **5.4** Core 4 (`In-Pod Cox Survival Autopilot` — Icebreaker cards & Mid-Flight Catalyst injection).
+* [ ] **5.5** Core 8 (`Spectral Raid Detector & Phantom Mirror-Pod Sandbox`) + `Contextual Bandit Online RL`.
+* [ ] **5.6** Core 10 (`10,000-Agent Monte-Carlo City Digital Twin Simulator`).
+
+---
+
+### [ ] PHASE 06 — 45m Multimodal Collision Pods, `LiveKit` Spatial Audio/Video & `<40ms` Quorum Haptics
+* [ ] **6.1** Ephemeral `Valkey` Pod Room state machine (`TTL = 2700s`, 0-byte DB chat persistence) & TTL reaper.
+* [ ] **6.2** `LiveKit` room orchestrator, spatial campfire voice & 6s live camera glimpses.
+* [ ] **6.3** `<40ms` binary `Quorum Heartbeat Orb` relay & unanimous `5s` `+15m` TTL extension lock.
+* [ ] **6.4** Double-blind `Resonate` endgame resolver.
+
+---
+
+### [ ] PHASE 07 — Concentric Orbits, Double-Blind Open Door, Safe-Haven Pins & Alibi Guardian
+* [ ] **7.1** Zero-clout `Spark -> Outer -> Inner Orbit` graph & ambient co-presence rooms.
+* [ ] **7.2** Zero-knowledge `Double-Blind Open Door` matcher + Core 6 `Causal IRL Uplift` scorer.
+* [ ] **7.3** Isochrone `Safe-Haven Partner Venue` midpoint selector (zero home address exposure).
+* [ ] **7.4** Native `CallKit` Seamless `Alibi Rescue Call` & Guardian check-in dead-man's switch.
+
+---
+
+### [ ] PHASE 08 — Serendipity & Cultural Viral Engines
+* [ ] **8.1** `Cosmic Glitch` 12h blinded physical path-crossing detector (`<15ft`).
+* [ ] **8.2** `Soundtrack Synchronicity` (`Spotify / Apple Music` `±5s` timestamp micro-pods).
+* [ ] **8.3** Multi-timezone `9:09 PM City Showdown`, Core 7 `48%/52%` Golden-Split optimizer, district heatmaps & edge share cards.
+* [ ] **8.4** `AES-256-GCM` envelope-encrypted `Private Constellation Memory Vault`.
+* [ ] **8.5** City & `.edu` Waitlist Unlock Race + `60-Second Self-Destructing Pod Pass`.
+
+---
+
+### [ ] PHASE 09 — B2B Partner Venue Exchange, `FLARE+` Subscriptions & Live `FinOps`
+* [ ] **9.1** Partner venue portal, dynamic CPA bidding (`$3–$10`) & dual-attested anti-fraud QR/NFC check-ins.
+* [ ] **9.2** `FLARE+` (`Stripe` + `RevenueCat` IAP): Global Teleport, 24h Rewind & custom accents.
+* [ ] **9.3** Sponsored Showdowns & `ClickHouse` real-time per-pod net-margin `FinOps` ledger.
+
+---
+
+### [ ] PHASE 10 — `FLARE Sovereign Overwatch` (`apps/command-center` — All 13 Enterprise Modules)
+* [ ] **10.1** Tactical Day/Night shell, Passkey login, `Cmd+K` command palette & Two-Key Nuclear bar.
+* [ ] **10.2** Modules `1–4` (3D Digital Twin, `HSGE-OMEGA` X-Ray & War-Room, `ORACLE` Console, 9:09 Director).
+* [ ] **10.3** Modules `5–8` (City Ignition, Phantom Mirror-Pod Safety, B2B Demand-Gap Radar, Live FinOps Ticker).
+* [ ] **10.4** Modules `9–13` (Dunbar Science, SRE Chaos/Kill-Switches, Remote Theme/OTA, Legal Vault, Merkle Audit Verifier).
+
+---
+
+### [ ] PHASE 11 — Flagship Consumer Apps (`apps/web` + `apps/mobile` Expo + iOS Extensions)
+* [ ] **11.1** `apps/web` (`Next.js 15` + `Radix`): Full Day/Night parity, zero-emoji `Lucide/Phosphor` UI, all 6 consumer surfaces + B2B Partner Portal.
+* [ ] **11.2** `apps/mobile` (`Expo New Architecture`): 120fps `Skia` hex radar, `VisionCamera v4` + `<5ms` CoreML shield, `LiveKit` voice, `CoreHaptics` orb & `CallKit` Alibi call.
+* [ ] **11.3** Native viral targets (`<15MB` `iOS Instant App Clip` + `iOS Dynamic Island Live Activities`).
+
+---
+
+### [ ] PHASE 12 — Multi-Region Cloud IaC (`AWS EKS + Terraform`), 50k Tsunami Load Test & Launch Seal
+* [ ] **12.1** Multi-region `Terraform` (`us-east-1` + `us-west-2`), `Helm`, `Karpenter` ARM64 & `ArgoCD` GitOps + `GitHub Actions` CI/CD.
+* [ ] **12.2** 50,000-concurrent-user 9:09 spike test, chaos pod-kill recovery & penetration suite.
+* [ ] **12.3** Final Production Operations Runbook & Launch Sign-Off.
+
+---
+
+## Host Environment Notes (Windows 11 Workstation)
+* **Node.js:** `v24.16.0` (`npm 11.13.0`) — native `--workspaces` + `node --test` runs directly with zero external runner issues.
+* **Go:** `go1.26.4 windows/amd64` — `go vet ./...` and compilation work natively on host; Windows 11 *Smart App Control* blocks unsigned local `.exe` test binaries on Windows host, so full `go test -race` executes cleanly inside Docker (`golang:1.24-alpine`) and GitHub Actions Linux CI.
+* **Line Endings:** Enforced to `LF` via `.gitattributes` so Docker Linux init scripts and SQL containers never break on Windows checkouts.
