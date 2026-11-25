@@ -1,0 +1,316 @@
+import { Injectable } from '@nestjs/common';
+import { GENESIS_AUDIT_HASH, computeMerkleAuditHash, type MerkleAuditRecord } from '@flare/shared';
+import type {
+  AuthSessionEntity,
+  CampusMembershipEntity,
+  CoreControlStore,
+  CryptoShreddingReceiptEntity,
+  DeviceAttestationEntity,
+  NuclearDirectiveEntity,
+  PasskeyCredentialEntity,
+  PrivacyConsentEntity,
+  StaffPrincipalEntity,
+  UserEntity,
+} from './core-store.interface.js';
+
+@Injectable()
+export class InMemoryCoreStore implements CoreControlStore {
+  private readonly users = new Map<string, UserEntity>();
+  private readonly passkeys = new Map<string, PasskeyCredentialEntity>();
+  private readonly devices = new Map<string, DeviceAttestationEntity>();
+  private readonly sessionsByHash = new Map<string, AuthSessionEntity>();
+  private readonly sessionsById = new Map<string, AuthSessionEntity>();
+  private readonly campusByUser = new Map<string, CampusMembershipEntity>();
+  private readonly campusByEmailHash = new Map<string, CampusMembershipEntity>();
+  private readonly consentsByUser = new Map<string, PrivacyConsentEntity[]>();
+  private readonly shredReceipts = new Map<string, CryptoShreddingReceiptEntity>();
+  private readonly staff = new Map<string, StaffPrincipalEntity>();
+  private readonly directives = new Map<string, NuclearDirectiveEntity>();
+  private readonly merkleChain: MerkleAuditRecord[] = [];
+
+  async createUser(user: UserEntity): Promise<UserEntity> {
+    if (this.users.has(user.userId)) {
+      throw new Error(`DUPLICATE_USER:${user.userId}`);
+    }
+    const frozen = Object.freeze({ ...user });
+    this.users.set(user.userId, frozen);
+    return frozen;
+  }
+
+  async getUserById(userId: string): Promise<UserEntity | null> {
+    return this.users.get(userId) ?? null;
+  }
+
+  async markUserVerifiedAdult(userId: string, receiptHash: string): Promise<UserEntity> {
+    const existing = this.users.get(userId);
+    if (!existing || existing.isCryptoShredded) {
+      throw new Error('USER_NOT_FOUND_OR_SHREDDED');
+    }
+    const updated: UserEntity = Object.freeze({
+      ...existing,
+      isVerifiedAdult: true,
+      ageAssuranceReceiptHash: receiptHash,
+    });
+    this.users.set(userId, updated);
+    return updated;
+  }
+
+  async assignUserCampusDomain(membership: CampusMembershipEntity): Promise<UserEntity> {
+    const existingOwner = this.campusByEmailHash.get(membership.blindedEmailUniquenessHash);
+    if (existingOwner && existingOwner.userId !== membership.userId) {
+      throw new Error('CAMPUS_EMAIL_ALREADY_CLAIMED');
+    }
+    const user = this.users.get(membership.userId);
+    if (!user || user.isCryptoShredded) {
+      throw new Error('USER_NOT_FOUND_OR_SHREDDED');
+    }
+    const frozenMem = Object.freeze({ ...membership });
+    this.campusByUser.set(membership.userId, frozenMem);
+    this.campusByEmailHash.set(membership.blindedEmailUniquenessHash, frozenMem);
+
+    const updatedUser: UserEntity = Object.freeze({
+      ...user,
+      campusDomain: membership.campusDomain,
+    });
+    this.users.set(user.userId, updatedUser);
+    return updatedUser;
+  }
+
+  async findCampusByEmailHash(blindedHash: string): Promise<CampusMembershipEntity | null> {
+    return this.campusByEmailHash.get(blindedHash) ?? null;
+  }
+
+  async savePasskey(cred: PasskeyCredentialEntity): Promise<void> {
+    if (this.passkeys.has(cred.credentialId)) {
+      throw new Error('CREDENTIAL_ALREADY_REGISTERED');
+    }
+    this.passkeys.set(cred.credentialId, Object.freeze({ ...cred }));
+  }
+
+  async getPasskeyById(credentialId: string): Promise<PasskeyCredentialEntity | null> {
+    return this.passkeys.get(credentialId) ?? null;
+  }
+
+  async updatePasskeySignCount(
+    credentialId: string,
+    nextSignCount: number,
+    usedAtUnixMs: number,
+  ): Promise<void> {
+    const existing = this.passkeys.get(credentialId);
+    if (!existing) throw new Error('PASSKEY_NOT_FOUND');
+    this.passkeys.set(
+      credentialId,
+      Object.freeze({
+        ...existing,
+        signCount: nextSignCount,
+        lastUsedAtUnixMs: usedAtUnixMs,
+      }),
+    );
+  }
+
+  async revokeAllUserPasskeys(userId: string): Promise<void> {
+    for (const [id, cred] of this.passkeys.entries()) {
+      if (cred.userId === userId && !cred.isRevoked) {
+        this.passkeys.set(id, Object.freeze({ ...cred, isRevoked: true }));
+      }
+    }
+  }
+
+  async upsertDeviceAttestation(att: DeviceAttestationEntity): Promise<void> {
+    const existing = this.devices.get(att.deviceEnclaveId);
+    if (existing?.isHardwareBanned) {
+      throw new Error('HARDWARE_ENCLAVE_BANNED');
+    }
+    this.devices.set(att.deviceEnclaveId, Object.freeze({ ...att }));
+  }
+
+  async getDeviceAttestation(deviceEnclaveId: string): Promise<DeviceAttestationEntity | null> {
+    return this.devices.get(deviceEnclaveId) ?? null;
+  }
+
+  async banHardwareEnclave(deviceEnclaveId: string, reason: string): Promise<void> {
+    const existing = this.devices.get(deviceEnclaveId);
+    if (!existing) {
+      this.devices.set(
+        deviceEnclaveId,
+        Object.freeze({
+          deviceEnclaveId,
+          userId: '00000000-0000-0000-0000-000000000000',
+          platform: 'ios_app_attest',
+          enclavePublicKeyPem: '',
+          assertionCounter: 0,
+          isHardwareBanned: true,
+          banReason: reason,
+          verifiedAtUnixMs: Date.now(),
+        }),
+      );
+      return;
+    }
+    this.devices.set(
+      deviceEnclaveId,
+      Object.freeze({
+        ...existing,
+        isHardwareBanned: true,
+        banReason: reason,
+      }),
+    );
+    await this.revokeAllUserSessions(existing.userId);
+  }
+
+  async createSession(session: AuthSessionEntity): Promise<void> {
+    const frozen = Object.freeze({ ...session });
+    this.sessionsById.set(session.sessionId, frozen);
+    this.sessionsByHash.set(session.refreshTokenSha256, frozen);
+  }
+
+  async getSessionByRefreshHash(refreshTokenSha256: string): Promise<AuthSessionEntity | null> {
+    return this.sessionsByHash.get(refreshTokenSha256) ?? null;
+  }
+
+  async markSessionRotated(sessionId: string): Promise<void> {
+    const existing = this.sessionsById.get(sessionId);
+    if (!existing) return;
+    const updated = Object.freeze({ ...existing, isRotated: true });
+    this.sessionsById.set(sessionId, updated);
+    this.sessionsByHash.set(existing.refreshTokenSha256, updated);
+  }
+
+  async revokeSessionFamily(familyId: string): Promise<void> {
+    for (const [id, sess] of this.sessionsById.entries()) {
+      if (sess.familyId === familyId) {
+        const updated = Object.freeze({ ...sess, isRevoked: true });
+        this.sessionsById.set(id, updated);
+        this.sessionsByHash.set(sess.refreshTokenSha256, updated);
+      }
+    }
+  }
+
+  async revokeAllUserSessions(userId: string): Promise<void> {
+    for (const [id, sess] of this.sessionsById.entries()) {
+      if (sess.userId === userId) {
+        const updated = Object.freeze({ ...sess, isRevoked: true });
+        this.sessionsById.set(id, updated);
+        this.sessionsByHash.set(sess.refreshTokenSha256, updated);
+      }
+    }
+  }
+
+  async recordPrivacyConsent(consent: PrivacyConsentEntity): Promise<PrivacyConsentEntity> {
+    const frozen = Object.freeze({ ...consent });
+    const list = this.consentsByUser.get(consent.userId) ?? [];
+    list.push(frozen);
+    this.consentsByUser.set(consent.userId, list);
+    return frozen;
+  }
+
+  async listPrivacyConsents(userId: string): Promise<readonly PrivacyConsentEntity[]> {
+    return [...(this.consentsByUser.get(userId) ?? [])];
+  }
+
+  async executeCryptoShred(
+    receipt: CryptoShreddingReceiptEntity,
+  ): Promise<CryptoShreddingReceiptEntity> {
+    const user = this.users.get(receipt.userId);
+    if (!user) throw new Error('USER_NOT_FOUND');
+
+    const tombstoned: UserEntity = Object.freeze({
+      ...user,
+      displayName: '[SHREDDED]',
+      campusDomain: null,
+      ageAssuranceReceiptHash: null,
+      wrappedUserMasterDek: 'SHREDDED_ZEROED_KEY_00000000000000000000000000000000',
+      isCryptoShredded: true,
+      shreddedAtUnixMs: receipt.executedAtUnixMs,
+    });
+    this.users.set(user.userId, tombstoned);
+
+    const campus = this.campusByUser.get(user.userId);
+    if (campus) {
+      this.campusByEmailHash.delete(campus.blindedEmailUniquenessHash);
+      this.campusByUser.delete(user.userId);
+    }
+    this.consentsByUser.delete(user.userId);
+    await this.revokeAllUserPasskeys(user.userId);
+    await this.revokeAllUserSessions(user.userId);
+
+    const frozenReceipt = Object.freeze({ ...receipt });
+    this.shredReceipts.set(user.userId, frozenReceipt);
+    return frozenReceipt;
+  }
+
+  async getCryptoShredReceipt(userId: string): Promise<CryptoShreddingReceiptEntity | null> {
+    return this.shredReceipts.get(userId) ?? null;
+  }
+
+  async upsertStaffPrincipal(staff: StaffPrincipalEntity): Promise<StaffPrincipalEntity> {
+    const frozen = Object.freeze({ ...staff });
+    this.staff.set(staff.staffId, frozen);
+    return frozen;
+  }
+
+  async getStaffPrincipal(staffId: string): Promise<StaffPrincipalEntity | null> {
+    return this.staff.get(staffId) ?? null;
+  }
+
+  async createNuclearDirective(directive: NuclearDirectiveEntity): Promise<NuclearDirectiveEntity> {
+    const frozen = Object.freeze({ ...directive });
+    this.directives.set(directive.directiveId, frozen);
+    return frozen;
+  }
+
+  async getNuclearDirective(directiveId: string): Promise<NuclearDirectiveEntity | null> {
+    return this.directives.get(directiveId) ?? null;
+  }
+
+  async finalizeNuclearDirective(params: {
+    directiveId: string;
+    status: NuclearDirectiveEntity['status'];
+    cosignerStaffId?: string;
+    cosignerRole?: NuclearDirectiveEntity['initiatorRole'];
+    cosignerSig?: string;
+    resolvedAtUnixMs: number;
+  }): Promise<NuclearDirectiveEntity> {
+    const cur = this.directives.get(params.directiveId);
+    if (!cur) throw new Error('DIRECTIVE_NOT_FOUND');
+    if (params.cosignerStaffId && params.cosignerStaffId === cur.initiatorStaffId) {
+      throw new Error('SELF_COSIGN_FORBIDDEN');
+    }
+    const updated: NuclearDirectiveEntity = Object.freeze({
+      ...cur,
+      status: params.status,
+      cosignerStaffId: params.cosignerStaffId ?? cur.cosignerStaffId,
+      cosignerRole: params.cosignerRole ?? cur.cosignerRole,
+      cosignerSig: params.cosignerSig ?? cur.cosignerSig,
+      resolvedAtUnixMs: params.resolvedAtUnixMs,
+    });
+    this.directives.set(params.directiveId, updated);
+    return updated;
+  }
+
+  async appendMerkleAuditRecord(
+    record: Omit<MerkleAuditRecord, 'sequence' | 'prevHash' | 'entryHash'>,
+  ): Promise<MerkleAuditRecord> {
+    const sequence = this.merkleChain.length + 1;
+    const prevHash =
+      this.merkleChain.length === 0
+        ? GENESIS_AUDIT_HASH
+        : (this.merkleChain[this.merkleChain.length - 1]?.entryHash ?? GENESIS_AUDIT_HASH);
+
+    const base = {
+      ...record,
+      sequence,
+      prevHash,
+    };
+    const entryHash = computeMerkleAuditHash(base);
+    const finalized: MerkleAuditRecord = Object.freeze({
+      ...base,
+      entryHash,
+    });
+    this.merkleChain.push(finalized);
+    return finalized;
+  }
+
+  async getMerkleAuditChain(): Promise<readonly MerkleAuditRecord[]> {
+    return [...this.merkleChain];
+  }
+}

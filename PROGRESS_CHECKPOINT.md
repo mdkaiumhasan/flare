@@ -6,9 +6,10 @@
 
 ## Current Milestone Status
 
-* **Overall Progress:** `Phase 01 / 12 Completed & Subatomically Audited` (`8.3%`)
+* **Overall Progress:** `Phase 02 / 12 Completed & Subatomically Verified` (`16.7%`)
 * **Phase 01 Subatomic Seal:** Verified (`11 Proto Enums`, `24 Strongly-Typed Messages`, `PostGIS + pgvector` Dockerfile, `MinIO 2h Enforcer`, `Inverse Hex Geometry + 6-Vertex Polygons`, `100% Go <-> TS Golden Test Vectors`, `Pre-Commit Hook` & `Regional-Flag Hardened Zero-Emoji Scanner`).
-* **Next Active Target:** **`Phase 02` — Core Business Control Plane (`services/core-api`), Passkey Auth, `18+/.edu` Eligibility & Sovereign Two-Key Merkle Governance**
+* **Phase 02 Subatomic Seal:** Verified (`NestJS 11 + Fastify 5`, `PostgreSQL 17` schema with DB-level immutable Merkle trigger, `Ed25519` & Apple `ES256 P-256` WebAuthn Passkeys + Cloned Key Trap, OAuth 2.1 Refresh Reuse Family Revocation, Zero-Knowledge `18+` Raw-PII Firewall, `.edu/.ca` Campus Ring with blinded email deduplication, 6-Role RBAC + `Two-Key Nuclear` Propose/Cosign/Reject + Enclave Ban Hammer + `SHA-256` Merkle Ledger, `CCPA/PIPEDA` `1-Click Crypto-Shredding`, and `0` npm vulnerabilities).
+* **Next Active Target:** **`Phase 03` — Invisible AI Worker (`services/ai-worker`) — 4-Modal Human State Tensor, Acoustic Micro-Prosody, Safety/Crisis Shield, `ORACLE` AI Chief-of-Staff & `<300ms` Alibi Rescue Voice AI**
 
 ---
 
@@ -24,17 +25,17 @@
 
 ---
 
-### [ ] PHASE 02 — Core Business Control Plane (`services/core-api`), Zero-Trust Identity & Sovereign Governance *(NEXT UP)*
-* [ ] **2.1** `NestJS + Fastify` bootstrap, structured zero-PII logging, health/metrics endpoints, and partitioned `PostgreSQL 17` schema & repository layer.
-* [ ] **2.2** Passwordless `FIDO2 / WebAuthn Passkeys` + OIDC + `Apple App Attest / Google Play Integrity` verification service & session rotation.
-* [ ] **2.3** Strict `18+` zero-knowledge boolean age assurance + North American `.edu / .ca` Magic-OTP Campus Ring verification.
-* [ ] **2.4** 6-role Staff RBAC (`FOUNDER_SOVEREIGN`, `ALGO_SCIENTIST`, `CITY_COMMANDER`, `TRUST_SAFETY`, `B2B_FINOPS`, `SRE_OPS`), **Two-Key Nuclear Approval** state machine, and **Merkle Audit Ledger** persistence & verification API.
-* [ ] **2.5** `CCPA/CPRA` (USA) & `PIPEDA` (Canada) consent ledger + `1-Click Crypto-Shredding` async deletion cascade.
-* **Gate 02 Target:** Passkey auth test, `.edu` ring test, Dual-Key nuclear block/cosign test, and Merkle tamper test 100% green.
+### [x] PHASE 02 — Core Business Control Plane (`services/core-api`), Zero-Trust Identity & Sovereign Governance *(COMPLETED)*
+* [x] **2.1** `NestJS 11 + Fastify 5` bootstrap, structured zero-PII logging (`redactSensitiveFields`), Prometheus `/metrics`, `/healthz`, and `PostgreSQL 17` migration (`001_phase02_core_governance_privacy.sql` with immutable Merkle trigger) + dual `PostgresCoreStore` / `InMemoryCoreStore`.
+* [x] **2.2** Passwordless `FIDO2 / WebAuthn Passkeys` (`Ed25519` & `ES256 P-256`) + monotonic `signCount` cloned-authenticator trap + OIDC exchange + `App Attest / Play Integrity` enclave verification + OAuth 2.1 refresh reuse family revocation.
+* [x] **2.3** Strict `18+` zero-knowledge boolean age assurance (with raw government ID PII firewall) + North American `.edu / .ca` Magic-OTP Campus Ring verification & blinded email deduplication.
+* [x] **2.4** 6-role Staff RBAC (`FOUNDER_SOVEREIGN`, `ALGO_SCIENTIST`, `CITY_COMMANDER`, `TRUST_SAFETY`, `B2B_FINOPS`, `SRE_OPS`), **Two-Key Nuclear Approval** (`propose`, `cosign`, `reject`, self-cosign block & 5m expiry), Tactical Hardware Enclave Ban Hammer, and **Merkle Audit Ledger** `/v1/governance/audit/verify`.
+* [x] **2.5** `CCPA/CPRA` (USA) & `PIPEDA` (Canada) consent ledger, zero-GPS transparency export + `1-Click Crypto-Shredding` async `NATS` deletion cascade & signed receipt.
+* **Gate 02 Verification:** `16/16` workspace tests PASS (`6/6` Core API E2E suites) | `0` TS errors | `0` emojis | `0` npm audit vulnerabilities.
 
 ---
 
-### [ ] PHASE 03 — Invisible AI Worker (`services/ai-worker`)
+### [ ] PHASE 03 — Invisible AI Worker (`services/ai-worker`) *(NEXT UP)*
 * [ ] **3.1** Low-latency inference service (`gRPC / HTTP + NATS` event worker).
 * [ ] **3.2** 4-Modal Human State Tensor (`768-dim` semantic + *Sarcasm vs Sincerity* + Circumplex *Valence/Arousal/Depth* + Acoustic Micro-Prosody + Scene Vibe).
 * [ ] **3.3** Multimodal Toxicity, Harassment & Self-Harm Crisis Guardrail + On-Device NSFW token verifier.

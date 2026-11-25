@@ -1,0 +1,119 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+} from '@nestjs/common';
+import { z } from 'zod';
+import type { StaffRoleCode } from '@flare/proto';
+import { GovernanceService } from './governance.service.js';
+
+const RegisterStaffSchema = z.object({
+  staffId: z.string().min(3).max(64),
+  handle: z.string().min(2).max(64),
+  role: z.number().int().min(1).max(6),
+  passkeyPublicKeyPem: z.string().min(32),
+});
+
+const ProposeNuclearSchema = z.object({
+  actionCode: z.string().min(3).max(80),
+  targetScope: z.string().min(2).max(120),
+  payload: z.record(z.string(), z.unknown()),
+  initiatorStaffId: z.string().min(3).max(64),
+  initiatorPasskeySig: z.string().min(16),
+});
+
+const CosignNuclearSchema = z.object({
+  cosignerStaffId: z.string().min(3).max(64),
+  cosignerPasskeySig: z.string().min(16),
+});
+
+const RejectNuclearSchema = z.object({
+  reviewerStaffId: z.string().min(3).max(64),
+  reason: z.string().min(4).max(160),
+  reviewerPasskeySig: z.string().min(16),
+});
+
+const EnclaveBanSchema = z.object({
+  actorStaffId: z.string().min(3).max(64),
+  deviceEnclaveId: z.string().min(8).max(128),
+  reason: z.string().min(4).max(120),
+  staffPasskeySig: z.string().min(16),
+});
+
+@Controller('v1/governance')
+export class GovernanceController {
+  constructor(private readonly governance: GovernanceService) {}
+
+  @Post('staff')
+  async registerStaff(@Body() body: unknown) {
+    const parsed = RegisterStaffSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException('INVALID_STAFF_REGISTRATION_PAYLOAD');
+    }
+    return this.governance.registerStaffPrincipal({
+      ...parsed.data,
+      role: parsed.data.role as StaffRoleCode,
+    });
+  }
+
+  @Post('nuclear/propose')
+  @HttpCode(202)
+  async proposeDirective(@Body() body: unknown) {
+    const parsed = ProposeNuclearSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException('INVALID_NUCLEAR_PROPOSAL_PAYLOAD');
+    }
+    return this.governance.proposeNuclearDirective(parsed.data);
+  }
+
+  @Post('nuclear/:directiveId/cosign')
+  @HttpCode(200)
+  async cosignDirective(
+    @Param('directiveId') directiveId: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = CosignNuclearSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException('INVALID_NUCLEAR_COSIGN_PAYLOAD');
+    }
+    return this.governance.cosignNuclearDirective({
+      directiveId,
+      ...parsed.data,
+    });
+  }
+
+  @Post('nuclear/:directiveId/reject')
+  @HttpCode(200)
+  async rejectDirective(
+    @Param('directiveId') directiveId: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = RejectNuclearSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException('INVALID_NUCLEAR_REJECT_PAYLOAD');
+    }
+    return this.governance.rejectNuclearDirective({
+      directiveId,
+      ...parsed.data,
+    });
+  }
+
+  @Post('safety/enclave-ban')
+  @HttpCode(200)
+  async banEnclave(@Body() body: unknown) {
+    const parsed = EnclaveBanSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException('INVALID_ENCLAVE_BAN_PAYLOAD');
+    }
+    return this.governance.banHardwareEnclave(parsed.data);
+  }
+
+  @Get('audit/verify')
+  async verifyAuditLedger() {
+    return this.governance.verifyFullAuditLedger();
+  }
+}

@@ -8,10 +8,12 @@
     "node": ">=22.0.0"
   },
   "workspaces": [
-    "apps/*",
+    "packages/proto",
+    "packages/shared",
+    "packages/ui-tokens",
     "services/core-api",
     "services/ai-worker",
-    "packages/*"
+    "apps/*"
   ],
   "scripts": {
     "build": "npm run proto:gen && npm run build --workspaces --if-present",
