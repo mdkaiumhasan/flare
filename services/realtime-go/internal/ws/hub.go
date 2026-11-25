@@ -18,6 +18,7 @@ type ClientSession struct {
 	CampusDomain    string
 	SubscribedCell  string
 	OutboundFrames  chan []byte
+	done            chan struct{}
 	closed          atomic.Bool
 	closeOnce       sync.Once
 	onCloseHook     func()
@@ -35,8 +36,13 @@ func NewClientSession(connID, userID, sessionID, enclaveID, campusDomain, cellID
 		CampusDomain:    campusDomain,
 		SubscribedCell:  cellID,
 		OutboundFrames:  make(chan []byte, sendBuf),
+		done:            make(chan struct{}),
 		onCloseHook:     onClose,
 	}
+}
+
+func (c *ClientSession) Done() <-chan struct{} {
+	return c.done
 }
 
 func (c *ClientSession) TryEnqueuePreEncoded(preEncodedFrame []byte) bool {
@@ -44,6 +50,8 @@ func (c *ClientSession) TryEnqueuePreEncoded(preEncodedFrame []byte) bool {
 		return false
 	}
 	select {
+	case <-c.done:
+		return false
 	case c.OutboundFrames <- preEncodedFrame:
 		return true
 	default:
@@ -54,6 +62,7 @@ func (c *ClientSession) TryEnqueuePreEncoded(preEncodedFrame []byte) bool {
 func (c *ClientSession) Close() {
 	c.closeOnce.Do(func() {
 		c.closed.Store(true)
+		close(c.done)
 		if c.onCloseHook != nil {
 			c.onCloseHook()
 		}
@@ -268,6 +277,34 @@ func (h *ShardedHub) DisconnectByEnclave(enclaveID string) int {
 	}
 	if len(targets) > 0 {
 		h.metrics.EnclaveDisconnects.Add(uint64(len(targets)))
+	}
+	return len(targets)
+}
+
+// DisconnectBySessionIDs terminates active WebSockets bound to compromised/revoked auth session IDs in 0ms.
+func (h *ShardedHub) DisconnectBySessionIDs(sessionIDs []string) int {
+	if len(sessionIDs) == 0 {
+		return 0
+	}
+	revoked := make(map[string]struct{}, len(sessionIDs))
+	for _, sid := range sessionIDs {
+		if sid != "" {
+			revoked[sid] = struct{}{}
+		}
+	}
+	var targets []*ClientSession
+	for i := 0; i < hubShardCount; i++ {
+		sh := &h.shards[i]
+		sh.mu.RLock()
+		for _, c := range sh.byConnID {
+			if _, hit := revoked[c.SessionID]; hit {
+				targets = append(targets, c)
+			}
+		}
+		sh.mu.RUnlock()
+	}
+	for _, c := range targets {
+		h.Unregister(c.ConnID)
 	}
 	return len(targets)
 }

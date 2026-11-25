@@ -243,6 +243,12 @@ test('2.2 WebAuthn Ed25519 + ES256 Passkeys, cloned-key trap, and OAuth 2.1 refr
     assert.equal(bearerAfterCompromise.statusCode, 401);
     assert.match(bearerAfterCompromise.body, /SESSION_REVOKED_OR_COMPROMISED/);
 
+    // Cross-plane NATS flare.auth.session.revoked event emitted for realtime-go 0ms socket kill!
+    const natsAuth = app.get(NatsEventBusService);
+    assert.ok(
+      natsAuth.drainOutboxSnapshot().some((ev) => ev.subject === 'flare.auth.session.revoked'),
+    );
+
     // Duplicate credentialId registration returns clean 409 Conflict (no 500 or orphan user)
     const chDup = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
     const dupReg = await app.inject({

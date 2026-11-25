@@ -140,8 +140,8 @@ export interface CoreControlStore {
   getSessionById(sessionId: string): Promise<AuthSessionEntity | null>;
   getSessionByRefreshHash(refreshTokenSha256: string): Promise<AuthSessionEntity | null>;
   markSessionRotated(sessionId: string): Promise<void>;
-  revokeSessionFamily(familyId: string): Promise<void>;
-  revokeAllUserSessions(userId: string): Promise<void>;
+  revokeSessionFamily(familyId: string): Promise<readonly string[]>;
+  revokeAllUserSessions(userId: string): Promise<readonly string[]>;
 
   recordPrivacyConsent(consent: PrivacyConsentEntity): Promise<PrivacyConsentEntity>;
   listPrivacyConsents(userId: string): Promise<readonly PrivacyConsentEntity[]>;

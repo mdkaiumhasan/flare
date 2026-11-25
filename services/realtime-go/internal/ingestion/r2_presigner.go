@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -89,17 +90,23 @@ func (p *R2Presigner) IssueEphemeralPutURL(
 	credential := fmt.Sprintf("%s/%s", p.accessKey, credentialScope)
 
 	// Sorted canonical query parameters per AWS SigV4 specification
+	// Cryptographically signs content-length to prevent oversized upload abuse!
 	query := url.Values{}
 	query.Set("X-Amz-Algorithm", "AWS4-HMAC-SHA256")
 	query.Set("X-Amz-Credential", credential)
 	query.Set("X-Amz-Date", amzDate)
 	query.Set("X-Amz-Expires", "120")
-	query.Set("X-Amz-SignedHeaders", "content-type;host")
+	query.Set("X-Amz-SignedHeaders", "content-length;content-type;host")
 	canonicalQueryString := strings.ReplaceAll(query.Encode(), "+", "%20")
 
 	canonicalURI := "/" + p.bucket + "/" + objectKey
-	canonicalHeaders := fmt.Sprintf("content-type:%s\nhost:%s\n", cleanMime, p.hostHeader)
-	signedHeaders := "content-type;host"
+	canonicalHeaders := fmt.Sprintf(
+		"content-length:%d\ncontent-type:%s\nhost:%s\n",
+		contentLengthBytes,
+		cleanMime,
+		p.hostHeader,
+	)
+	signedHeaders := "content-length;content-type;host"
 
 	canonicalRequest := strings.Join([]string{
 		"PUT",
@@ -132,7 +139,8 @@ func (p *R2Presigner) IssueEphemeralPutURL(
 		UrlExpiresInSec:    120,
 		AutoDeletesAfterHr: 2,
 		RequiredHeaders: map[string]string{
-			"Content-Type": cleanMime,
+			"Content-Length": strconv.Itoa(contentLengthBytes),
+			"Content-Type":   cleanMime,
 		},
 	}, nil
 }

@@ -199,24 +199,30 @@ export class InMemoryCoreStore implements CoreControlStore {
     this.sessionsByHash.set(existing.refreshTokenSha256, updated);
   }
 
-  async revokeSessionFamily(familyId: string): Promise<void> {
+  async revokeSessionFamily(familyId: string): Promise<readonly string[]> {
+    const revokedIds: string[] = [];
     for (const [id, sess] of this.sessionsById.entries()) {
       if (sess.familyId === familyId) {
+        if (!sess.isRevoked) revokedIds.push(id);
         const updated = Object.freeze({ ...sess, isRevoked: true });
         this.sessionsById.set(id, updated);
         this.sessionsByHash.set(sess.refreshTokenSha256, updated);
       }
     }
+    return revokedIds;
   }
 
-  async revokeAllUserSessions(userId: string): Promise<void> {
+  async revokeAllUserSessions(userId: string): Promise<readonly string[]> {
+    const revokedIds: string[] = [];
     for (const [id, sess] of this.sessionsById.entries()) {
       if (sess.userId === userId) {
+        if (!sess.isRevoked) revokedIds.push(id);
         const updated = Object.freeze({ ...sess, isRevoked: true });
         this.sessionsById.set(id, updated);
         this.sessionsByHash.set(sess.refreshTokenSha256, updated);
       }
     }
+    return revokedIds;
   }
 
   async recordPrivacyConsent(consent: PrivacyConsentEntity): Promise<PrivacyConsentEntity> {

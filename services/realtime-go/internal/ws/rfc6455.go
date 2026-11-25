@@ -46,8 +46,11 @@ func ComputeAcceptKey(secWebSocketKey string) string {
 	return base64.StdEncoding.EncodeToString(h.Sum(nil))
 }
 
+var CloseNormalPayload = []byte{0x03, 0xE8} // 1000 Normal Closure
+
 // UpgradeHTTP performs a standards-compliant RFC 6455 HTTP 101 Switching Protocols handshake.
-func UpgradeHTTP(w http.ResponseWriter, r *http.Request) (net.Conn, *bufio.ReadWriter, error) {
+// When selectedSubprotocol is non-empty (e.g. "bearer"), echoes Sec-WebSocket-Protocol per RFC 6455 Section 4.2.2.
+func UpgradeHTTP(w http.ResponseWriter, r *http.Request, selectedSubprotocol string) (net.Conn, *bufio.ReadWriter, error) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return nil, nil, errors.New("websocket upgrade requires GET")
@@ -80,11 +83,16 @@ func UpgradeHTTP(w http.ResponseWriter, r *http.Request) (net.Conn, *bufio.ReadW
 	}
 
 	acceptKey := ComputeAcceptKey(wsKey)
+	protoLine := ""
+	if selectedSubprotocol != "" {
+		protoLine = "Sec-WebSocket-Protocol: " + selectedSubprotocol + "\r\n"
+	}
 	_, err = rw.WriteString(
 		"HTTP/1.1 101 Switching Protocols\r\n" +
 			"Upgrade: websocket\r\n" +
 			"Connection: Upgrade\r\n" +
-			"Sec-WebSocket-Accept: " + acceptKey + "\r\n\r\n",
+			"Sec-WebSocket-Accept: " + acceptKey + "\r\n" +
+			protoLine + "\r\n",
 	)
 	if err != nil {
 		_ = conn.Close()

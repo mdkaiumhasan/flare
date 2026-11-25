@@ -20,6 +20,7 @@ import {
   sealConstellationEnvelope,
 } from '@flare/shared';
 import type { CoreApiConfig } from '../../common/config.js';
+import { NatsEventBusService } from '../../common/nats-bus.service.js';
 import { TelemetryService } from '../../common/telemetry.js';
 import {
   CORE_CONTROL_STORE,
@@ -68,6 +69,7 @@ export class AuthService {
     @Inject(CORE_CONTROL_STORE) private readonly store: CoreControlStore,
     @Inject(CORE_API_CONFIG) private readonly config: CoreApiConfig,
     private readonly telemetry: TelemetryService,
+    private readonly nats: NatsEventBusService,
   ) {}
 
   issueWebAuthnChallenge(nowUnixMs = Date.now()): {
@@ -293,7 +295,15 @@ export class AuthService {
 
     if (params.signCount <= cred.signCount) {
       await this.store.revokeAllUserPasskeys(user.userId);
-      await this.store.revokeAllUserSessions(user.userId);
+      const revokedSids = await this.store.revokeAllUserSessions(user.userId);
+      if (revokedSids.length > 0) {
+        await this.nats.publish(
+          'flare.auth.session.revoked',
+          randomUUID(),
+          { userId: user.userId, sessionIds: revokedSids, reason: 'CLONED_AUTHENTICATOR_DETECTED' },
+          nowUnixMs,
+        );
+      }
       this.telemetry.increment('flare_cloned_authenticator_traps_total');
       throw new UnauthorizedException('CLONED_AUTHENTICATOR_DETECTED');
     }
@@ -314,7 +324,15 @@ export class AuthService {
     }
 
     if (session.isRotated) {
-      await this.store.revokeSessionFamily(session.familyId);
+      const revokedSids = await this.store.revokeSessionFamily(session.familyId);
+      if (revokedSids.length > 0) {
+        await this.nats.publish(
+          'flare.auth.session.revoked',
+          randomUUID(),
+          { userId: session.userId, sessionIds: revokedSids, reason: 'REFRESH_TOKEN_REUSE_COMPROMISE' },
+          nowUnixMs,
+        );
+      }
       this.telemetry.increment('flare_refresh_token_reuse_compromises_total');
       throw new UnauthorizedException('REFRESH_TOKEN_REUSE_COMPROMISE');
     }

@@ -53,3 +53,13 @@
 * **Recursive Zero-PII Age Gate Firewall:** Nested objects and snake_case/uppercase variants of government ID or biometric fields (`passport_number`, `SSN`, `dob`, `face_embedding`) are rejected up to 8 levels deep.
 * **Zero-Trust AI Worker Perimeter:** Data-plane inference, moderation, NSFW token verification, and Alibi voice endpoints require `x-flare-service-token` (`INTERNAL_SERVICE_AUTH_SECRET`), while `ORACLE` requires `x-oracle-staff-token` + replay-protected timestamps.
 * **ClickHouse OLAP Schema Lock:** `ORACLE` SQL generation is strictly allowlisted to `flare_telemetry.*` tables defined in `02-clickhouse-init.sql`, blocking comma-joins, multi-statement queries, comments, external table functions, and `core/governance/spatial/billing` schemas.
+
+
+---
+
+## 9. Real-Time Data Plane Hardening (`Phases 01–04 Audit`)
+
+* **Single-Writer RFC 6455 Socket Architecture:** `wsWritePump` is the sole writer on `net.Conn`, coordinated with `ClientSession.Done()` to prevent concurrent TCP frame interleaving and goroutine leaks.
+* **Subprotocol Auth + CSWSH Protection:** Browser WebSockets authenticate via `Sec-WebSocket-Protocol: bearer, <jwt>` (echoing only `Sec-WebSocket-Protocol: bearer` per RFC 6455 without URL query-string token leakage) while validating `Origin` against `CORS_ALLOWED_ORIGINS`.
+* **Cross-Plane `0ms` Compromise Propagation:** `core-api` publishes `flare.auth.session.revoked` (`sessionIds`) whenever OAuth 2.1 refresh reuse or a cloned authenticator is detected, enabling `realtime-go` to disconnect active WebSockets and block L1 `sid` tokens in `0ms`.
+* **Proximity-Attested Radar Unlock & Length-Signed R2 Uploads:** `BeginCuriosityCheckin` requires `<10s` attested presence within `kRing(2)` of the target cell, and `R2Presigner` cryptographically binds `content-length` inside `AWS4-HMAC-SHA256` `SignedHeaders`.

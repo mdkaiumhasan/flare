@@ -130,8 +130,13 @@ func TestTenThousandConcurrentWebSocketSessionsAndCSWSHGuard(t *testing.T) {
 		"deviceEnclaveId": "enclave_troll_cluster",
 	}, now.UnixMilli())
 
-	if got := gw.Metrics.ActiveWsConnections.Load(); got != totalSockets-25 {
-		t.Fatalf("expected %d remaining connections after enclave ban, got %d", totalSockets-25, got)
+	// 3b. Cross-plane NATS flare.auth.session.revoked disconnects matching sid sockets in 0ms
+	gw.Nats.DispatchInbound("flare.auth.session.revoked", "corr_sid", map[string]any{
+		"sessionIds": []string{"sid_50", "sid_51", "sid_52"},
+	}, now.UnixMilli())
+
+	if got := gw.Metrics.ActiveWsConnections.Load(); got != totalSockets-28 {
+		t.Fatalf("expected %d remaining connections after session revoke, got %d", totalSockets-28, got)
 	}
 
 	// 4. CSWSH Hostile Origin is rejected with 403 before HTTP Hijack
@@ -164,8 +169,8 @@ func TestZeroSlopFlareIngestionAndR2Presigner(t *testing.T) {
 	if preRec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 presign, got %d body=%s", preRec.Code, preRec.Body.String())
 	}
-	if !strings.Contains(preRec.Body.String(), "X-Amz-Signature=") || !strings.Contains(preRec.Body.String(), "ephemeral/2h/") {
-		t.Fatalf("unexpected presign response: %s", preRec.Body.String())
+	if !strings.Contains(preRec.Body.String(), "X-Amz-Signature=") || !strings.Contains(preRec.Body.String(), "ephemeral/2h/") || !strings.Contains(preRec.Body.String(), "content-length") {
+		t.Fatalf("unexpected presign response (must sign content-length): %s", preRec.Body.String())
 	}
 
 	// 2. Reject Clipboard Paste Kinematics
@@ -309,8 +314,32 @@ func TestSpatialRadarMaskingCampusIsolationAnd3SecondGate(t *testing.T) {
 		t.Fatalf("anti-lurker masking or .edu isolation failed: %s", snapRec1.Body.String())
 	}
 
-	// 2. Begin 3s Mutual Curiosity Checkin -> Try premature unlock after only 1.2s -> 425 Too Early!
-	beginBody, _ := json.Marshal(map[string]any{"spatialCellId": austinR8.CellID})
+	// 2a. Remote NYC user attempting to scrape Austin radar topics without physical proximity -> 403 Forbidden!
+	nycChal, _ := corecrypto.IssueAttestationChallenge(gw.Cfg.AttestationChallengeHex, "usr_viewer", currentNow.UnixMilli())
+	remoteBody, _ := json.Marshal(map[string]any{
+		"spatialCellId":    austinR8.CellID,
+		"rawLat":           40.7128,
+		"rawLng":           -74.0060,
+		"challengeNonce":   nycChal,
+		"capturedAtUnixMs": currentNow.UnixMilli() - 400,
+	})
+	remReq := httptest.NewRequest(http.MethodPost, "/v1/realtime/radar/curiosity/begin", bytes.NewReader(remoteBody))
+	remReq.Header.Set("Authorization", "Bearer "+viewerNoEduTok)
+	remRec := httptest.NewRecorder()
+	gw.ServeHTTP(remRec, remReq)
+	if remRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden on remote city radar scrape, got %d %s", remRec.Code, remRec.Body.String())
+	}
+
+	// 2b. Attested local Austin presence begins 3s Mutual Curiosity Checkin -> premature 1.2s unlock -> 425 Too Early!
+	atxChal, _ := corecrypto.IssueAttestationChallenge(gw.Cfg.AttestationChallengeHex, "usr_viewer", currentNow.UnixMilli())
+	beginBody, _ := json.Marshal(map[string]any{
+		"spatialCellId":    austinR8.CellID,
+		"rawLat":           30.2680,
+		"rawLng":           -97.7425,
+		"challengeNonce":   atxChal,
+		"capturedAtUnixMs": currentNow.UnixMilli() - 300,
+	})
 	bReq := httptest.NewRequest(http.MethodPost, "/v1/realtime/radar/curiosity/begin", bytes.NewReader(beginBody))
 	bReq.Header.Set("Authorization", "Bearer "+viewerNoEduTok)
 	bRec := httptest.NewRecorder()

@@ -6,7 +6,7 @@
 
 ## Current Milestone Status
 
-* **Overall Progress:** `Phase 04 / 12 Completed` (`33.3%`)
+* **Overall Progress:** `Phase 04 / 12 Completed & Cross-Phase Subatomically Verified` (`33.3%`)
 * **Phase 01 Subatomic Seal:** Verified (`11 Proto Enums`, `24 Strongly-Typed Messages`, `PostGIS + pgvector` Dockerfile, `02-clickhouse-init.sql` 6-table `flare_telemetry` OLAP schema, `MinIO 2h Enforcer`, `Inverse Hex Geometry + 6-Vertex Polygons`, `100% Go <-> TS Golden Test Vectors` with `|` pipe-delimiter injection guards, synced `.env.example`, and `Keycap + SQL/YAML/JSON` Zero-Emoji Scanner).
 * **Phase 02 Subatomic Seal:** Verified (`NestJS 11 + Fastify 5`, `PostgreSQL 17` schema with DB-level immutable Merkle trigger + HASH/RANGE partitioning + `session_id` index, `Ed25519` & `ES256 P-256` WebAuthn Passkeys + duplicate credential guard + attested enclave binding + Cloned Key Trap, OAuth 2.1 Refresh Reuse Family Revocation with `0ms` Bearer `sid` revocation, recursive nested Raw-PII Firewall, `.edu/.ca` Campus Ring with OTP brute-force limiter, 6-Role RBAC + Genesis Bootstrap + `Two-Key Nuclear` + Replay Nonces + `SHA-256` Merkle Ledger, `CCPA/PIPEDA` `1-Click Crypto-Shredding`, CORS allowlist, and W3C `traceparent`).
 * **Phase 03 Subatomic Seal:** Verified (`services/ai-worker` on `:4200` with Zero-Trust `INTERNAL_SERVICE_AUTH_SECRET` RPC guard, `<12ms` p99 `4-Modal Human State Tensor` with Bilingual Bangla+English semantic subspaces, negation polarity inversion & *Sarcasm vs Sincerity* disentanglement, Multimodal Safety Shield blocking dotted/spaced/leetspeak evasion + Compassionate `988` Crisis Support + On-Device `<5ms` NSFW HMAC token verifier, Bilingual `ORACLE` Copilot 100% schema-locked to `02-clickhouse-init.sql` `flare_telemetry.*` with comma-join block, and `<300ms` CallKit `Alibi Rescue Voice AI`).
@@ -87,6 +87,19 @@
 * [x] **4.3** 3D `FH3` Spatial Radar streamer (`internal/radar` — anti-lurker topic masking, `.edu/.ca` Campus Ring isolation, 6-vertex hex polygon geometry) & server-enforced `3s Mutual Curiosity Unlock Gate` (`425 Too Early` on `<3000ms`).
 * [x] **4.4** Anti-Sybil `Reality Vortex` cluster detector (`internal/vortex` — `5+` distinct attested users & hardware enclaves within `500m` / `10m`).
 * **Gate 04 Verification:** `go vet ./...` PASS | `go build ./...` PASS | `go test -c` (`corecrypto` + `gateway` 10k-socket & security suites) PASS | `20/20` TS tests PASS | `0` emojis.
+
+#### Cross-Phase Subatomic Adversarial Audit (Phases 01–04 — 9 Additional Concurrency & Cross-Plane Findings, All Sealed)
+| # | Phase | Finding | Fix |
+| :--- | :--- | :--- | :--- |
+| 1 | `P04` | Concurrent `net.Conn.Write` race between `wsWritePump` and `wsReadPump` (`Ping`/`Close`) | Serialized all outbound `Pong` & `Close` (`1000`) frames through single-writer `OutboundFrames` channel |
+| 2 | `P04` | Browser `Sec-WebSocket-Protocol: bearer, <jwt>` handshake omitted `Sec-WebSocket-Protocol: bearer` in `101` response | Echoed `Sec-WebSocket-Protocol: bearer` per RFC 6455 Section 4.2.2 without echoing token |
+| 3 | `P04` | `wsWritePump` leaked a goroutine on idle disconnected sockets (`OutboundFrames` remained open) | Added `done` channel closed inside `ClientSession.Close()` + `select` in `wsWritePump` |
+| 4 | `P02 <-> P04` | `core-api` Refresh Reuse Compromise & Cloned Passkey Trap did not emit NATS `flare.auth.session.revoked` to `realtime-go` | `AuthService` now publishes `sessionIds` on `flare.auth.session.revoked`; `realtime-go` revokes L1 `sid`s & disconnects sockets in `0ms` |
+| 5 | `P04` | Remote attacker in another city could unlock `FH3` radar topics without physical proximity | `BeginCuriosityCheckin` now verifies `<10s` attested coordinates within `kRing(2)` + single-use challenge nonce (`403` out-of-range) |
+| 6 | `P04` | `R2Presigner` validated `contentLengthBytes <= 8MB` in API but omitted `content-length` from `X-Amz-SignedHeaders` | Signed `content-length;content-type;host` into `AWS4-HMAC-SHA256` canonical headers |
+| 7 | `P04` | 0-byte WebSocket `Close` frame lacked standard status code | Standardized `CloseNormalPayload` (`1000 Normal Closure`) |
+| 8 | `P02 <-> P04` | Overwatch `ACTIVATE_KILL_SWITCH` used `metro:...` / `global` scopes while `realtime-go` only checked raw cell ID | Normalized `metro:` prefix + enforced both `global` and per-metro kill-switches on HTTP & WS upgrade |
+| 9 | `P04` | `SpatialRadarEngine` swept expired capsules only in the written cell | Added bounded `maxTrackedCells = 10000` global stale-cell sweep |
 
 ---
 

@@ -172,8 +172,24 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 	g.Nats.Subscribe("flare.auth.session.revoked", func(ev cache.NatsEvent) {
 		nowMs := g.nowUnixMs()
 		if m, ok := ev.Payload.(map[string]any); ok {
+			var sids []string
 			if sid, ok := m["sessionId"].(string); ok && sid != "" {
+				sids = append(sids, sid)
+			}
+			if list, ok := m["sessionIds"].([]string); ok {
+				sids = append(sids, list...)
+			} else if rawList, ok := m["sessionIds"].([]any); ok {
+				for _, item := range rawList {
+					if s, ok := item.(string); ok && s != "" {
+						sids = append(sids, s)
+					}
+				}
+			}
+			for _, sid := range sids {
 				g.L1.Set("revoke:sid:"+sid, true, 3600*1000, nowMs)
+			}
+			if len(sids) > 0 {
+				g.Hub.DisconnectBySessionIDs(sids)
 			}
 		}
 	})
@@ -183,11 +199,12 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 		if m, ok := ev.Payload.(map[string]any); ok {
 			action, _ := m["actionCode"].(string)
 			scope, _ := m["targetScope"].(string)
-			if action == "UPDATE_HSGE_WEIGHTS" && scope != "" {
-				g.L1.Set("hsge:weights:"+scope, m["payload"], 24*3600*1000, nowMs)
+			cleanScope := strings.TrimPrefix(strings.TrimSpace(scope), "metro:")
+			if action == "UPDATE_HSGE_WEIGHTS" && cleanScope != "" {
+				g.L1.Set("hsge:weights:"+cleanScope, m["payload"], 24*3600*1000, nowMs)
 			}
-			if action == "ACTIVATE_KILL_SWITCH" && scope != "" {
-				g.L1.Set("killswitch:"+scope, true, 3600*1000, nowMs)
+			if action == "ACTIVATE_KILL_SWITCH" && cleanScope != "" {
+				g.L1.Set("killswitch:"+cleanScope, true, 3600*1000, nowMs)
 			}
 		}
 	})
@@ -219,9 +236,10 @@ func (g *RealtimeGateway) handleMetrics(w http.ResponseWriter, _ *http.Request) 
 	_, _ = w.Write([]byte(g.Metrics.RenderPrometheus()))
 }
 
-func (g *RealtimeGateway) authenticateRequest(r *http.Request, nowMs int64) (auth.PrincipalClaims, error) {
+func (g *RealtimeGateway) authenticateRequest(r *http.Request, nowMs int64) (auth.PrincipalClaims, string, error) {
 	if authHdr := r.Header.Get("Authorization"); authHdr != "" {
-		return g.Auth.VerifyBearerHeader(authHdr, nowMs)
+		claims, err := g.Auth.VerifyBearerHeader(authHdr, nowMs)
+		return claims, "", err
 	}
 	// Browser WebSocket subprotocol support: Sec-WebSocket-Protocol: bearer, <jwt>
 	// Avoids leaking JWTs inside URL query strings!
@@ -229,14 +247,31 @@ func (g *RealtimeGateway) authenticateRequest(r *http.Request, nowMs int64) (aut
 	if wsProto != "" {
 		parts := strings.Split(wsProto, ",")
 		if len(parts) == 2 && strings.EqualFold(strings.TrimSpace(parts[0]), "bearer") {
-			return g.Auth.VerifyRawToken(strings.TrimSpace(parts[1]), nowMs)
+			claims, err := g.Auth.VerifyRawToken(strings.TrimSpace(parts[1]), nowMs)
+			return claims, "bearer", err
 		}
 	}
-	return auth.PrincipalClaims{}, auth.ErrMissingBearerToken
+	return auth.PrincipalClaims{}, "", auth.ErrMissingBearerToken
+}
+
+func (g *RealtimeGateway) isScopeKilled(metroCode string, nowMs int64) bool {
+	if _, globalKilled := g.L1.Get("killswitch:global", nowMs); globalKilled {
+		return true
+	}
+	if metroCode != "" {
+		if _, metroKilled := g.L1.Get("killswitch:"+metroCode, nowMs); metroKilled {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *RealtimeGateway) handleWebSocketUpgrade(w http.ResponseWriter, r *http.Request) {
 	nowMs := g.nowUnixMs()
+	if g.isScopeKilled("", nowMs) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
+		return
+	}
 
 	// Cross-Site WebSocket Hijacking (CSWSH) Origin Guard
 	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
@@ -246,7 +281,7 @@ func (g *RealtimeGateway) handleWebSocketUpgrade(w http.ResponseWriter, r *http.
 		}
 	}
 
-	claims, err := g.authenticateRequest(r, nowMs)
+	claims, negotiatedSubproto, err := g.authenticateRequest(r, nowMs)
 	if err != nil {
 		status := http.StatusUnauthorized
 		if errors.Is(err, auth.ErrEnclaveBanned) {
@@ -268,7 +303,7 @@ func (g *RealtimeGateway) handleWebSocketUpgrade(w http.ResponseWriter, r *http.
 		}
 	}
 
-	conn, rw, err := ws.UpgradeHTTP(w, r)
+	conn, rw, err := ws.UpgradeHTTP(w, r, negotiatedSubproto)
 	if err != nil {
 		return
 	}
@@ -286,7 +321,7 @@ func (g *RealtimeGateway) handleWebSocketUpgrade(w http.ResponseWriter, r *http.
 	)
 
 	if !g.Hub.Register(client) {
-		_ = ws.WriteServerFrame(conn, ws.OpcodeClose, nil)
+		_ = ws.WriteServerFrame(conn, ws.OpcodeClose, ws.CloseNormalPayload)
 		_ = conn.Close()
 		return
 	}
@@ -298,13 +333,17 @@ func (g *RealtimeGateway) handleWebSocketUpgrade(w http.ResponseWriter, r *http.
 func (g *RealtimeGateway) wsWritePump(conn net.Conn, client *ws.ClientSession) {
 	defer g.Hub.Unregister(client.ConnID)
 	for {
-		frame, ok := <-client.OutboundFrames
-		if !ok || client.IsClosed() {
+		select {
+		case <-client.Done():
 			return
-		}
-		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if _, err := conn.Write(frame); err != nil {
-			return
+		case frame, ok := <-client.OutboundFrames:
+			if !ok || client.IsClosed() {
+				return
+			}
+			_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if _, err := conn.Write(frame); err != nil {
+				return
+			}
 		}
 	}
 }
@@ -324,10 +363,11 @@ func (g *RealtimeGateway) wsReadPump(conn net.Conn, rw io.Reader, client *ws.Cli
 		}
 		switch opcode {
 		case ws.OpcodeClose:
-			_ = ws.WriteServerFrame(conn, ws.OpcodeClose, nil)
+			// Enqueue via single-writer OutboundFrames channel to prevent concurrent net.Conn.Write races
+			client.TryEnqueuePreEncoded(ws.EncodeServerFrame(ws.OpcodeClose, ws.CloseNormalPayload))
 			return
 		case ws.OpcodePing:
-			_ = ws.WriteServerFrame(conn, ws.OpcodePong, payload)
+			client.TryEnqueuePreEncoded(ws.EncodeServerFrame(ws.OpcodePong, payload))
 		case ws.OpcodeText:
 			var cmd wsClientCommand
 			if err := json.Unmarshal(payload, &cmd); err == nil {
@@ -352,7 +392,7 @@ func (g *RealtimeGateway) handleIssueAttestationChallenge(w http.ResponseWriter,
 		return
 	}
 	nowMs := g.nowUnixMs()
-	claims, err := g.authenticateRequest(r, nowMs)
+	claims, _, err := g.authenticateRequest(r, nowMs)
 	if err != nil {
 		writeAuthError(w, err)
 		return
@@ -381,7 +421,7 @@ func (g *RealtimeGateway) handlePresignEphemeralUpload(w http.ResponseWriter, r 
 		return
 	}
 	now := g.ClockFn()
-	claims, err := g.authenticateRequest(r, now.UnixMilli())
+	claims, _, err := g.authenticateRequest(r, now.UnixMilli())
 	if err != nil {
 		writeAuthError(w, err)
 		return
@@ -418,7 +458,7 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 		return
 	}
 	nowMs := g.nowUnixMs()
-	claims, err := g.authenticateRequest(r, nowMs)
+	claims, _, err := g.authenticateRequest(r, nowMs)
 	if err != nil {
 		writeAuthError(w, err)
 		return
@@ -442,9 +482,9 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if _, killed := g.L1.Get("killswitch:"+validated.FuzzedCellR8.MetroCode, nowMs); killed {
+	if g.isScopeKilled(validated.FuzzedCellR8.MetroCode, nowMs) {
 		g.Metrics.FlaresRejected.Add(1)
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "METRO_KILL_SWITCH_ACTIVE"})
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "METRO_OR_GLOBAL_KILL_SWITCH_ACTIVE"})
 		return
 	}
 
@@ -514,7 +554,7 @@ func (g *RealtimeGateway) handleRadarSnapshot(w http.ResponseWriter, r *http.Req
 		return
 	}
 	nowMs := g.nowUnixMs()
-	claims, err := g.authenticateRequest(r, nowMs)
+	claims, _, err := g.authenticateRequest(r, nowMs)
 	if err != nil {
 		writeAuthError(w, err)
 		return
@@ -551,7 +591,11 @@ func (g *RealtimeGateway) handleRadarSnapshot(w http.ResponseWriter, r *http.Req
 }
 
 type beginCuriosityRequest struct {
-	SpatialCellID string `json:"spatialCellId"`
+	SpatialCellID    string  `json:"spatialCellId"`
+	RawLat           float64 `json:"rawLat"`
+	RawLng           float64 `json:"rawLng"`
+	ChallengeNonce   string  `json:"challengeNonce"`
+	CapturedAtUnixMs int64   `json:"capturedAtUnixMs"`
 }
 
 func (g *RealtimeGateway) handleBeginCuriosityCheckin(w http.ResponseWriter, r *http.Request) {
@@ -560,7 +604,7 @@ func (g *RealtimeGateway) handleBeginCuriosityCheckin(w http.ResponseWriter, r *
 		return
 	}
 	nowMs := g.nowUnixMs()
-	claims, err := g.authenticateRequest(r, nowMs)
+	claims, _, err := g.authenticateRequest(r, nowMs)
 	if err != nil {
 		writeAuthError(w, err)
 		return
@@ -575,9 +619,22 @@ func (g *RealtimeGateway) handleBeginCuriosityCheckin(w http.ResponseWriter, r *
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_CHECKIN_PAYLOAD"})
 		return
 	}
-	challenge, err := g.Radar.BeginCuriosityCheckin(claims.Sub, body.SpatialCellID, nowMs)
+	challenge, err := g.Radar.BeginCuriosityCheckin(
+		claims.Sub,
+		body.SpatialCellID,
+		body.RawLat,
+		body.RawLng,
+		body.ChallengeNonce,
+		body.CapturedAtUnixMs,
+		nowMs,
+		g.Cfg.AttestationChallengeHex,
+	)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		status := http.StatusBadRequest
+		if errors.Is(err, radar.ErrCheckinOutOfRange) {
+			status = http.StatusForbidden
+		}
+		writeJSON(w, status, map[string]any{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, challenge)
@@ -593,7 +650,7 @@ func (g *RealtimeGateway) handleCompleteCuriosityUnlock(w http.ResponseWriter, r
 		return
 	}
 	nowMs := g.nowUnixMs()
-	claims, err := g.authenticateRequest(r, nowMs)
+	claims, _, err := g.authenticateRequest(r, nowMs)
 	if err != nil {
 		writeAuthError(w, err)
 		return

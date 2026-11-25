@@ -363,16 +363,20 @@ export class PostgresCoreStore implements CoreControlStore {
     ]);
   }
 
-  async revokeSessionFamily(familyId: string): Promise<void> {
-    await this.pool.query(`UPDATE core.auth_sessions SET is_revoked = TRUE WHERE family_id = $1`, [
-      familyId,
-    ]);
+  async revokeSessionFamily(familyId: string): Promise<readonly string[]> {
+    const res = await this.pool.query(
+      `UPDATE core.auth_sessions SET is_revoked = TRUE WHERE family_id = $1 RETURNING session_id`,
+      [familyId],
+    );
+    return res.rows.map((r) => String(r.session_id));
   }
 
-  async revokeAllUserSessions(userId: string): Promise<void> {
-    await this.pool.query(`UPDATE core.auth_sessions SET is_revoked = TRUE WHERE user_id = $1`, [
-      userId,
-    ]);
+  async revokeAllUserSessions(userId: string): Promise<readonly string[]> {
+    const res = await this.pool.query(
+      `UPDATE core.auth_sessions SET is_revoked = TRUE WHERE user_id = $1 RETURNING session_id`,
+      [userId],
+    );
+    return res.rows.map((r) => String(r.session_id));
   }
 
   async recordPrivacyConsent(consent: PrivacyConsentEntity): Promise<PrivacyConsentEntity> {

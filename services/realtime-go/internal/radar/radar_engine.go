@@ -20,12 +20,14 @@ const (
 	capsuleTTLMs      int64 = 45 * 60 * 1000
 	unlockLeaseTTLMs  int64 = 15 * 60 * 1000
 	maxCheckinAgeMs   int64 = 30 * 1000
+	maxTrackedCells   int   = 10000
 )
 
 var (
 	ErrHoldDurationInsufficient = errors.New("RADAR_HOLD_DURATION_INSUFFICIENT_MIN_3000MS")
 	ErrInvalidCheckinTicket     = errors.New("RADAR_CHECKIN_TICKET_INVALID_OR_EXPIRED")
 	ErrCheckinTicketReplayed    = errors.New("RADAR_CHECKIN_TICKET_ALREADY_CONSUMED")
+	ErrCheckinOutOfRange        = errors.New("RADAR_CHECKIN_ATTESTED_PRESENCE_TOO_FAR")
 )
 
 type activeCapsule struct {
@@ -75,6 +77,19 @@ func NewSpatialRadarEngine(secretHex string, requiredHoldMs int64, l2 *cache.Val
 func (e *SpatialRadarEngine) UpsertFlareIntoCapsule(sub contracts.FlareDropSubmission, nowUnixMs int64) contracts.CuriosityCapsuleSummary {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+
+	if len(e.byCell) >= maxTrackedCells {
+		for cid, bkt := range e.byCell {
+			for id, item := range bkt {
+				if item.expiresUnixMs <= nowUnixMs {
+					delete(bkt, id)
+				}
+			}
+			if len(bkt) == 0 {
+				delete(e.byCell, cid)
+			}
+		}
+	}
 
 	cellBucket := e.byCell[sub.SpatialCellId]
 	if cellBucket == nil {
@@ -157,26 +172,56 @@ func (e *SpatialRadarEngine) QueryKRingCapsules(
 	return out, nil
 }
 
-// BeginCuriosityCheckin starts the server-timed 3-second hold required to unlock nearby topics.
+// BeginCuriosityCheckin verifies live attested physical presence within kRing(2) of targetCellID
+// before starting the server-timed 3-second hold required to unlock nearby topics.
 func (e *SpatialRadarEngine) BeginCuriosityCheckin(
-	userID, spatialCellID string,
-	nowUnixMs int64,
+	userID, targetCellID string,
+	attestedLat, attestedLng float64,
+	challengeNonce string,
+	capturedAtUnixMs, nowUnixMs int64,
+	attestationSecretHex string,
 ) (CuriosityCheckinChallenge, error) {
-	parsedCell, err := corecrypto.ParseHexCellID(spatialCellID)
+	parsedTarget, err := corecrypto.ParseHexCellID(targetCellID)
 	if err != nil {
 		return CuriosityCheckinChallenge{}, err
 	}
+	ageMs := nowUnixMs - capturedAtUnixMs
+	if ageMs < -2000 || ageMs > 10000 {
+		return CuriosityCheckinChallenge{}, errors.New("RADAR_CHECKIN_CAPTURE_STALE")
+	}
+	if !corecrypto.VerifyAttestationChallenge(attestationSecretHex, challengeNonce, userID, 15000, nowUnixMs) {
+		return CuriosityCheckinChallenge{}, errors.New("RADAR_CHECKIN_ATTESTATION_INVALID")
+	}
+	if !e.l2.SetNX("nonce:radar:"+challengeNonce, 1, 20000, nowUnixMs) {
+		return CuriosityCheckinChallenge{}, errors.New("RADAR_CHECKIN_CHALLENGE_REPLAYED")
+	}
+
+	viewerCell, err := corecrypto.LatLngToHexCell(attestedLat, attestedLng, parsedTarget.Resolution)
+	if err != nil {
+		return CuriosityCheckinChallenge{}, err
+	}
+	inNeighborhood := false
+	for _, neighbor := range corecrypto.HexKRing(viewerCell, 2) {
+		if neighbor.CellID == parsedTarget.CellID {
+			inNeighborhood = true
+			break
+		}
+	}
+	if !inNeighborhood {
+		return CuriosityCheckinChallenge{}, ErrCheckinOutOfRange
+	}
+
 	var nonce [10]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return CuriosityCheckinChallenge{}, err
 	}
 	nonceHex := hex.EncodeToString(nonce[:])
-	payload := fmt.Sprintf("%s|%s|%d|%s", userID, parsedCell.CellID, nowUnixMs, nonceHex)
+	payload := fmt.Sprintf("%s|%s|%d|%s", userID, parsedTarget.CellID, nowUnixMs, nonceHex)
 	sig := e.signTicket(payload)
 
 	return CuriosityCheckinChallenge{
 		CheckinTicket:   fmt.Sprintf("%s|%s", payload, sig),
-		SpatialCellID:   parsedCell.CellID,
+		SpatialCellID:   parsedTarget.CellID,
 		RequiredHoldMs:  e.requiredHold,
 		StartedAtUnixMs: nowUnixMs,
 		ExpiresAtUnixMs: nowUnixMs + maxCheckinAgeMs,
