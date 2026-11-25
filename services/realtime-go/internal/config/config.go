@@ -1,0 +1,87 @@
+package config
+
+import (
+	"os"
+	"strconv"
+	"strings"
+)
+
+type GatewayConfig struct {
+	Env                        string
+	Port                       int
+	JwtAccessSecretHex         string
+	AttestationChallengeHex    string
+	InternalServiceSecretHex   string
+	OnDeviceNsfwSecretHex      string
+	CorsAllowedOrigins         []string
+	S3Endpoint                 string
+	S3AccessKey                string
+	S3SecretKey                string
+	S3BucketEphemeral          string
+	S3Region                   string
+	ValkeyAddr                 string
+	NatsURL                    string
+	MaxWebSocketConnections    int
+	WsSendBufferSize           int
+	MaxCaptureFreshnessMs      int64
+	MutualCuriosityHoldMs      int64
+	RealityVortexRadiusMeters  float64
+	RealityVortexWindowMs      int64
+	RealityVortexMinCameras    int
+}
+
+func LoadFromEnv() GatewayConfig {
+	return GatewayConfig{
+		Env:                       envOrDefault("NODE_ENV", "development"),
+		Port:                      envIntOrDefault("REALTIME_GO_PORT", 4100),
+		JwtAccessSecretHex:        envOrDefault("JWT_ACCESS_SECRET", "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"),
+		AttestationChallengeHex:   envOrDefault("ATTESTATION_CHALLENGE_SECRET", "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"),
+		InternalServiceSecretHex:  envOrDefault("INTERNAL_SERVICE_AUTH_SECRET", "55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa"),
+		OnDeviceNsfwSecretHex:     envOrDefault("ON_DEVICE_NSFW_HMAC_SECRET", "445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233"),
+		CorsAllowedOrigins:        parseOrigins(envOrDefault("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:3001")),
+		S3Endpoint:                strings.TrimRight(envOrDefault("S3_ENDPOINT", "http://localhost:9000"), "/"),
+		S3AccessKey:               envOrDefault("S3_ACCESS_KEY", "flare_minio_root"),
+		S3SecretKey:               envOrDefault("S3_SECRET_KEY", "flare_minio_secret_change_me"),
+		S3BucketEphemeral:         envOrDefault("S3_BUCKET_EPHEMERAL", "flare-ephemeral-pods"),
+		S3Region:                  envOrDefault("S3_REGION", "auto"),
+		ValkeyAddr:                envOrDefault("VALKEY_ADDR", "localhost:6379"),
+		NatsURL:                   envOrDefault("NATS_URL", "nats://localhost:4222"),
+		MaxWebSocketConnections:   envIntOrDefault("MAX_WS_CONNECTIONS", 100000),
+		WsSendBufferSize:          envIntOrDefault("WS_SEND_BUFFER_SIZE", 64),
+		MaxCaptureFreshnessMs:     int64(envIntOrDefault("FLARE_CAPTURE_MAX_AGE_MS", 10000)),
+		MutualCuriosityHoldMs:     3000,
+		RealityVortexRadiusMeters: 500.0,
+		RealityVortexWindowMs:     10 * 60 * 1000,
+		RealityVortexMinCameras:   5,
+	}
+}
+
+func envOrDefault(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func envIntOrDefault(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+		return n
+	}
+	return fallback
+}
+
+func parseOrigins(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		trimmed := strings.TrimSpace(p)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}

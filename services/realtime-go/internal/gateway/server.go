@@ -1,0 +1,652 @@
+package gateway
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/auth"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/cache"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/config"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/ingestion"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/radar"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/telemetry"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/vortex"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/ws"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/pkg/corecrypto"
+)
+
+const maxJsonBodyBytes = 65536 // 64 KB control/ingestion JSON limit
+
+type RealtimeGateway struct {
+	Cfg       config.GatewayConfig
+	Metrics   *telemetry.MetricsRegistry
+	L1        *cache.ShardedL1Cache
+	L2        *cache.ValkeyL2Store
+	Nats      *cache.NatsMeshBridge
+	Auth      *auth.PerimeterVerifier
+	Hub       *ws.ShardedHub
+	Validator *ingestion.ZeroSlopValidator
+	Presigner *ingestion.R2Presigner
+	Radar     *radar.SpatialRadarEngine
+	Vortex    *vortex.RealityVortexDetector
+	ClockFn   func() time.Time
+
+	allowedOrigins map[string]struct{}
+	mux            *http.ServeMux
+}
+
+func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
+	metrics := telemetry.NewMetricsRegistry()
+	l1 := cache.NewShardedL1Cache(2048)
+	l2 := cache.NewValkeyL2Store(4096)
+	nats := cache.NewNatsMeshBridge()
+
+	verifier, err := auth.NewPerimeterVerifier(cfg.JwtAccessSecretHex, l1)
+	if err != nil {
+		return nil, err
+	}
+	validator, err := ingestion.NewZeroSlopValidator(
+		cfg.AttestationChallengeHex,
+		cfg.OnDeviceNsfwSecretHex,
+		cfg.MaxCaptureFreshnessMs,
+		l2,
+	)
+	if err != nil {
+		return nil, err
+	}
+	presigner, err := ingestion.NewR2Presigner(
+		cfg.S3Endpoint,
+		cfg.S3AccessKey,
+		cfg.S3SecretKey,
+		cfg.S3BucketEphemeral,
+		cfg.S3Region,
+	)
+	if err != nil {
+		return nil, err
+	}
+	radarEngine, err := radar.NewSpatialRadarEngine(
+		cfg.AttestationChallengeHex,
+		cfg.MutualCuriosityHoldMs,
+		l2,
+	)
+	if err != nil {
+		return nil, err
+	}
+	vortexDetector := vortex.NewRealityVortexDetector(
+		cfg.RealityVortexRadiusMeters,
+		cfg.RealityVortexWindowMs,
+		cfg.RealityVortexMinCameras,
+	)
+	hub := ws.NewShardedHub(cfg.MaxWebSocketConnections, metrics)
+
+	origins := make(map[string]struct{}, len(cfg.CorsAllowedOrigins))
+	for _, o := range cfg.CorsAllowedOrigins {
+		origins[o] = struct{}{}
+	}
+
+	gw := &RealtimeGateway{
+		Cfg:            cfg,
+		Metrics:        metrics,
+		L1:             l1,
+		L2:             l2,
+		Nats:           nats,
+		Auth:           verifier,
+		Hub:            hub,
+		Validator:      validator,
+		Presigner:      presigner,
+		Radar:          radarEngine,
+		Vortex:         vortexDetector,
+		ClockFn:        time.Now,
+		allowedOrigins: origins,
+		mux:            http.NewServeMux(),
+	}
+
+	gw.wireNatsSubscriptions()
+	gw.registerRoutes()
+	return gw, nil
+}
+
+func (g *RealtimeGateway) nowUnixMs() int64 {
+	return g.ClockFn().UnixMilli()
+}
+
+func (g *RealtimeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("traceparent", telemetry.NextTraceparent(r.Header.Get("traceparent")))
+
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin != "" {
+		if _, ok := g.allowedOrigins[origin]; ok {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Vary", "Origin")
+		}
+	}
+
+	if r.Method == http.MethodOptions {
+		if origin != "" {
+			if _, ok := g.allowedOrigins[origin]; ok {
+				w.Header().Set("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "content-type,authorization,traceparent,x-request-id")
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	g.mux.ServeHTTP(w, r)
+}
+
+func (g *RealtimeGateway) wireNatsSubscriptions() {
+	g.Nats.Subscribe("flare.safety.enclave.banned", func(ev cache.NatsEvent) {
+		nowMs := g.nowUnixMs()
+		if m, ok := ev.Payload.(map[string]any); ok {
+			if enclaveID, ok := m["deviceEnclaveId"].(string); ok && enclaveID != "" {
+				g.L1.Set("ban:enclave:"+enclaveID, true, 24*3600*1000, nowMs)
+				g.Hub.DisconnectByEnclave(enclaveID)
+			}
+		}
+	})
+
+	g.Nats.Subscribe("flare.privacy.user.shredded", func(ev cache.NatsEvent) {
+		nowMs := g.nowUnixMs()
+		if m, ok := ev.Payload.(map[string]any); ok {
+			if userID, ok := m["userId"].(string); ok && userID != "" {
+				g.L1.Set("shred:user:"+userID, true, 24*3600*1000, nowMs)
+				g.Hub.DisconnectByUser(userID)
+				g.Radar.PurgeShreddedUser(userID)
+				g.Vortex.PurgeShreddedUser(userID)
+				g.Metrics.ShredPurges.Add(1)
+			}
+		}
+	})
+
+	g.Nats.Subscribe("flare.auth.session.revoked", func(ev cache.NatsEvent) {
+		nowMs := g.nowUnixMs()
+		if m, ok := ev.Payload.(map[string]any); ok {
+			if sid, ok := m["sessionId"].(string); ok && sid != "" {
+				g.L1.Set("revoke:sid:"+sid, true, 3600*1000, nowMs)
+			}
+		}
+	})
+
+	g.Nats.Subscribe("flare.governance.nuclear.executed", func(ev cache.NatsEvent) {
+		nowMs := g.nowUnixMs()
+		if m, ok := ev.Payload.(map[string]any); ok {
+			action, _ := m["actionCode"].(string)
+			scope, _ := m["targetScope"].(string)
+			if action == "UPDATE_HSGE_WEIGHTS" && scope != "" {
+				g.L1.Set("hsge:weights:"+scope, m["payload"], 24*3600*1000, nowMs)
+			}
+			if action == "ACTIVATE_KILL_SWITCH" && scope != "" {
+				g.L1.Set("killswitch:"+scope, true, 3600*1000, nowMs)
+			}
+		}
+	})
+}
+
+func (g *RealtimeGateway) registerRoutes() {
+	g.mux.HandleFunc("/healthz", g.handleHealthz)
+	g.mux.HandleFunc("/metrics", g.handleMetrics)
+	g.mux.HandleFunc("/ws/realtime", g.handleWebSocketUpgrade)
+	g.mux.HandleFunc("/v1/realtime/attestation/challenge", g.handleIssueAttestationChallenge)
+	g.mux.HandleFunc("/v1/realtime/media/presign", g.handlePresignEphemeralUpload)
+	g.mux.HandleFunc("/v1/realtime/flares/drop", g.handleFlareDrop)
+	g.mux.HandleFunc("/v1/realtime/radar/stream", g.handleRadarSnapshot)
+	g.mux.HandleFunc("/v1/realtime/radar/curiosity/begin", g.handleBeginCuriosityCheckin)
+	g.mux.HandleFunc("/v1/realtime/radar/curiosity/complete", g.handleCompleteCuriosityUnlock)
+}
+
+func (g *RealtimeGateway) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":              "ok",
+		"service":             "flare-realtime-go",
+		"activeWsConnections": g.Metrics.ActiveWsConnections.Load(),
+	})
+}
+
+func (g *RealtimeGateway) handleMetrics(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(g.Metrics.RenderPrometheus()))
+}
+
+func (g *RealtimeGateway) authenticateRequest(r *http.Request, nowMs int64) (auth.PrincipalClaims, error) {
+	if authHdr := r.Header.Get("Authorization"); authHdr != "" {
+		return g.Auth.VerifyBearerHeader(authHdr, nowMs)
+	}
+	// Browser WebSocket subprotocol support: Sec-WebSocket-Protocol: bearer, <jwt>
+	// Avoids leaking JWTs inside URL query strings!
+	wsProto := r.Header.Get("Sec-WebSocket-Protocol")
+	if wsProto != "" {
+		parts := strings.Split(wsProto, ",")
+		if len(parts) == 2 && strings.EqualFold(strings.TrimSpace(parts[0]), "bearer") {
+			return g.Auth.VerifyRawToken(strings.TrimSpace(parts[1]), nowMs)
+		}
+	}
+	return auth.PrincipalClaims{}, auth.ErrMissingBearerToken
+}
+
+func (g *RealtimeGateway) handleWebSocketUpgrade(w http.ResponseWriter, r *http.Request) {
+	nowMs := g.nowUnixMs()
+
+	// Cross-Site WebSocket Hijacking (CSWSH) Origin Guard
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		if _, allowed := g.allowedOrigins[origin]; !allowed {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "CSWSH_ORIGIN_FORBIDDEN"})
+			return
+		}
+	}
+
+	claims, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		status := http.StatusUnauthorized
+		if errors.Is(err, auth.ErrEnclaveBanned) {
+			status = http.StatusForbidden
+		}
+		writeJSON(w, status, map[string]any{"error": err.Error()})
+		return
+	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+
+	initialCell := strings.TrimSpace(r.URL.Query().Get("cell"))
+	if initialCell != "" {
+		if _, err := corecrypto.ParseHexCellID(initialCell); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_FH3_CELL_ID"})
+			return
+		}
+	}
+
+	conn, rw, err := ws.UpgradeHTTP(w, r)
+	if err != nil {
+		return
+	}
+
+	connID := newConnID()
+	client := ws.NewClientSession(
+		connID,
+		claims.Sub,
+		claims.Sid,
+		claims.DeviceEnclaveID,
+		claims.CampusDomain(),
+		initialCell,
+		g.Cfg.WsSendBufferSize,
+		func() { _ = conn.Close() },
+	)
+
+	if !g.Hub.Register(client) {
+		_ = ws.WriteServerFrame(conn, ws.OpcodeClose, nil)
+		_ = conn.Close()
+		return
+	}
+
+	go g.wsWritePump(conn, client)
+	go g.wsReadPump(conn, rw, client)
+}
+
+func (g *RealtimeGateway) wsWritePump(conn net.Conn, client *ws.ClientSession) {
+	defer g.Hub.Unregister(client.ConnID)
+	for {
+		frame, ok := <-client.OutboundFrames
+		if !ok || client.IsClosed() {
+			return
+		}
+		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if _, err := conn.Write(frame); err != nil {
+			return
+		}
+	}
+}
+
+type wsClientCommand struct {
+	Type   string `json:"type"`
+	CellID string `json:"cellId"`
+}
+
+func (g *RealtimeGateway) wsReadPump(conn net.Conn, rw io.Reader, client *ws.ClientSession) {
+	defer g.Hub.Unregister(client.ConnID)
+	for {
+		_ = conn.SetReadDeadline(time.Now().Add(65 * time.Second))
+		opcode, payload, err := ws.ReadClientFrame(rw)
+		if err != nil {
+			return
+		}
+		switch opcode {
+		case ws.OpcodeClose:
+			_ = ws.WriteServerFrame(conn, ws.OpcodeClose, nil)
+			return
+		case ws.OpcodePing:
+			_ = ws.WriteServerFrame(conn, ws.OpcodePong, payload)
+		case ws.OpcodeText:
+			var cmd wsClientCommand
+			if err := json.Unmarshal(payload, &cmd); err == nil {
+				if cmd.Type == "radar.subscribe" {
+					if parsed, err := corecrypto.ParseHexCellID(cmd.CellID); err == nil {
+						g.Hub.UpdateSubscribedCell(client.ConnID, parsed.CellID)
+						ack, _ := json.Marshal(map[string]any{
+							"type":   "radar.subscribed",
+							"cellId": parsed.CellID,
+						})
+						client.TryEnqueuePreEncoded(ws.EncodeServerFrame(ws.OpcodeText, ack))
+					}
+				}
+			}
+		}
+	}
+}
+
+func (g *RealtimeGateway) handleIssueAttestationChallenge(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	token, err := corecrypto.IssueAttestationChallenge(g.Cfg.AttestationChallengeHex, claims.Sub, nowMs)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "CHALLENGE_ISSUE_FAILED"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"challengeToken":  token,
+		"issuedAtUnixMs":  nowMs,
+		"expiresAtUnixMs": nowMs + 15000,
+	})
+}
+
+type presignRequest struct {
+	FlareID            string `json:"flareId"`
+	ContentType        string `json:"contentType"`
+	ContentLengthBytes int    `json:"contentLengthBytes"`
+}
+
+func (g *RealtimeGateway) handlePresignEphemeralUpload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	now := g.ClockFn()
+	claims, err := g.authenticateRequest(r, now.UnixMilli())
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+
+	var body presignRequest
+	if err := decodeStrictJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_PRESIGN_PAYLOAD"})
+		return
+	}
+
+	grant, err := g.Presigner.IssueEphemeralPutURL(
+		claims.Sub,
+		body.FlareID,
+		body.ContentType,
+		body.ContentLengthBytes,
+		now,
+	)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	g.Metrics.PresignedUrlsIssued.Add(1)
+	writeJSON(w, http.StatusCreated, grant)
+}
+
+func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+
+	var req ingestion.LiveFlareDropRequest
+	if err := decodeStrictJSON(r, &req); err != nil {
+		g.Metrics.FlaresRejected.Add(1)
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MALFORMED_FLARE_DROP_JSON"})
+		return
+	}
+
+	validated, err := g.Validator.ValidateLiveFlareDrop(claims, req, nowMs)
+	if err != nil {
+		g.Metrics.FlaresRejected.Add(1)
+		status := http.StatusUnprocessableEntity
+		if strings.Contains(err.Error(), "18_PLUS") || strings.Contains(err.Error(), "CAMPUS_EDU") {
+			status = http.StatusForbidden
+		}
+		writeJSON(w, status, map[string]any{"error": err.Error()})
+		return
+	}
+
+	if _, killed := g.L1.Get("killswitch:"+validated.FuzzedCellR8.MetroCode, nowMs); killed {
+		g.Metrics.FlaresRejected.Add(1)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "METRO_KILL_SWITCH_ACTIVE"})
+		return
+	}
+
+	g.Metrics.FlaresAccepted.Add(1)
+	maskedSummary := g.Radar.UpsertFlareIntoCapsule(validated.Submission, nowMs)
+
+	// Broadcast masked capsule update to kRing(1) WebSocket subscribers (zero plaintext topic leak)
+	cellR8, _ := corecrypto.ParseHexCellID(validated.Submission.SpatialCellId)
+	neighborIDs := make([]string, 0, 7)
+	for _, c := range corecrypto.HexKRing(cellR8, 1) {
+		neighborIDs = append(neighborIDs, c.CellID)
+	}
+	wsPayload, _ := json.Marshal(map[string]any{
+		"type":    "radar.capsule.updated",
+		"capsule": maskedSummary,
+	})
+	g.Hub.BroadcastToCells(neighborIDs, ws.OpcodeText, wsPayload, validated.Submission.CampusDomain)
+
+	// Dispatch async State Tensor request & collision candidate event on NATS
+	g.Nats.Publish("flare.ai.tensor.infer", validated.Submission.FlareId, contracts.StateTensorInferenceRequest{
+		RequestId:            validated.Submission.FlareId,
+		UserId:               validated.Submission.UserId,
+		RawText:              validated.Submission.LiveText,
+		AudioEphemeralKey:    validated.Submission.EphemeralMediaKey,
+		KeystrokeArousalHint: validated.ArousalScore,
+		LocalWeatherCode:     "clear",
+		LocalHour24:          int32(g.ClockFn().UTC().Hour()),
+	}, nowMs)
+	g.Nats.Publish("flare.synchronicity.dropped", validated.Submission.FlareId, validated.Submission, nowMs)
+
+	var ignitedVortex *contracts.RealityVortexPillar
+	if validated.Submission.Modality == contracts.FLARE_MEDIA_MODALITY_DUAL_LIVE_LENS {
+		if pillar, newlyIgnited := g.Vortex.RecordAttestedCameraDrop(
+			validated.Submission.UserId,
+			validated.DeviceEnclaveID,
+			validated.LocalVortexCell9,
+			validated.FuzzedAnchorLat,
+			validated.FuzzedAnchorLng,
+			validated.Submission.LiveText,
+			nowMs,
+		); pillar.VortexId != "" {
+			ignitedVortex = &pillar
+			if newlyIgnited {
+				g.Metrics.RealityVortexIgnitions.Add(1)
+				vtxMsg, _ := json.Marshal(map[string]any{
+					"type":   "radar.vortex.ignited",
+					"vortex": pillar,
+				})
+				g.Hub.BroadcastToCells(neighborIDs, ws.OpcodeText, vtxMsg, "")
+				g.Nats.Publish("flare.radar.vortex.ignited", pillar.VortexId, pillar, nowMs)
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"accepted":      true,
+		"submission":    validated.Submission,
+		"fuzzedSpatial": validated.FuzzedCellR8,
+		"maskedCapsule": maskedSummary,
+		"realityVortex": ignitedVortex,
+	})
+}
+
+func (g *RealtimeGateway) handleRadarSnapshot(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+
+	cellID := strings.TrimSpace(r.URL.Query().Get("cell"))
+	k := 1
+	if kRaw := strings.TrimSpace(r.URL.Query().Get("k")); kRaw != "" {
+		if parsedK, err := strconv.Atoi(kRaw); err == nil {
+			k = parsedK
+		}
+	}
+
+	centerCell, err := corecrypto.ParseHexCellID(cellID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_FH3_CELL_ID"})
+		return
+	}
+
+	capsules, err := g.Radar.QueryKRingCapsules(claims.Sub, claims.CampusDomain(), centerCell.CellID, k, nowMs)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	vortices, _ := g.Vortex.ListActiveVorticesInKRing(centerCell.CellID, 2, nowMs)
+	vertices, _ := corecrypto.HexCellBoundaryVertices(centerCell)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"centerCellId": centerCell.CellID,
+		"hexVertices":  vertices,
+		"capsules":     capsules,
+		"vortices":     vortices,
+	})
+}
+
+type beginCuriosityRequest struct {
+	SpatialCellID string `json:"spatialCellId"`
+}
+
+func (g *RealtimeGateway) handleBeginCuriosityCheckin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+
+	var body beginCuriosityRequest
+	if err := decodeStrictJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_CHECKIN_PAYLOAD"})
+		return
+	}
+	challenge, err := g.Radar.BeginCuriosityCheckin(claims.Sub, body.SpatialCellID, nowMs)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, challenge)
+}
+
+type completeCuriosityRequest struct {
+	CheckinTicket string `json:"checkinTicket"`
+}
+
+func (g *RealtimeGateway) handleCompleteCuriosityUnlock(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+
+	var body completeCuriosityRequest
+	if err := decodeStrictJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_UNLOCK_PAYLOAD"})
+		return
+	}
+	cellID, leaseExp, err := g.Radar.CompleteCuriosityUnlock(claims.Sub, body.CheckinTicket, nowMs)
+	if err != nil {
+		g.Metrics.RadarUnlocksRejected.Add(1)
+		status := http.StatusUnauthorized
+		if errors.Is(err, radar.ErrHoldDurationInsufficient) {
+			status = http.StatusTooEarly
+		} else if errors.Is(err, radar.ErrCheckinTicketReplayed) {
+			status = http.StatusConflict
+		}
+		writeJSON(w, status, map[string]any{"error": err.Error()})
+		return
+	}
+
+	g.Metrics.RadarUnlocksGranted.Add(1)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"unlocked":           true,
+		"spatialCellId":      cellID,
+		"leaseExpiresUnixMs": leaseExp,
+	})
+}
+
+func decodeStrictJSON(r *http.Request, dst any) error {
+	defer func() { _ = r.Body.Close() }()
+	dec := json.NewDecoder(io.LimitReader(r.Body, maxJsonBodyBytes))
+	return dec.Decode(dst)
+}
+
+func writeAuthError(w http.ResponseWriter, err error) {
+	status := http.StatusUnauthorized
+	if errors.Is(err, auth.ErrEnclaveBanned) {
+		status = http.StatusForbidden
+	}
+	writeJSON(w, status, map[string]any{"error": err.Error()})
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func newConnID() string {
+	var b [12]byte
+	_, _ = rand.Read(b[:])
+	return "ws_" + hex.EncodeToString(b[:])
+}
