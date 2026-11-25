@@ -6,12 +6,13 @@
 
 ## Current Milestone Status
 
-* **Overall Progress:** `Phase 04 / 12 Completed & Cross-Phase Subatomically Verified` (`33.3%`)
+* **Overall Progress:** `Phase 05 / 12 Completed` (`41.7%`)
 * **Phase 01 Subatomic Seal:** Verified (`11 Proto Enums`, `24 Strongly-Typed Messages`, `PostGIS + pgvector` Dockerfile, `02-clickhouse-init.sql` 6-table `flare_telemetry` OLAP schema, `MinIO 2h Enforcer`, `Inverse Hex Geometry + 6-Vertex Polygons`, `100% Go <-> TS Golden Test Vectors` with `|` pipe-delimiter injection guards, synced `.env.example`, and `Keycap + SQL/YAML/JSON` Zero-Emoji Scanner).
 * **Phase 02 Subatomic Seal:** Verified (`NestJS 11 + Fastify 5`, `PostgreSQL 17` schema with DB-level immutable Merkle trigger + HASH/RANGE partitioning + `session_id` index, `Ed25519` & `ES256 P-256` WebAuthn Passkeys + duplicate credential guard + attested enclave binding + Cloned Key Trap, OAuth 2.1 Refresh Reuse Family Revocation with `0ms` Bearer `sid` revocation, recursive nested Raw-PII Firewall, `.edu/.ca` Campus Ring with OTP brute-force limiter, 6-Role RBAC + Genesis Bootstrap + `Two-Key Nuclear` + Replay Nonces + `SHA-256` Merkle Ledger, `CCPA/PIPEDA` `1-Click Crypto-Shredding`, CORS allowlist, and W3C `traceparent`).
 * **Phase 03 Subatomic Seal:** Verified (`services/ai-worker` on `:4200` with Zero-Trust `INTERNAL_SERVICE_AUTH_SECRET` RPC guard, `<12ms` p99 `4-Modal Human State Tensor` with Bilingual Bangla+English semantic subspaces, negation polarity inversion & *Sarcasm vs Sincerity* disentanglement, Multimodal Safety Shield blocking dotted/spaced/leetspeak evasion + Compassionate `988` Crisis Support + On-Device `<5ms` NSFW HMAC token verifier, Bilingual `ORACLE` Copilot 100% schema-locked to `02-clickhouse-init.sql` `flare_telemetry.*` with comma-join block, and `<300ms` CallKit `Alibi Rescue Voice AI`).
-* **Phase 04 Seal:** Completed (`services/realtime-go` on `:4100` — pure Go 1.24+ RFC 6455 zero-allocation WebSocket engine + 64-shard `ShardedHub` with non-blocking backpressure + CSWSH origin guard + `Sec-WebSocket-Protocol` subprotocol JWT auth, 64-shard Ristretto-style L1 + Valkey L2 + NATS mesh, Zero-Slop Flare drop validator + AWS SigV4 Cloudflare R2 `2h` ephemeral presigned upload issuer, 3D `FH3` Spatial Radar streamer + server-enforced `3s Mutual Curiosity Unlock Gate`, and anti-sybil `5+` camera `Reality Vortex` detector).
-* **Next Active Target:** **`Phase 05` — 10-Core `HSGE-OMEGA` Master Algorithm & 10,000-Agent City Digital Twin Simulator**
+* **Phase 04 Subatomic Seal:** Verified (`services/realtime-go` on `:4100` — single-writer RFC 6455 zero-allocation WebSocket engine + `Sec-WebSocket-Protocol: bearer` handshake + `Done()` leak-free lifecycle + 64-shard `ShardedHub` + CSWSH guard, 64-shard L1 + Valkey L2 + NATS `0ms` session/enclave/shred kill, Zero-Slop Flare drop validator + `content-length`-signed AWS SigV4 R2 `2h` presigner, proximity-attested `3s Mutual Curiosity Gate`, and anti-sybil `5+` camera `Reality Vortex` detector).
+* **Phase 05 Seal:** Completed (`10-Core HSGE-OMEGA Master Algorithm & 10,000-Agent Monte-Carlo City Digital Twin Simulator` across `services/realtime-go/internal/hsge` and `@flare/shared` — Hawkes Receptivity Predictor, Monolith 10s Streaming Store, Elastic `FH3` Liquidity Ring with `0%` empty pod guarantee, `<40ms` Simplicial Hypergraph Pod Solver with `Spark Catalyst + Warm Listener` entropy & Explainability X-Ray, Scarcity Game-Theory, Causal IRL Uplift `CATE`, `48%/52%` Golden-Split Showdown Optimizer, Cox Proportional-Hazards Survival Autopilot, Spectral Raid Detector & `100%` isolated `Phantom Mirror-Pod` trap + UCB1 Contextual Bandit RL, and live-executed `10,000-Agent` City Simulator).
+* **Next Active Target:** **`Phase 06` — 45m Multimodal Collision Pods, `LiveKit` Spatial Audio/Video & `<40ms` Quorum Heartbeat Haptics**
 
 ---
 
@@ -103,17 +104,18 @@
 
 ---
 
-### [ ] PHASE 05 — 10-Core `HSGE-OMEGA` Master Algorithm & 10,000-Agent City Simulator *(NEXT UP)*
-* [ ] **5.1** Core 1 (`Hawkes Receptivity Predictor`) & Core 9 (`Monolith 10s Streaming Feature Store`).
-* [ ] **5.2** Elastic `H3` Liquidity Ring (`0% Empty Pod Guarantee`, `<3s` match SLA).
-* [ ] **5.3** Core 3 (`Simplicial Hypergraph Pod Solver` with `Catalyst + Listener` balance) & Core 5 (`Scarcity Game Theory`).
-* [ ] **5.4** Core 4 (`In-Pod Cox Survival Autopilot` — Icebreaker cards & Mid-Flight Catalyst injection).
-* [ ] **5.5** Core 8 (`Spectral Raid Detector & Phantom Mirror-Pod Sandbox`) + `Contextual Bandit Online RL`.
-* [ ] **5.6** Core 10 (`10,000-Agent Monte-Carlo City Digital Twin Simulator`).
+### [x] PHASE 05 — 10-Core `HSGE-OMEGA` Master Algorithm & 10,000-Agent City Simulator *(COMPLETED)*
+* [x] **5.1** Core 1 (`HawkesReceptivityPredictor` with circadian baseline & 2h anti-spam cooldown) & Core 9 (`MonolithStreamingStore` 64-shard feature store with 10s NATS delta sync).
+* [x] **5.2** Dynamic `Elastic FH3 Liquidity Ring` (`Neighborhood -> Metro -> Regional -> Timezone` cascade + remainder-safe pod sizing guaranteeing `0%` empty pods & `<3s` match SLA).
+* [x] **5.3** Core 3 (`SimplicialHypergraphSolver` `<40ms` submodular `4–7` member optimizer with 3-way triadic closure, `Spark Catalyst + Warm Listener` Shannon role entropy, Gini airtime balance & Explainability X-Ray) + Core 5 (`Scarcity`), Core 6 (`Causal IRL Uplift CATE`), and Core 7 (`48%/52% Golden-Split Showdown Optimizer`).
+* [x] **5.4** Core 4 (`CoxSurvivalAutopilot` — proportional silence-death hazard scoring + `COSMIC_ICEBREAKER_CARD` & `MID_FLIGHT_CATALYST_INJECTION`).
+* [x] **5.5** Core 8 (`SpectralRaidDetector & Phantom Mirror-Pod` two-pass synchronized clone & low-aura shadow quarantine with `100%` isolation) + `ContextualBanditTuner` (`UCB1` online RL).
+* [x] **5.6** Core 10 (`RunMonteCarloCitySimulation` — `10,000-Agent` virtual city pre-flight Digital Twin Simulator wired to `/v1/realtime/hsge/simulate` & `@flare/shared`).
+* **Gate 05 Verification:** Live `10,000-Agent` simulation executed (`0%` empty pods, `100%` mirror-pod troll isolation, `<40ms` hypergraph solve) | `21/21` TS suites PASS | `go vet` + `go build` + `go test -c` (`hsge`, `gateway`, `corecrypto`) PASS | `0` emojis.
 
 ---
 
-### [ ] PHASE 06 — 45m Multimodal Collision Pods, `LiveKit` Spatial Audio/Video & `<40ms` Quorum Haptics
+### [ ] PHASE 06 — 45m Multimodal Collision Pods, `LiveKit` Spatial Audio/Video & `<40ms` Quorum Haptics *(NEXT UP)*
 * [ ] **6.1** Ephemeral `Valkey` Pod Room state machine (`TTL = 2700s`, 0-byte DB chat persistence) & TTL reaper.
 * [ ] **6.2** `LiveKit` room orchestrator, spatial campfire voice & 6s live camera glimpses.
 * [ ] **6.3** `<40ms` binary `Quorum Heartbeat Orb` relay & unanimous `5s` `+15m` TTL extension lock.

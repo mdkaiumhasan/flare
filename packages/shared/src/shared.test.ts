@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
 import test from 'node:test';
+import { OrbitTier, PragmaticTone, SocialRoleArchetype, SpatialRing } from '@flare/proto';
 import {
   GENESIS_AUDIT_HASH,
   computeBlindPairToken,
+  computeCausalIrlUpliftCate,
+  computeCoxSilenceHazard,
   computeMerkleAuditHash,
   computeScarcityResonateWeight,
   computeUpdatedTrustAura,
+  defaultHsgeOmegaWeights,
   deriveEpochSlot,
   fuzzCoordinates,
   haversineDistanceMeters,
@@ -16,7 +21,11 @@ import {
   latLngToHexCell,
   openConstellationEnvelope,
   parseHexCellId,
+  predictHawkesReceptivity,
+  runMonteCarloCitySimulation,
+  scoreGoldenSplitPrompt,
   sealConstellationEnvelope,
+  solveOptimalHypergraphPod,
   validateNorthAmericanCampusEmail,
   verifyAttestationChallenge,
   verifyKeystrokeKinematics,
@@ -144,4 +153,92 @@ test('merkle audit chain matches golden hash and detects tampering', () => {
     eligible: false,
     campusDomain: null,
   });
+});
+
+test('Gate 05 HSGE-OMEGA: <40ms Hypergraph Solver, Cox Survival, Hawkes/CATE/GoldenSplit, and 10,000-Agent City Twin (0% empty pods & 100% troll isolation)', () => {
+  // 1. Hawkes Self-Exciting Receptivity + CATE + Golden-Split
+  const baseLambda = predictHawkesReceptivity(21, []);
+  const excitedLambda = predictHawkesReceptivity(21, [{ alpha: 0.42, betaPerSec: 1 / 2700, ageSec: 30 }]);
+  assert.ok(excitedLambda > baseLambda);
+
+  const cateInner = computeCausalIrlUpliftCate({
+    orbitTier: OrbitTier.ORBIT_TIER_INNER_ORBIT,
+    mutualResonates: 3,
+    travelMinutes: 8,
+    venueDiscountPct: 15,
+    userTrustAura: 88,
+  });
+  const cateFlaky = computeCausalIrlUpliftCate({
+    orbitTier: OrbitTier.ORBIT_TIER_SPARK_PENDING,
+    mutualResonates: 0,
+    travelMinutes: 45,
+    venueDiscountPct: 0,
+    userTrustAura: 40,
+  });
+  assert.ok(cateInner > cateFlaky + 0.35);
+
+  assert.ok(scoreGoldenSplitPrompt(0.48, 0.3) > scoreGoldenSplitPrompt(0.92, 0.3));
+
+  // 2. <40ms Simplicial Hypergraph Pod Solver with Spark Catalyst + Warm Listener selection
+  const weights = defaultHsgeOmegaWeights('us-atx');
+  const pool = Array.from({ length: 24 }, (_, idx) => ({
+    userId: `usr_hg_${idx}`,
+    cellIdR8: 'fh3:r8:-3005:719',
+    q: -3005,
+    r: 719,
+    metroCellR5: 'fh3:r5:-262:90',
+    regionalCellR4: 'fh3:r4:-131:45',
+    timezoneBelt: 'NA_CENTRAL',
+    requestedRing: SpatialRing.SPATIAL_RING_NEIGHBORHOOD,
+    campusDomain: '',
+    enqueuedAtUnixMs: 1_764_100_000_000,
+    trustAura: 78,
+    recentAirtimeShare: 0.2,
+    semanticEmbedding: [0.8, 0.6, 0, 0, 0, 0, 0, 0],
+    valence: 0.35,
+    arousal: 0.2,
+    vulnerabilityDepth: 0.4,
+    pragmaticTone: PragmaticTone.PRAGMATIC_TONE_SINCERE,
+    roleArchetype:
+      idx === 4
+        ? SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST
+        : idx === 9
+          ? SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_WARM_LISTENER
+          : SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_BALANCED_PEER,
+  }));
+
+  const t0 = performance.now();
+  const solved = solveOptimalHypergraphPod(pool[0]!, pool, weights, 5);
+  const solveMs = performance.now() - t0;
+  assert.ok(solved);
+  assert.equal(solved.members.length, 5);
+  assert.ok(solveMs < 40, `Expected <40ms Hypergraph solve SLA, got ${solveMs.toFixed(3)}ms`);
+  assert.equal(solved.explainability.hasSparkCatalyst, true);
+  assert.equal(solved.explainability.hasWarmListener, true);
+
+  // 3. Cox Proportional-Hazards Silence-Death Autopilot
+  const highSilenceHazard = computeCoxSilenceHazard({
+    silenceSeconds: 26,
+    activeSpeakerCount: 0,
+    elapsedPodSeconds: 90,
+    airtimeShares: [0.75, 0.1, 0.05, 0.05, 0.05],
+    hasSparkCatalyst: false,
+  });
+  const healthyFlowHazard = computeCoxSilenceHazard({
+    silenceSeconds: 1.5,
+    activeSpeakerCount: 3,
+    elapsedPodSeconds: 400,
+    airtimeShares: [0.22, 0.2, 0.2, 0.19, 0.19],
+    hasSparkCatalyst: true,
+  });
+  assert.ok(highSilenceHazard >= 0.7);
+  assert.ok(healthyFlowHazard < 0.25);
+
+  // 4. Live 10,000-Agent Monte-Carlo City Digital Twin Execution
+  const sim = runMonteCarloCitySimulation('sim_gate05_10k', 10_000, weights, 20261126);
+  assert.equal(sim.virtualAgentCount, 10_000);
+  assert.equal(sim.emptyPodRate, 0);
+  assert.equal(sim.mirrorPodIsolationRate, 1);
+  assert.ok(sim.p99MatchLatencyMs < 2500);
+  assert.equal(sim.approvedForProduction, true);
 });

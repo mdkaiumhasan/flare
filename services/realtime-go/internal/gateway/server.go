@@ -15,6 +15,7 @@ import (
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/auth"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/cache"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/config"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/hsge"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/ingestion"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/radar"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/telemetry"
@@ -38,6 +39,7 @@ type RealtimeGateway struct {
 	Presigner *ingestion.R2Presigner
 	Radar     *radar.SpatialRadarEngine
 	Vortex    *vortex.RealityVortexDetector
+	Hsge      *hsge.HsgeOmegaCoordinator
 	ClockFn   func() time.Time
 
 	allowedOrigins map[string]struct{}
@@ -86,6 +88,7 @@ func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
 		cfg.RealityVortexWindowMs,
 		cfg.RealityVortexMinCameras,
 	)
+	hsgeCoord := hsge.NewHsgeOmegaCoordinator(nats)
 	hub := ws.NewShardedHub(cfg.MaxWebSocketConnections, metrics)
 
 	origins := make(map[string]struct{}, len(cfg.CorsAllowedOrigins))
@@ -105,6 +108,7 @@ func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
 		Presigner:      presigner,
 		Radar:          radarEngine,
 		Vortex:         vortexDetector,
+		Hsge:           hsgeCoord,
 		ClockFn:        time.Now,
 		allowedOrigins: origins,
 		mux:            http.NewServeMux(),
@@ -164,8 +168,25 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 				g.Hub.DisconnectByUser(userID)
 				g.Radar.PurgeShreddedUser(userID)
 				g.Vortex.PurgeShreddedUser(userID)
+				g.Hsge.PurgeShreddedUser(userID)
 				g.Metrics.ShredPurges.Add(1)
 			}
+		}
+	})
+
+	g.Nats.Subscribe("flare.ai.tensor.computed", func(ev cache.NatsEvent) {
+		nowMs := g.nowUnixMs()
+		if tensor, ok := ev.Payload.(contracts.HumanStateTensor); ok && tensor.UserId != "" {
+			cur, exists := g.Hsge.Monolith.GetUserFeatures(tensor.UserId)
+			if !exists {
+				cur = hsge.UserRealtimeFeatures{
+					UserID:             tensor.UserId,
+					TrustAura:          65.0,
+					RecentAirtimeShare: 0.20,
+				}
+			}
+			cur.StateTensor = tensor
+			g.Hsge.Monolith.UpsertUserFeatures(cur, nowMs)
 		}
 	})
 
@@ -220,6 +241,9 @@ func (g *RealtimeGateway) registerRoutes() {
 	g.mux.HandleFunc("/v1/realtime/radar/stream", g.handleRadarSnapshot)
 	g.mux.HandleFunc("/v1/realtime/radar/curiosity/begin", g.handleBeginCuriosityCheckin)
 	g.mux.HandleFunc("/v1/realtime/radar/curiosity/complete", g.handleCompleteCuriosityUnlock)
+	g.mux.HandleFunc("/v1/realtime/hsge/simulate", g.handleHsgeSimulate)
+	g.mux.HandleFunc("/v1/realtime/hsge/survival/evaluate", g.handleHsgeSurvivalEvaluate)
+	g.mux.HandleFunc("/v1/realtime/hsge/bandit/feedback", g.handleHsgeBanditFeedback)
 }
 
 func (g *RealtimeGateway) handleHealthz(w http.ResponseWriter, _ *http.Request) {
@@ -489,6 +513,8 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 	}
 
 	g.Metrics.FlaresAccepted.Add(1)
+	g.Hsge.Hawkes.RecordEvent(validated.Submission.UserId, hsge.EventFlareEmitted, nowMs)
+	g.Hsge.Monolith.Flush10sDeltaIfDue(g.Nats, nowMs)
 	maskedSummary := g.Radar.UpsertFlareIntoCapsule(validated.Submission, nowMs)
 
 	// Broadcast masked capsule update to kRing(1) WebSocket subscribers (zero plaintext topic leak)
@@ -679,6 +705,121 @@ func (g *RealtimeGateway) handleCompleteCuriosityUnlock(w http.ResponseWriter, r
 		"unlocked":           true,
 		"spatialCellId":      cellID,
 		"leaseExpiresUnixMs": leaseExp,
+	})
+}
+
+func (g *RealtimeGateway) verifyInternalServiceHeader(r *http.Request) bool {
+	provided := strings.TrimSpace(r.Header.Get("x-flare-service-token"))
+	return provided != "" && corecrypto.ConstantTimeTokenEqual(g.Cfg.InternalServiceSecretHex, provided)
+}
+
+type hsgeSimulateRequest struct {
+	SimulationID      string                     `json:"simulationId"`
+	VirtualAgentCount int                        `json:"virtualAgentCount"`
+	Seed              int64                      `json:"seed"`
+	Weights           *contracts.HsgeOmegaWeights `json:"weights,omitempty"`
+}
+
+func (g *RealtimeGateway) handleHsgeSimulate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	if !g.verifyInternalServiceHeader(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "INTERNAL_SERVICE_AUTH_REQUIRED"})
+		return
+	}
+	var body hsgeSimulateRequest
+	if err := decodeStrictJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_SIMULATION_REQUEST"})
+		return
+	}
+	count := body.VirtualAgentCount
+	if count <= 0 {
+		count = 10000
+	}
+	seed := body.Seed
+	if seed == 0 {
+		seed = 42
+	}
+	weights := hsge.DefaultHsgeOmegaWeights("global")
+	if body.Weights != nil {
+		weights = *body.Weights
+	}
+	summary := hsge.RunMonteCarloCitySimulation(body.SimulationID, count, weights, seed)
+	writeJSON(w, http.StatusOK, summary)
+}
+
+type hsgeSurvivalRequest struct {
+	PodID                   string    `json:"podId"`
+	MemberCount             int       `json:"memberCount"`
+	ActiveSpeakerCount      int       `json:"activeSpeakerCount"`
+	SilenceSeconds          float64   `json:"silenceSeconds"`
+	ElapsedPodSeconds       int       `json:"elapsedPodSeconds"`
+	AirtimeShares           []float64 `json:"airtimeShares"`
+	HasSparkCatalyst        bool      `json:"hasSparkCatalyst"`
+	TopicClusterHint        string    `json:"topicClusterHint"`
+	Threshold               float64   `json:"threshold"`
+	AvailableCatalystUserID string    `json:"availableCatalystUserId"`
+}
+
+func (g *RealtimeGateway) handleHsgeSurvivalEvaluate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	if !g.verifyInternalServiceHeader(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "INTERNAL_SERVICE_AUTH_REQUIRED"})
+		return
+	}
+	var body hsgeSurvivalRequest
+	if err := decodeStrictJSON(r, &body); err != nil || body.PodID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_SURVIVAL_PAYLOAD"})
+		return
+	}
+	tel := hsge.PodSurvivalTelemetry{
+		PodID:              body.PodID,
+		MemberCount:        body.MemberCount,
+		ActiveSpeakerCount: body.ActiveSpeakerCount,
+		SilenceSeconds:     body.SilenceSeconds,
+		ElapsedPodSeconds:  body.ElapsedPodSeconds,
+		AirtimeShares:      body.AirtimeShares,
+		HasSparkCatalyst:   body.HasSparkCatalyst,
+		TopicClusterHint:   body.TopicClusterHint,
+	}
+	ev, triggered := g.Hsge.Survival.EvaluateAndIntervene(
+		tel,
+		body.Threshold,
+		body.AvailableCatalystUserID,
+		g.nowUnixMs(),
+	)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"triggered":    triggered,
+		"hazardScore":  hsge.ComputeCoxSilenceHazard(tel),
+		"intervention": ev,
+	})
+}
+
+func (g *RealtimeGateway) handleHsgeBanditFeedback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	if !g.verifyInternalServiceHeader(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "INTERNAL_SERVICE_AUTH_REQUIRED"})
+		return
+	}
+	var fb hsge.PodBanditFeedback
+	if err := decodeStrictJSON(r, &fb); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_BANDIT_PAYLOAD"})
+		return
+	}
+	reward := g.Hsge.Bandit.RecordOutcome(fb)
+	recWeights, selectedArm := g.Hsge.Bandit.RecommendWeights(fb.MetroCode)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"compositeReward":    reward,
+		"selectedArm":        selectedArm,
+		"recommendedWeights": recWeights,
 	})
 }
 
