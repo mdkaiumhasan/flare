@@ -446,3 +446,69 @@ func TestRealityVortexFiveCameraIgnitionAndSybilImmunity(t *testing.T) {
 		t.Fatal("expected flare.radar.vortex.ignited NATS event")
 	}
 }
+
+func TestNuclearWeightHotSwapAndHsgeExplainabilityXrayEndpoint(t *testing.T) {
+	now := time.UnixMilli(1764100000000)
+	gw := newTestGateway(t, func() time.Time { return now })
+
+	// 1. Dispatch Sovereign Overwatch Two-Key Nuclear UPDATE_HSGE_WEIGHTS on NATS -> live Monolith hot-swap
+	gw.Nats.DispatchInbound("flare.governance.nuclear.executed", "nuc_w_1", map[string]any{
+		"actionCode":  "UPDATE_HSGE_WEIGHTS",
+		"targetScope": "metro:us-atx",
+		"payload": map[string]any{
+			"configVersion":        "hsge-nuclear-atx-v9",
+			"weightSemantic":       0.40,
+			"weightAffective":      0.20,
+			"weightSpatialGravity": 0.10,
+			"weightOrbitAffinity":  0.10,
+			"weightTriadicClosure": 0.10,
+			"weightRoleEntropy":    0.10,
+		},
+	}, now.UnixMilli())
+
+	liveWeights := gw.Hsge.Monolith.GetMetroWeights("us-atx")
+	if liveWeights.ConfigVersion != "hsge-nuclear-atx-v9" || liveWeights.WeightSemantic != 0.40 {
+		t.Fatalf("expected live Monolith hot-swap from NATS nuclear event, got %+v", liveWeights)
+	}
+
+	// 2. Query Overwatch Module 2 Explainability X-Ray endpoint
+	austinR8, _ := corecrypto.LatLngToHexCell(30.2672, -97.7431, 8)
+	xrayBody, _ := json.Marshal(map[string]any{
+		"metroCode": "us-atx",
+		"members": []map[string]any{
+			{
+				"userId":             "usr_x1",
+				"spatialCellId":      austinR8.CellID,
+				"trustAura":          85.0,
+				"podsParticipated":   12,
+				"resonatesCast":      3,
+				"recentAirtimeShare": 0.22,
+				"stateTensor": map[string]any{
+					"userId":            "usr_x1",
+					"semanticEmbedding": []float64{0.8, 0.6, 0, 0},
+					"roleArchetype":     contracts.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST,
+				},
+			},
+			{
+				"userId":             "usr_x2",
+				"spatialCellId":      austinR8.CellID,
+				"trustAura":          82.0,
+				"podsParticipated":   10,
+				"resonatesCast":      2,
+				"recentAirtimeShare": 0.20,
+				"stateTensor": map[string]any{
+					"userId":            "usr_x2",
+					"semanticEmbedding": []float64{0.8, 0.6, 0, 0},
+					"roleArchetype":     contracts.SOCIAL_ROLE_ARCHETYPE_WARM_LISTENER,
+				},
+			},
+		},
+	})
+	xrayReq := httptest.NewRequest(http.MethodPost, "/v1/realtime/hsge/xray", bytes.NewReader(xrayBody))
+	xrayReq.Header.Set("x-flare-service-token", gw.Cfg.InternalServiceSecretHex)
+	xrayRec := httptest.NewRecorder()
+	gw.ServeHTTP(xrayRec, xrayReq)
+	if xrayRec.Code != http.StatusOK || !strings.Contains(xrayRec.Body.String(), "hsge-nuclear-atx-v9") || !strings.Contains(xrayRec.Body.String(), "minMemberInclusion") {
+		t.Fatalf("unexpected X-Ray response %d: %s", xrayRec.Code, xrayRec.Body.String())
+	}
+}

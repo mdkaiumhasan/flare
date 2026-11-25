@@ -3,7 +3,9 @@ import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { OrbitTier, PragmaticTone, SocialRoleArchetype, SpatialRing } from '@flare/proto';
 import {
+  DisjointLinUcbBandit,
   GENESIS_AUDIT_HASH,
+  circadianFourierBaseline,
   computeBlindPairToken,
   computeCausalIrlUpliftCate,
   computeCoxSilenceHazard,
@@ -22,12 +24,14 @@ import {
   latLngToHexCell,
   openConstellationEnvelope,
   parseHexCellId,
+  partitionSpectralRaidCluster,
   predictHawkesReceptivity,
   runMonteCarloCitySimulation,
   sanitizeHsgeOmegaWeights,
   scoreGoldenSplitPrompt,
   sealConstellationEnvelope,
   selectElasticLiquidityPool,
+  selectOptimalMidFlightCatalyst,
   solveOptimalHypergraphPod,
   validateNorthAmericanCampusEmail,
   verifyAttestationChallenge,
@@ -274,11 +278,197 @@ test('Gate 05 HSGE-OMEGA: <40ms Hypergraph Solver, Cox Survival, Hawkes/CATE/Gol
   assert.ok(highSilenceHazard >= 0.7);
   assert.ok(healthyFlowHazard < 0.25);
 
-  // 4. Live 10,000-Agent Monte-Carlo City Digital Twin Execution
+  // 4. Live 10,000-Agent Monte-Carlo City Digital Twin Execution (incl. LLM-paraphrased Spectral Raids!)
   const sim = runMonteCarloCitySimulation('sim_gate05_10k', 10_000, weights, 20261126);
   assert.equal(sim.virtualAgentCount, 10_000);
   assert.equal(sim.emptyPodRate, 0);
   assert.equal(sim.mirrorPodIsolationRate, 1);
+  assert.ok(sim.catalystCoverageRate >= 0.85, `Expected >=85% catalyst coverage, got ${sim.catalystCoverageRate}`);
   assert.ok(sim.p99MatchLatencyMs < 2500);
   assert.equal(sim.approvedForProduction, true);
+});
+
+test('Frontier HSGE-OMEGA v2.0 Proofs: Fourier+Orbit Hawkes, Empathic Dyad, Music Sync, Anti-Outcast Floor, Asymmetric CATE, Bayesian JSD Golden-Split, Paraphrased Spectral Raid & 6D LinUCB', () => {
+  const weights = defaultHsgeOmegaWeights('us-atx');
+
+  // 1. Continuous 2-Harmonic Fourier Circadian Baseline peaks around 21:09 (9:09 PM) >> 04:30 AM trough + Orbit Cross-Excitation
+  assert.ok(circadianFourierBaseline(21.15) > circadianFourierBaseline(4.5) + 0.22);
+  const selfOnly = predictHawkesReceptivity(21, []);
+  const orbitExcited = predictHawkesReceptivity(21, [
+    { alpha: 0.42, betaPerSec: 1 / 2700, ageSec: 15, orbitScale: 0.55 },
+  ]);
+  assert.ok(orbitExcited > selfOnly + 0.1);
+
+  // 2. Empathic Dyad Synergy (VULNERABLE_VENT + WARM_LISTENER) >> Harsh Hype Clash, plus +-5s Music Sync Bonus
+  const baseCand = {
+    userId: 'u_vent',
+    cellIdR8: 'fh3:r8:-3005:719',
+    q: -3005,
+    r: 719,
+    metroCellR5: 'fh3:r5:-262:90',
+    regionalCellR4: 'fh3:r4:-131:45',
+    timezoneBelt: 'NA_CENTRAL',
+    requestedRing: SpatialRing.SPATIAL_RING_NEIGHBORHOOD,
+    campusDomain: '',
+    enqueuedAtUnixMs: 1_764_100_000_000,
+    trustAura: 82,
+    recentAirtimeShare: 0.2,
+    semanticEmbedding: [0.7, 0.71, 0, 0],
+    valence: -0.45,
+    arousal: -0.2,
+    vulnerabilityDepth: 0.82,
+    pragmaticTone: PragmaticTone.PRAGMATIC_TONE_VULNERABLE_VENT,
+    roleArchetype: SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_BALANCED_PEER,
+  };
+  const listenerPeer = {
+    ...baseCand,
+    userId: 'u_listener',
+    valence: 0.3,
+    pragmaticTone: PragmaticTone.PRAGMATIC_TONE_SINCERE,
+    roleArchetype: SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_WARM_LISTENER,
+  };
+  const hypePeer = {
+    ...baseCand,
+    userId: 'u_hype',
+    valence: 0.85,
+    arousal: 0.9,
+    pragmaticTone: PragmaticTone.PRAGMATIC_TONE_HIGH_ENERGY_HYPE,
+    roleArchetype: SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST,
+  };
+  const empathicEval = evaluatePodHypergraph([baseCand, listenerPeer], weights);
+  const clashEval = evaluatePodHypergraph([baseCand, hypePeer], weights);
+  assert.ok(
+    empathicEval.affectiveComplement > clashEval.affectiveComplement + 0.45,
+    `Expected empathic dyad (${empathicEval.affectiveComplement}) >> hype clash (${clashEval.affectiveComplement})`,
+  );
+
+  const musicSyncEval = evaluatePodHypergraph(
+    [
+      { ...listenerPeer, userId: 'm1', activeTrackIsrc: 'USUM71604759', activeTrackOffsetSec: 84 },
+      { ...listenerPeer, userId: 'm2', activeTrackIsrc: 'USUM71604759', activeTrackOffsetSec: 87 },
+    ],
+    weights,
+  );
+  assert.ok(musicSyncEval.synchronicityBonus >= 0.08);
+
+  // 3. Simplicial Min-Cut Anti-Outcast ("Zero-Fifth-Wheel") Guarantee
+  const tightClique4 = [0, 1, 2, 3].map((i) => ({
+    ...listenerPeer,
+    userId: `clique_${i}`,
+    semanticEmbedding: [0.95, 0.31, 0.02 * i, 0],
+    roleArchetype:
+      i === 0
+        ? SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST
+        : i === 1
+          ? SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_WARM_LISTENER
+          : SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_BALANCED_PEER,
+  }));
+  const awkwardOutcast = {
+    ...hypePeer,
+    userId: 'fifth_wheel_outcast',
+    semanticEmbedding: [-0.95, -0.31, 0, 0],
+    prosody: { pitchVariance: 0.95, speechRateWps: 6.2, vocalWarmth: 0.1, energyDb: -3 },
+  };
+  const harmoniousFifth = {
+    ...listenerPeer,
+    userId: 'harmonious_fifth',
+    semanticEmbedding: [0.92, 0.38, 0.05, 0],
+    prosody: { pitchVariance: 0.4, speechRateWps: 2.7, vocalWarmth: 0.85, energyDb: -16 },
+  };
+  const solvedAntiOutcast = solveOptimalHypergraphPod(
+    tightClique4[0]!,
+    [...tightClique4, awkwardOutcast, harmoniousFifth],
+    weights,
+    5,
+  );
+  assert.ok(solvedAntiOutcast);
+  assert.equal(
+    solvedAntiOutcast.members.some((m) => m.userId === 'fifth_wheel_outcast'),
+    false,
+    'Anti-outcast solver must reject the isolated 5th-wheel candidate!',
+  );
+  assert.ok(solvedAntiOutcast.explainability.minMemberInclusion > 0.65);
+
+  // 4. Mid-Flight Centroid-Matched Catalyst Selection
+  const chosenCat = selectOptimalMidFlightCatalyst(tightClique4, [
+    { ...awkwardOutcast, userId: 'cat_incompatible', roleArchetype: SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST },
+    { ...harmoniousFifth, userId: 'cat_compatible', roleArchetype: SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST },
+  ]);
+  assert.equal(chosenCat, 'cat_compatible');
+
+  // 5. Doubly-Robust CATE Travel Asymmetry Penalty (12m/12m balanced midpoint >> 2m/36m lopsided midpoint!)
+  const balancedMidpointCate = computeCausalIrlUpliftCate({
+    orbitTier: OrbitTier.ORBIT_TIER_OUTER_ORBIT,
+    mutualResonates: 2,
+    travelMinutesA: 12,
+    travelMinutesB: 12,
+    venueDiscountPct: 15,
+    userTrustAura: 80,
+  });
+  const lopsidedMidpointCate = computeCausalIrlUpliftCate({
+    orbitTier: OrbitTier.ORBIT_TIER_OUTER_ORBIT,
+    mutualResonates: 2,
+    travelMinutesA: 2,
+    travelMinutesB: 36,
+    venueDiscountPct: 15,
+    userTrustAura: 80,
+  });
+  assert.ok(balancedMidpointCate > lopsidedMidpointCate + 0.12);
+
+  // 6. Empirical-Bayes Beta-Binomial + Cross-District JSD Golden-Split Scorer
+  const provenDistrictSplit = scoreGoldenSplitPrompt(0.49, 0.35, {
+    observedVotesA: 490,
+    observedVotesB: 510,
+    districtOptionARates: [0.68, 0.31, 0.64, 0.35],
+  });
+  const noisyTinySampleUniform = scoreGoldenSplitPrompt(0.49, 0.35, {
+    observedVotesA: 1,
+    observedVotesB: 1,
+    districtOptionARates: [0.5, 0.5, 0.5, 0.5],
+  });
+  assert.ok(provenDistrictSplit > noisyTinySampleUniform + 0.08);
+
+  // 7. Spectral Power-Iteration catches LLM-Paraphrased Coordinated Raid Swarm (cosine ~ 0.91) with 0% FP on humans
+  const paraphrasedRaiders = [0, 1, 2, 3].map((i) => ({
+    ...listenerPeer,
+    userId: `llm_raider_${i}`,
+    enqueuedAtUnixMs: 1_764_100_000_000 + i * 400,
+    arousal: 0.22,
+    semanticEmbedding: [0.96, 0.25 + i * 0.03, (i % 2) * 0.05, -0.04 * i],
+  }));
+  const organicHumans = [0, 1, 2, 3].map((i) => ({
+    ...listenerPeer,
+    userId: `organic_${i}`,
+    enqueuedAtUnixMs: 1_764_100_000_000 + i * 2500,
+    arousal: 0.1 + i * 0.22,
+    semanticEmbedding: [i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0, i === 3 ? 1 : 0],
+  }));
+  const partitioned = partitionSpectralRaidCluster([...paraphrasedRaiders, ...organicHumans]);
+  assert.equal(partitioned.mirrorQuarantined.length, 4);
+  assert.equal(partitioned.authentic.length, 4);
+
+  // 8. 6D Disjoint LinUCB Contextual Bandit learns distinct optimal arms for distinct city contexts
+  const bandit = new DisjointLinUcbBandit(0.2);
+  const silentCrisisCtx = {
+    liquidityDensity: 0.3,
+    eveningPeakFlag: 0,
+    campusEduShare: 0.1,
+    weatherFriction: 0.2,
+    silenceHazardStress: 0.95,
+  };
+  const denseEveningCtx = {
+    liquidityDensity: 0.95,
+    eveningPeakFlag: 1,
+    campusEduShare: 0.6,
+    weatherFriction: 0.8,
+    silenceHazardStress: 0.1,
+  };
+  for (let step = 0; step < 18; step += 1) {
+    bandit.recordReward('HIGH_CATALYST_ENTROPY', silentCrisisCtx, 0.92);
+    bandit.recordReward('DEEP_SEMANTIC_EMPATHY', silentCrisisCtx, 0.25);
+    bandit.recordReward('DEEP_SEMANTIC_EMPATHY', denseEveningCtx, 0.94);
+    bandit.recordReward('HIGH_CATALYST_ENTROPY', denseEveningCtx, 0.3);
+  }
+  assert.equal(bandit.recommend('us-atx', silentCrisisCtx).armId, 'HIGH_CATALYST_ENTROPY');
+  assert.equal(bandit.recommend('us-atx', denseEveningCtx).armId, 'DEEP_SEMANTIC_EMPATHY');
 });

@@ -20,114 +20,195 @@ const (
 	EventShowdownVoted  ExcitationEventType = "SHOWDOWN_VOTED"
 )
 
-type hawkesKernelParam struct {
+const numHawkesKernels = 5
+
+type hawkesKernelSpec struct {
+	idx     int
 	alpha   float64
 	betaSec float64
 }
 
-var kernelByEvent = map[ExcitationEventType]hawkesKernelParam{
-	EventFlareEmitted:   {alpha: 0.28, betaSec: 1.0 / 1800.0}, // 30m half-decay scale
-	EventPodQuorumLock:  {alpha: 0.36, betaSec: 1.0 / 3600.0}, // 60m afterglow
-	EventMutualResonate: {alpha: 0.32, betaSec: 1.0 / 5400.0}, // 90m social warmth
-	EventOpenDoorArmed:  {alpha: 0.42, betaSec: 1.0 / 2700.0}, // 45m high IRL intent
-	EventShowdownVoted:  {alpha: 0.24, betaSec: 1.0 / 1200.0}, // 20m post-9:09 spike
+var kernelByEvent = map[ExcitationEventType]hawkesKernelSpec{
+	EventFlareEmitted:   {idx: 0, alpha: 0.28, betaSec: 1.0 / 1800.0}, // 30m half-decay scale
+	EventPodQuorumLock:  {idx: 1, alpha: 0.36, betaSec: 1.0 / 3600.0}, // 60m afterglow
+	EventMutualResonate: {idx: 2, alpha: 0.32, betaSec: 1.0 / 5400.0}, // 90m social warmth
+	EventOpenDoorArmed:  {idx: 3, alpha: 0.42, betaSec: 1.0 / 2700.0}, // 45m high IRL intent
+	EventShowdownVoted:  {idx: 4, alpha: 0.24, betaSec: 1.0 / 1200.0}, // 20m post-9:09 spike
 }
 
-type hawkesEvent struct {
-	kind   ExcitationEventType
-	unixMs int64
+var betaByKernelIdx = [numHawkesKernels]float64{
+	1.0 / 1800.0,
+	1.0 / 3600.0,
+	1.0 / 5400.0,
+	1.0 / 2700.0,
+	1.0 / 1200.0,
 }
 
 const (
-	maxEventsPerUser     = 24
-	maxHawkesTrackedUsers = 25000
-	maxUsersPerMonoShard = 2048
+	maxHawkesTrackedUsers = 32768
+	cuckooBucketsPerShard = 512
+	cuckooSlotsPerBucket  = 4 // 512 * 4 = 2048 hot users/shard * 64 shards = 131,072 hot users
+	maxCuckooKicks        = 8
+	cmsWidth              = 1024
 )
 
+// markovHawkesUserState maintains exact O(1) recursive exponential accumulators
+// R_k(t) = exp(-beta_k * dt) * R_k(t_prev) + jump_k for both self-excitation and
+// multivariate Orbit peer cross-excitation.
+type markovHawkesUserState struct {
+	accum        [numHawkesKernels]float64
+	lastUpdateMs int64
+	lastNudgedMs int64
+}
+
 // HawkesReceptivityPredictor (HSGE-OMEGA Core 1):
-// Multivariate self-exciting point process predicting spontaneous collision receptivity
-// without notification spam.
+// Multivariate Markovian self- and Orbit-cross-exciting point process with a smooth
+// 2-harmonic Fourier circadian baseline peaking around 21:09 local time.
 type HawkesReceptivityPredictor struct {
-	mu           sync.RWMutex
-	history      map[string][]hawkesEvent
-	lastNudgedMs map[string]int64
+	mu     sync.RWMutex
+	states map[string]*markovHawkesUserState
 }
 
 func NewHawkesReceptivityPredictor() *HawkesReceptivityPredictor {
 	return &HawkesReceptivityPredictor{
-		history:      make(map[string][]hawkesEvent),
-		lastNudgedMs: make(map[string]int64),
+		states: make(map[string]*markovHawkesUserState, 256),
 	}
 }
 
+// CircadianBaseline evaluates a smooth 2-harmonic Fourier circadian intensity curve mu(h)
+// over local hour h in [0, 24), peaking continuously near 21:09 (9:09 PM) with a secondary
+// afternoon study/coffee swell around 13:30 and quiet trough near 04:30 AM.
 func CircadianBaseline(localHour24 int) float64 {
-	h := ((localHour24 % 24) + 24) % 24
-	switch {
-	case h >= 20 || h <= 1:
-		return 0.38 // Prime evening / late-night synchronicity window
-	case h >= 17 && h < 20:
-		return 0.28 // Post-work / post-lecture transition
-	case h >= 11 && h < 17:
-		return 0.18 // Daytime coffee / campus study breaks
-	case h >= 2 && h <= 5:
-		return 0.14 // Quiet late-night owl window
-	default:
-		return 0.12
-	}
+	return CircadianBaselineFractional(float64(localHour24))
 }
 
-func (p *HawkesReceptivityPredictor) RecordEvent(userID string, kind ExcitationEventType, nowUnixMs int64) {
-	if userID == "" {
+func CircadianBaselineFractional(localHour float64) float64 {
+	h := math.Mod(localHour, 24.0)
+	if h < 0 {
+		h += 24.0
+	}
+	// Asymmetric 2-harmonic chronobiological Fourier curve:
+	// Trough at ~04:30 AM (0.080), daytime swell at 13:00 (0.220), peak at 21:09 / 9:09 PM (0.384).
+	rad1 := (2.0 * math.Pi * (h - 18.50)) / 24.0
+	rad2 := (4.0 * math.Pi * (h - 21.50)) / 24.0
+	mu := 0.220 + 0.130*math.Cos(rad1) + 0.065*math.Cos(rad2)
+	return clamp01(math.Max(0.08, mu))
+}
+
+func (p *HawkesReceptivityPredictor) advanceStateLocked(st *markovHawkesUserState, nowUnixMs int64) {
+	if st.lastUpdateMs == 0 {
+		st.lastUpdateMs = nowUnixMs
 		return
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if _, exists := p.history[userID]; !exists && len(p.history) >= maxHawkesTrackedUsers {
-		for k := range p.history {
-			delete(p.history, k)
-			delete(p.lastNudgedMs, k)
-			break
-		}
+	if nowUnixMs <= st.lastUpdateMs {
+		return
 	}
-
-	cutoff := nowUnixMs - 6*3600*1000
-	cur := p.history[userID]
-	kept := cur[:0]
-	for _, ev := range cur {
-		if ev.unixMs >= cutoff {
-			kept = append(kept, ev)
-		}
+	dtSec := float64(nowUnixMs-st.lastUpdateMs) / 1000.0
+	for k := 0; k < numHawkesKernels; k++ {
+		st.accum[k] *= math.Exp(-betaByKernelIdx[k] * dtSec)
 	}
-	if len(kept) >= maxEventsPerUser {
-		kept = kept[len(kept)-maxEventsPerUser+1:]
-	}
-	kept = append(kept, hawkesEvent{kind: kind, unixMs: nowUnixMs})
-	p.history[userID] = kept
+	st.lastUpdateMs = nowUnixMs
 }
 
-// PredictIntensity computes bounded receptivity intensity lambda_u(t) in [0, 1].
+func (p *HawkesReceptivityPredictor) getOrCreateStateLocked(userID string, nowUnixMs int64) *markovHawkesUserState {
+	if st, ok := p.states[userID]; ok {
+		return st
+	}
+	if len(p.states) >= maxHawkesTrackedUsers {
+		// Evict stalest sampled entry rather than arbitrary hot entry
+		var victimKey string
+		oldestMs := int64(math.MaxInt64)
+		probed := 0
+		for k, v := range p.states {
+			if v.lastUpdateMs < oldestMs {
+				oldestMs = v.lastUpdateMs
+				victimKey = k
+			}
+			probed++
+			if probed >= 8 {
+				break
+			}
+		}
+		if victimKey != "" {
+			delete(p.states, victimKey)
+		}
+	}
+	st := &markovHawkesUserState{lastUpdateMs: nowUnixMs}
+	p.states[userID] = st
+	return st
+}
+
+// RecordEvent records an endogenous self-excitation jump alpha_k on userID's Markovian state.
+func (p *HawkesReceptivityPredictor) RecordEvent(userID string, kind ExcitationEventType, nowUnixMs int64) {
+	p.recordJump(userID, kind, 1.0, nowUnixMs)
+}
+
+// RecordOrbitPeerExcitation implements Multivariate Cross-User Hawkes Excitation:
+// when an Inner or Outer Orbit peer emits a Flare, locks a Pod Quorum, or arms Open Door,
+// nearby/connected peers experience a social cross-excitation jump scaled by tie strength gamma_uv.
+func (p *HawkesReceptivityPredictor) RecordOrbitPeerExcitation(
+	observerUserID string,
+	actorUserID string,
+	tier contracts.OrbitTier,
+	kind ExcitationEventType,
+	nowUnixMs int64,
+) {
+	if observerUserID == "" || observerUserID == actorUserID {
+		return
+	}
+	gamma := 0.15
+	switch tier {
+	case contracts.ORBIT_TIER_INNER_ORBIT:
+		gamma = 0.55
+	case contracts.ORBIT_TIER_OUTER_ORBIT:
+		gamma = 0.32
+	}
+	p.recordJump(observerUserID, kind, gamma, nowUnixMs)
+}
+
+func (p *HawkesReceptivityPredictor) recordJump(
+	userID string,
+	kind ExcitationEventType,
+	scale float64,
+	nowUnixMs int64,
+) {
+	if userID == "" || scale <= 0 {
+		return
+	}
+	spec, ok := kernelByEvent[kind]
+	if !ok {
+		spec = hawkesKernelSpec{idx: 0, alpha: 0.20, betaSec: 1.0 / 1800.0}
+	}
+
+	p.mu.Lock()
+	st := p.getOrCreateStateLocked(userID, nowUnixMs)
+	p.advanceStateLocked(st, nowUnixMs)
+	st.accum[spec.idx] += spec.alpha * scale
+	p.mu.Unlock()
+}
+
+// PredictIntensity computes bounded receptivity intensity lambda_u(t) in [0, 1) in O(1) time.
 func (p *HawkesReceptivityPredictor) PredictIntensity(userID string, localHour24 int, nowUnixMs int64) float64 {
 	base := CircadianBaseline(localHour24)
 	p.mu.RLock()
-	events := p.history[userID]
+	st, ok := p.states[userID]
+	var accumCopy [numHawkesKernels]float64
+	var lastMs int64
+	if ok {
+		accumCopy = st.accum
+		lastMs = st.lastUpdateMs
+	}
 	p.mu.RUnlock()
 
 	excitation := 0.0
-	for _, ev := range events {
-		dtSec := float64(nowUnixMs-ev.unixMs) / 1000.0
-		if dtSec < 0 {
-			continue
+	if ok && lastMs > 0 {
+		dtSec := math.Max(0, float64(nowUnixMs-lastMs)/1000.0)
+		for k := 0; k < numHawkesKernels; k++ {
+			excitation += accumCopy[k] * math.Exp(-betaByKernelIdx[k]*dtSec)
 		}
-		k, ok := kernelByEvent[ev.kind]
-		if !ok {
-			k = hawkesKernelParam{alpha: 0.20, betaSec: 1.0 / 1800.0}
-		}
-		excitation += k.alpha * math.Exp(-k.betaSec*dtSec)
 	}
-	// Smooth saturating link 1 - exp(-lambda_raw) keeps intensity strictly in [0, 1)
 	raw := base + excitation
-	return math.Round((1.0-math.Exp(-raw))*10000.0) / 10000.0
+	return round4(1.0 - math.Exp(-raw))
 }
 
 // ShouldTriggerAmbientPulse returns true only when receptivity >= 0.58 and 2h anti-spam cooldown has elapsed.
@@ -138,32 +219,32 @@ func (p *HawkesReceptivityPredictor) ShouldTriggerAmbientPulse(userID string, lo
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	last := p.lastNudgedMs[userID]
-	if nowUnixMs-last < 2*3600*1000 {
+	st := p.getOrCreateStateLocked(userID, nowUnixMs)
+	if st.lastNudgedMs > 0 && nowUnixMs-st.lastNudgedMs < 2*3600*1000 {
 		return false, intensity
 	}
-	p.lastNudgedMs[userID] = nowUnixMs
+	st.lastNudgedMs = nowUnixMs
 	return true, intensity
 }
 
 func (p *HawkesReceptivityPredictor) PurgeUser(userID string) {
 	p.mu.Lock()
-	delete(p.history, userID)
-	delete(p.lastNudgedMs, userID)
+	delete(p.states, userID)
 	p.mu.Unlock()
 }
 
 // UserRealtimeFeatures represents a user's live Cuckoo-sharded parameter vector in Core 9 Monolith.
 type UserRealtimeFeatures struct {
-	UserID             string
-	DisplayName        string
-	TrustAura          float64
-	PodsParticipated   int
-	ResonatesCast      int
-	RecentAirtimeShare float64 // [0, 1] historical speaking share for Gini balance
-	OrbitPeers         map[string]contracts.OrbitTier
-	StateTensor        contracts.HumanStateTensor
-	UpdatedAtUnixMs    int64
+	UserID              string
+	DisplayName         string
+	TrustAura           float64
+	PodsParticipated    int
+	ResonatesCast       int
+	RecentAirtimeShare  float64 // [0, 1] historical speaking share for Gini balance
+	OrbitPeers          map[string]contracts.OrbitTier
+	CosmicGlitchPeers   map[string]bool // 12h <15ft blinded physical path-crossing peers
+	StateTensor         contracts.HumanStateTensor
+	UpdatedAtUnixMs     int64
 }
 
 func (f UserRealtimeFeatures) ScarcityWeight() float64 {
@@ -172,14 +253,70 @@ func (f UserRealtimeFeatures) ScarcityWeight() float64 {
 
 const monolithShards = 64
 
+type cuckooSlot struct {
+	occupied bool
+	feat     UserRealtimeFeatures
+}
+
+type cuckooBucket struct {
+	slots [cuckooSlotsPerBucket]cuckooSlot
+}
+
+// countMinSketch4 implements a compact 4-hash TinyLFU frequency estimator with periodic halving
+// so hot active pod participants are never evicted by cold one-shot traffic.
+type countMinSketch4 struct {
+	rows  [4][cmsWidth]uint16
+	ops   uint32
+}
+
+func (cms *countMinSketch4) increment(key string) uint16 {
+	cms.ops++
+	if cms.ops >= 8192 {
+		cms.ops = 0
+		for r := 0; r < 4; r++ {
+			for i := 0; i < cmsWidth; i++ {
+				cms.rows[r][i] >>= 1
+			}
+		}
+	}
+	h1, h2 := cuckooHashPair(key)
+	minFreq := uint16(65535)
+	for r := uint32(0); r < 4; r++ {
+		idx := (h1 + r*h2 + r*0x9e3779b9) & (cmsWidth - 1)
+		if cms.rows[r][idx] < 65535 {
+			cms.rows[r][idx]++
+		}
+		if cms.rows[r][idx] < minFreq {
+			minFreq = cms.rows[r][idx]
+		}
+	}
+	return minFreq
+}
+
+func (cms *countMinSketch4) estimate(key string) uint16 {
+	h1, h2 := cuckooHashPair(key)
+	minFreq := uint16(65535)
+	for r := uint32(0); r < 4; r++ {
+		idx := (h1 + r*h2 + r*0x9e3779b9) & (cmsWidth - 1)
+		if cms.rows[r][idx] < minFreq {
+			minFreq = cms.rows[r][idx]
+		}
+	}
+	return minFreq
+}
+
+// monolithShard implements a 4-way set-associative Cuckoo Hash Table + TinyLFU Count-Min admission.
 type monolithShard struct {
-	mu    sync.RWMutex
-	users map[string]UserRealtimeFeatures
-	dirty map[string]struct{}
+	mu      sync.RWMutex
+	buckets [cuckooBucketsPerShard]cuckooBucket
+	cms     countMinSketch4
+	count   int
+	dirty   map[string]struct{}
 }
 
 // MonolithStreamingStore (HSGE-OMEGA Core 9):
-// 64-shard streaming feature store with 10-second NATS delta commits.
+// 64-shard Cuckoo-hashed streaming feature store with TinyLFU frequency protection
+// and 10-second NATS JetStream delta commits.
 type MonolithStreamingStore struct {
 	shards        [monolithShards]monolithShard
 	weightsMu     sync.RWMutex
@@ -192,7 +329,7 @@ func DefaultHsgeOmegaWeights(targetMetro string) contracts.HsgeOmegaWeights {
 		targetMetro = "global"
 	}
 	return contracts.HsgeOmegaWeights{
-		ConfigVersion:          "hsge-omega-v1.0",
+		ConfigVersion:          "hsge-omega-v2.0",
 		TargetMetro:            targetMetro,
 		WeightSemantic:         0.28,
 		WeightAffective:        0.16,
@@ -211,18 +348,38 @@ func NewMonolithStreamingStore() *MonolithStreamingStore {
 		metroWeights: make(map[string]contracts.HsgeOmegaWeights),
 	}
 	for i := 0; i < monolithShards; i++ {
-		s.shards[i] = monolithShard{
-			users: make(map[string]UserRealtimeFeatures, 64),
-			dirty: make(map[string]struct{}, 16),
-		}
+		s.shards[i].dirty = make(map[string]struct{}, 32)
 	}
 	return s
 }
 
+func cuckooHashPair(key string) (uint32, uint32) {
+	h1 := fnv.New32a()
+	_, _ = h1.Write([]byte(key))
+	sum1 := h1.Sum32()
+
+	// Independent secondary multiplicative fingerprint ( guaranteed non-zero odd stride )
+	sum2 := ((sum1 ^ 0x85ebca6b) * 0xc2b2ae35) ^ (sum1 >> 15)
+	if sum2 == 0 {
+		sum2 = 0x27d4eb2d
+	}
+	return sum1, sum2
+}
+
+func cuckooBucketPair(key string) (uint32, uint32) {
+	h1, h2 := cuckooHashPair(key)
+	b1 := h1 & (cuckooBucketsPerShard - 1)
+	fp := (h2 | 1) & (cuckooBucketsPerShard - 1)
+	b2 := (b1 ^ fp) & (cuckooBucketsPerShard - 1)
+	if b2 == b1 {
+		b2 = (b1 + 1) & (cuckooBucketsPerShard - 1)
+	}
+	return b1, b2
+}
+
 func (s *MonolithStreamingStore) shardFor(userID string) *monolithShard {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(userID))
-	return &s.shards[h.Sum32()%monolithShards]
+	h1, _ := cuckooHashPair(userID)
+	return &s.shards[h1%monolithShards]
 }
 
 func SanitizeAndNormalizeWeights(w contracts.HsgeOmegaWeights) contracts.HsgeOmegaWeights {
@@ -245,8 +402,7 @@ func SanitizeAndNormalizeWeights(w contracts.HsgeOmegaWeights) contracts.HsgeOme
 	sum := w.WeightSemantic + w.WeightAffective + w.WeightSpatialGravity +
 		w.WeightOrbitAffinity + w.WeightTriadicClosure + w.WeightRoleEntropy
 	if sum <= 1e-6 {
-		def := DefaultHsgeOmegaWeights(w.TargetMetro)
-		return def
+		return DefaultHsgeOmegaWeights(w.TargetMetro)
 	}
 	w.WeightSemantic = round4(w.WeightSemantic / sum)
 	w.WeightAffective = round4(w.WeightAffective / sum)
@@ -289,25 +445,126 @@ func (s *MonolithStreamingStore) UpsertUserFeatures(feat UserRealtimeFeatures, n
 	feat.UpdatedAtUnixMs = nowUnixMs
 
 	sh := s.shardFor(feat.UserID)
+	b1, b2 := cuckooBucketPair(feat.UserID)
+
 	sh.mu.Lock()
-	if _, exists := sh.users[feat.UserID]; !exists && len(sh.users) >= maxUsersPerMonoShard {
-		for k := range sh.users {
-			delete(sh.users, k)
-			delete(sh.dirty, k)
-			break
+	defer sh.mu.Unlock()
+
+	newFreq := sh.cms.increment(feat.UserID)
+
+	// 1. In-place update if user already resides in either Cuckoo bucket (strict O(1))
+	for i := 0; i < cuckooSlotsPerBucket; i++ {
+		if sh.buckets[b1].slots[i].occupied && sh.buckets[b1].slots[i].feat.UserID == feat.UserID {
+			sh.buckets[b1].slots[i].feat = feat
+			sh.dirty[feat.UserID] = struct{}{}
+			return
+		}
+		if sh.buckets[b2].slots[i].occupied && sh.buckets[b2].slots[i].feat.UserID == feat.UserID {
+			sh.buckets[b2].slots[i].feat = feat
+			sh.dirty[feat.UserID] = struct{}{}
+			return
 		}
 	}
-	sh.users[feat.UserID] = feat
+
+	// 2. Insert into free slot in primary or secondary Cuckoo bucket
+	for i := 0; i < cuckooSlotsPerBucket; i++ {
+		if !sh.buckets[b1].slots[i].occupied {
+			sh.buckets[b1].slots[i] = cuckooSlot{occupied: true, feat: feat}
+			sh.count++
+			sh.dirty[feat.UserID] = struct{}{}
+			return
+		}
+	}
+	for i := 0; i < cuckooSlotsPerBucket; i++ {
+		if !sh.buckets[b2].slots[i].occupied {
+			sh.buckets[b2].slots[i] = cuckooSlot{occupied: true, feat: feat}
+			sh.count++
+			sh.dirty[feat.UserID] = struct{}{}
+			return
+		}
+	}
+
+	// 3. Bounded Cuckoo displacement chain across alternate buckets
+	curFeat := feat
+	curBucket := b1
+	for kick := 0; kick < maxCuckooKicks; kick++ {
+		slotIdx := kick % cuckooSlotsPerBucket
+		displaced := sh.buckets[curBucket].slots[slotIdx].feat
+		sh.buckets[curBucket].slots[slotIdx].feat = curFeat
+
+		alt1, alt2 := cuckooBucketPair(displaced.UserID)
+		nextBucket := alt1
+		if curBucket == alt1 {
+			nextBucket = alt2
+		}
+		placed := false
+		for i := 0; i < cuckooSlotsPerBucket; i++ {
+			if !sh.buckets[nextBucket].slots[i].occupied {
+				sh.buckets[nextBucket].slots[i] = cuckooSlot{occupied: true, feat: displaced}
+				sh.count++
+				placed = true
+				break
+			}
+		}
+		if placed {
+			sh.dirty[feat.UserID] = struct{}{}
+			return
+		}
+		curFeat = displaced
+		curBucket = nextBucket
+	}
+
+	// 4. Both Cuckoo chains saturated: TinyLFU + Recency victim selection in curBucket
+	// Guarantees hot high-frequency users are protected against cold scan eviction!
+	lowestScore := math.MaxFloat64
+	victimSlot := 0
+	for i := 0; i < cuckooSlotsPerBucket; i++ {
+		occupant := sh.buckets[curBucket].slots[i].feat
+		freq := float64(sh.cms.estimate(occupant.UserID))
+		ageSec := math.Max(0, float64(nowUnixMs-occupant.UpdatedAtUnixMs)/1000.0)
+		keepScore := freq*10.0 - ageSec*0.05
+		if keepScore < lowestScore {
+			lowestScore = keepScore
+			victimSlot = i
+		}
+	}
+	candScore := float64(newFreq)*10.0 + 5.0
+	if candScore >= lowestScore {
+		evictedID := sh.buckets[curBucket].slots[victimSlot].feat.UserID
+		delete(sh.dirty, evictedID)
+		sh.buckets[curBucket].slots[victimSlot] = cuckooSlot{occupied: true, feat: curFeat}
+	}
 	sh.dirty[feat.UserID] = struct{}{}
-	sh.mu.Unlock()
 }
 
 func (s *MonolithStreamingStore) GetUserFeatures(userID string) (UserRealtimeFeatures, bool) {
+	if userID == "" {
+		return UserRealtimeFeatures{}, false
+	}
 	sh := s.shardFor(userID)
+	b1, b2 := cuckooBucketPair(userID)
+
 	sh.mu.RLock()
-	f, ok := sh.users[userID]
-	sh.mu.RUnlock()
-	return f, ok
+	defer sh.mu.RUnlock()
+	for i := 0; i < cuckooSlotsPerBucket; i++ {
+		if sh.buckets[b1].slots[i].occupied && sh.buckets[b1].slots[i].feat.UserID == userID {
+			return sh.buckets[b1].slots[i].feat, true
+		}
+		if sh.buckets[b2].slots[i].occupied && sh.buckets[b2].slots[i].feat.UserID == userID {
+			return sh.buckets[b2].slots[i].feat, true
+		}
+	}
+	return UserRealtimeFeatures{}, false
+}
+
+func (s *MonolithStreamingStore) RecordUserInteractionTouch(userID string) {
+	if userID == "" {
+		return
+	}
+	sh := s.shardFor(userID)
+	sh.mu.Lock()
+	sh.cms.increment(userID)
+	sh.mu.Unlock()
 }
 
 func (s *MonolithStreamingStore) UpdateMetroWeights(w contracts.HsgeOmegaWeights) {
@@ -372,9 +629,23 @@ func (s *MonolithStreamingStore) Flush10sDeltaIfDue(nats *cache.NatsMeshBridge, 
 }
 
 func (s *MonolithStreamingStore) PurgeUser(userID string) {
+	if userID == "" {
+		return
+	}
 	sh := s.shardFor(userID)
+	b1, b2 := cuckooBucketPair(userID)
+
 	sh.mu.Lock()
-	delete(sh.users, userID)
+	for i := 0; i < cuckooSlotsPerBucket; i++ {
+		if sh.buckets[b1].slots[i].occupied && sh.buckets[b1].slots[i].feat.UserID == userID {
+			sh.buckets[b1].slots[i] = cuckooSlot{}
+			sh.count--
+		}
+		if sh.buckets[b2].slots[i].occupied && sh.buckets[b2].slots[i].feat.UserID == userID {
+			sh.buckets[b2].slots[i] = cuckooSlot{}
+			sh.count--
+		}
+	}
 	delete(sh.dirty, userID)
 	sh.mu.Unlock()
 }

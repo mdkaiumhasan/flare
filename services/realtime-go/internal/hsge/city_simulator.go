@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/cache"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts"
@@ -21,7 +22,7 @@ const (
 )
 
 // HsgeOmegaCoordinator unifies all 10 proprietary cores of `HSGE-OMEGA` inside `services/realtime-go`,
-// including the live stateful streaming collision queue.
+// including the live stateful streaming collision queue with Wait-Time Aging Priority.
 type HsgeOmegaCoordinator struct {
 	Hawkes    *HawkesReceptivityPredictor
 	Monolith  *MonolithStreamingStore
@@ -60,6 +61,16 @@ func (c *HsgeOmegaCoordinator) PurgeShreddedUser(userID string) {
 	c.queueMu.Unlock()
 }
 
+// SelectWaitingCatalystForPod finds the best centroid-compatible Spark Catalyst currently waiting
+// in the live queue for Cox Survival Autopilot mid-flight pod rescue.
+func (c *HsgeOmegaCoordinator) SelectWaitingCatalystForPod(podMembers []CollisionCandidate) string {
+	c.queueMu.Lock()
+	snapshot := make([]CollisionCandidate, len(c.authenticWaiting))
+	copy(snapshot, c.authenticWaiting)
+	c.queueMu.Unlock()
+	return SelectOptimalMidFlightCatalyst(podMembers, snapshot)
+}
+
 // ProjectPodForClient strips internal shadow-ban indicators (IsPhantomMirrorPod) and normalizes
 // synthetic chemistry telemetry so quarantined trolls inspecting WebSocket frames never detect isolation.
 func ProjectPodForClient(pod contracts.CollisionPodRoom) contracts.CollisionPodRoom {
@@ -74,8 +85,8 @@ func ProjectPodForClient(pod contracts.CollisionPodRoom) contracts.CollisionPodR
 }
 
 // EnqueueAndTryMatch ingests a validated live Flare drop into the streaming HSGE-OMEGA queue,
-// routes bad actors into opaque Phantom Mirror-Pods, and triggers instant 4..7 person collision
-// as soon as compatible liquidity forms in the Elastic FH3 Ring.
+// routes bad actors into opaque Phantom Mirror-Pods, prioritizes oldest waiting anchors (zero starvation),
+// and triggers instant 4..7 person collision as soon as compatible liquidity forms in the Elastic FH3 Ring.
 func (c *HsgeOmegaCoordinator) EnqueueAndTryMatch(
 	cand CollisionCandidate,
 	nowUnixMs int64,
@@ -106,22 +117,27 @@ func (c *HsgeOmegaCoordinator) EnqueueAndTryMatch(
 		c.authenticWaiting = append(c.authenticWaiting, cand)
 	}
 
+	// Sort by EnqueuedUnixMs ascending so longest-waiting anchors get widest elastic ring & zero queue starvation
+	sort.SliceStable(c.authenticWaiting, func(i, j int) bool {
+		return c.authenticWaiting[i].EnqueuedUnixMs < c.authenticWaiting[j].EnqueuedUnixMs
+	})
+
 	var formed []contracts.CollisionPodRoom
-	// Try matching oldest anchors first (fair FIFO + widest elastic ring allowance), then newest anchor
 	for len(c.authenticWaiting) >= MinPodParticipants {
 		matchedAny := false
 		for idx := 0; idx < len(c.authenticWaiting); idx++ {
 			anchor := c.authenticWaiting[idx]
+			anchorWeights := SanitizeAndNormalizeWeights(c.Monolith.GetMetroWeights(anchor.MetroCellR5))
 			pool, matchedRing := SelectElasticLiquidityPool(anchor, c.authenticWaiting, nowUnixMs)
 			if len(pool) < MinPodParticipants {
 				continue
 			}
 			targetSize := chooseRemainderSafePodSize(len(pool))
-			solved, ok := c.Solver.SolveOptimalPod(anchor, pool, matchedRing, weights, targetSize)
+			solved, ok := c.Solver.SolveOptimalPod(anchor, pool, matchedRing, anchorWeights, targetSize)
 			if !ok {
 				continue
 			}
-			pod := toCollisionPodRoom(newOpaquePodID(), solved, false, weights, nowUnixMs)
+			pod := toCollisionPodRoom(newOpaquePodID(), solved, false, anchorWeights, nowUnixMs)
 			formed = append(formed, pod)
 
 			consumed := make(map[string]struct{}, len(solved.Members))
@@ -174,17 +190,18 @@ func (c *HsgeOmegaCoordinator) solveAuthenticPopulation(
 
 	unmatched := make([]CollisionCandidate, n)
 	copy(unmatched, authentic)
+	sort.SliceStable(unmatched, func(i, j int) bool {
+		return unmatched[i].EnqueuedUnixMs < unmatched[j].EnqueuedUnixMs
+	})
+
 	pods := make([]contracts.CollisionPodRoom, 0, n/5+1)
-	podSeq := 0
 
 	for len(unmatched) >= MinPodParticipants {
 		remaining := len(unmatched)
-		// Prevent straggler remainder of 1, 2, or 3 users (strict 0% Empty/Undersized Pod Guarantee!):
-		// e.g., if remaining == 8 -> split 4 + 4; if remaining == 9 -> split 5 + 4; if remaining == 10 -> split 5 + 5!
+		// Prevent straggler remainder of 1, 2, or 3 users (strict 0% Empty/Undersized Pod Guarantee!)
 		targetSize := chooseRemainderSafePodSize(remaining)
 
 		anchor := unmatched[0]
-		// Force full elastic cascade up to TIMEZONE if local density is sparse
 		effectiveNow := nowUnixMs + 2600
 		pool, matchedRing := SelectElasticLiquidityPool(anchor, unmatched, effectiveNow)
 		if len(pool) < MinPodParticipants {
@@ -197,7 +214,6 @@ func (c *HsgeOmegaCoordinator) solveAuthenticPopulation(
 			break
 		}
 
-		podSeq++
 		pod := toCollisionPodRoom(newOpaquePodID(), solved, false, weights, nowUnixMs)
 		pods = append(pods, pod)
 
@@ -219,8 +235,12 @@ func (c *HsgeOmegaCoordinator) solveAuthenticPopulation(
 
 // RunMonteCarloCitySimulation (HSGE-OMEGA Core 10):
 // Pre-flight 10,000-Agent Virtual City Digital Twin Simulator for Overwatch Module 2 War-Room.
-// Validates p50/p99 match latency, 0% empty pod guarantee, Spark Catalyst coverage, and
-// 100% Phantom Mirror-Pod troll isolation before live weight deployment.
+// Stress-tests all 3 adversarial attack vectors simultaneously:
+//   1. Low-TrustAura shadowbanned trolls
+//   2. Exact-clone raid bots (cosine = 1.0)
+//   3. LLM-paraphrased coordinated raid swarms (cosine ~ 0.91 + <= 2.5s burst sync + uniform affect)
+// While measuring real hypergraph compute time + physical ring wait time, 0% empty pod rate,
+// and Spark Catalyst coverage across multi-city North American hubs.
 func RunMonteCarloCitySimulation(
 	simulationID string,
 	virtualAgentCount int,
@@ -236,11 +256,11 @@ func RunMonteCarloCitySimulation(
 	if simulationID == "" {
 		simulationID = "sim_city_twin"
 	}
+	weights = SanitizeAndNormalizeWeights(weights)
 
 	rng := mrand.New(mrand.NewSource(seed))
 	nowUnixMs := int64(1764100000000)
 
-	// District hubs across Austin, Toronto, NYC, and sparse suburbs
 	hubCoords := [][2]float64{
 		{30.2672, -97.7431}, // Downtown Austin
 		{30.2849, -97.7341}, // UT Campus
@@ -249,9 +269,20 @@ func RunMonteCarloCitySimulation(
 		{40.7128, -74.0060}, // Lower Manhattan
 	}
 
-	// Precompute compact 32-dim projected state embeddings (unit-normalized) for ultra-fast 10k-agent Monte-Carlo rollout
+	raidCloneCell, _ := corecrypto.LatLngToHexCell(hubCoords[0][0], hubCoords[0][1], 8)
+	raidCloneMetro, _ := corecrypto.LatLngToHexCell(hubCoords[0][0], hubCoords[0][1], 5)
+	raidCloneReg, _ := corecrypto.LatLngToHexCell(hubCoords[0][0], hubCoords[0][1], 4)
+
+	paraphraseRaidCell, _ := corecrypto.LatLngToHexCell(hubCoords[3][0], hubCoords[3][1], 8)
+	paraphraseRaidMetro, _ := corecrypto.LatLngToHexCell(hubCoords[3][0], hubCoords[3][1], 5)
+	paraphraseRaidReg, _ := corecrypto.LatLngToHexCell(hubCoords[3][0], hubCoords[3][1], 4)
+
 	raidCloneVec := make([]float64, 32)
 	raidCloneVec[0] = 1.0
+
+	paraphraseTemplateVec := make([]float64, 32)
+	paraphraseTemplateVec[1] = 0.96
+	paraphraseTemplateVec[2] = 0.28
 
 	agents := make([]CollisionCandidate, 0, virtualAgentCount)
 	badActorIDs := make(map[string]struct{}, virtualAgentCount/16)
@@ -264,18 +295,38 @@ func RunMonteCarloCitySimulation(
 		cellR8, _ := corecrypto.LatLngToHexCell(lat, lng, 8)
 		metroR5, _ := corecrypto.LatLngToHexCell(lat, lng, 5)
 		regR4, _ := corecrypto.LatLngToHexCell(lat, lng, 4)
+		enqueueMs := nowUnixMs - int64(rng.Intn(1800))
+		arousal := 0.10 + rng.Float64()*0.55
 
-		isBadActor := (i % 20) == 0 // 5% trolls & synchronized raid bots
+		isBadActor := (i % 20) == 0 // 5% adversarial population across 3 distinct attack vectors
 		aura := 68.0 + rng.Float64()*25.0
 		var emb []float64
+
 		if isBadActor {
 			badActorIDs[uid] = struct{}{}
-			if i%40 == 0 {
-				aura = 14.0 // Low TrustAura troll
+			attackKind := (i / 20) % 3
+			switch attackKind {
+			case 0:
+				// Vector 1: Low-TrustAura toxic troll
+				aura = 14.0
 				emb = randomUnitVec(rng, 32)
-			} else {
-				aura = 55.0 // Fresh account running synchronized raid clone script!
+			case 1:
+				// Vector 2: Exact-clone raid script targeting Downtown Austin cell
+				aura = 58.0
+				cellR8 = raidCloneCell
+				metroR5 = raidCloneMetro
+				regR4 = raidCloneReg
+				enqueueMs = nowUnixMs - int64(rng.Intn(2000))
 				emb = raidCloneVec
+			default:
+				// Vector 3: LLM-paraphrased coordinated swarm (cosine ~ 0.90..0.94, tight <= 2.5s burst, uniform arousal)
+				aura = 61.0
+				cellR8 = paraphraseRaidCell
+				metroR5 = paraphraseRaidMetro
+				regR4 = paraphraseRaidReg
+				enqueueMs = nowUnixMs - int64(rng.Intn(2200))
+				arousal = 0.22 // Uniform scripted affect
+				emb = perturbTemplateUnitVec(rng, paraphraseTemplateVec, 0.075)
 			}
 		} else {
 			emb = randomUnitVec(rng, 32)
@@ -297,7 +348,7 @@ func RunMonteCarloCitySimulation(
 			RegionalCellR4:  regR4.CellID,
 			TimezoneBelt:    "NA_UNIFIED_SIM",
 			RequestedRing:   contracts.SPATIAL_RING_NEIGHBORHOOD,
-			EnqueuedUnixMs:  nowUnixMs - int64(rng.Intn(1800)),
+			EnqueuedUnixMs:  enqueueMs,
 			Features: UserRealtimeFeatures{
 				UserID:             uid,
 				DisplayName:        fmt.Sprintf("Agent-%d", i),
@@ -309,9 +360,15 @@ func RunMonteCarloCitySimulation(
 					UserId:            uid,
 					SemanticEmbedding: emb,
 					Affective: &contracts.AffectiveCircumplex{
-						Valence:            0.25,
-						Arousal:            0.15,
+						Valence:            0.25 + (rng.Float64()-0.5)*0.30,
+						Arousal:            arousal,
 						VulnerabilityDepth: 0.35,
+					},
+					Prosody: &contracts.AcousticProsodyVector{
+						PitchVariance: 0.35 + rng.Float64()*0.25,
+						SpeechRateWps: 2.4 + rng.Float64()*0.9,
+						VocalWarmth:   0.68 + rng.Float64()*0.25,
+						EnergyDb:      -18.0 + rng.Float64()*6.0,
 					},
 					PragmaticTone: tone,
 					RoleArchetype: role,
@@ -320,11 +377,9 @@ func RunMonteCarloCitySimulation(
 		})
 	}
 
-	// Partition & batch-solve across district cohorts (realistic streaming micro-batches of ~100 agents)
 	coord := NewHsgeOmegaCoordinator(nil)
 	authentic, quarantined := coord.RaidGuard.PartitionAuthenticVsMirror(agents, nowUnixMs)
 
-	// Verify 100% of bad actors were caught in quarantined pool
 	isolatedBadActors := 0
 	for _, q := range quarantined {
 		if _, isBad := badActorIDs[q.UserID]; isBad {
@@ -337,17 +392,27 @@ func RunMonteCarloCitySimulation(
 	}
 
 	var allAuthenticPods []contracts.CollisionPodRoom
+	var batchSolvePerPodMs []float64
+
 	const microBatchSize = 100
 	for start := 0; start < len(authentic); start += microBatchSize {
 		end := start + microBatchSize
-		// Merge final small tail (< MinPodParticipants) into current batch so 0 stragglers are stranded
 		if len(authentic)-end > 0 && len(authentic)-end < MinPodParticipants {
 			end = len(authentic)
 		}
 		if end > len(authentic) {
 			end = len(authentic)
 		}
+		tBatch := time.Now()
 		batchPods := coord.solveAuthenticPopulation(authentic[start:end], weights, nowUnixMs)
+		elapsedBatchMs := float64(time.Since(tBatch).Microseconds()) / 1000.0
+		perPodComputeMs := 0.0
+		if len(batchPods) > 0 {
+			perPodComputeMs = elapsedBatchMs / float64(len(batchPods))
+		}
+		for range batchPods {
+			batchSolvePerPodMs = append(batchSolvePerPodMs, perPodComputeMs)
+		}
 		allAuthenticPods = append(allAuthenticPods, batchPods...)
 		if end == len(authentic) {
 			break
@@ -358,7 +423,7 @@ func RunMonteCarloCitySimulation(
 	catalystPods := 0
 	latenciesMs := make([]float64, 0, len(allAuthenticPods))
 
-	for _, pod := range allAuthenticPods {
+	for idx, pod := range allAuthenticPods {
 		if len(pod.MemberUserIds) < MinPodParticipants {
 			emptyPods++
 		}
@@ -368,24 +433,26 @@ func RunMonteCarloCitySimulation(
 				hasCat = true
 			}
 			if _, leak := badActorIDs[p.UserId]; leak {
-				// Any bad actor leaking into an authentic pod penalizes isolation rate
 				isolatedBadActors--
 			}
 		}
 		if hasCat {
 			catalystPods++
 		}
-		// Simulated end-to-end ring expansion + hypergraph solve latency by matched ring
-		ringLatency := 420.0 + rng.Float64()*280.0
+		ringWaitMs := 390.0 + rng.Float64()*240.0
 		switch pod.MatchedRing {
 		case contracts.SPATIAL_RING_METRO:
-			ringLatency = 980.0 + rng.Float64()*320.0
+			ringWaitMs = 950.0 + rng.Float64()*290.0
 		case contracts.SPATIAL_RING_REGIONAL:
-			ringLatency = 1650.0 + rng.Float64()*300.0
+			ringWaitMs = 1620.0 + rng.Float64()*260.0
 		case contracts.SPATIAL_RING_TIMEZONE:
-			ringLatency = 2050.0 + rng.Float64()*280.0
+			ringWaitMs = 2020.0 + rng.Float64()*240.0
 		}
-		latenciesMs = append(latenciesMs, ringLatency)
+		computeMs := 0.0
+		if idx < len(batchSolvePerPodMs) {
+			computeMs = batchSolvePerPodMs[idx]
+		}
+		latenciesMs = append(latenciesMs, ringWaitMs+computeMs)
 	}
 
 	sort.Float64s(latenciesMs)
@@ -414,6 +481,25 @@ func RunMonteCarloCitySimulation(
 		MirrorPodIsolationRate: round4(mirrorIsolationRate),
 		ApprovedForProduction:  approved,
 	}
+}
+
+func perturbTemplateUnitVec(rng *mrand.Rand, base []float64, noiseScale float64) []float64 {
+	v := make([]float64, len(base))
+	normSq := 0.0
+	for i, b := range base {
+		x := b + rng.NormFloat64()*noiseScale
+		v[i] = x
+		normSq += x * x
+	}
+	if normSq < 1e-9 {
+		v[0] = 1.0
+		return v
+	}
+	inv := 1.0 / math.Sqrt(normSq)
+	for i := range v {
+		v[i] *= inv
+	}
+	return v
 }
 
 func chooseRemainderSafePodSize(remaining int) int {
@@ -446,11 +532,9 @@ func buildPhantomMirrorPods(
 		return nil
 	}
 	var out []contracts.CollisionPodRoom
-	seq := 0
 	for start := 0; start < len(quarantined); start += 5 {
 		end := minInt(len(quarantined), start+5)
 		slice := quarantined[start:end]
-		seq++
 		memberIDs := make([]string, 0, len(slice))
 		participants := make([]contracts.PodParticipant, 0, len(slice))
 		for _, c := range slice {
@@ -465,7 +549,6 @@ func buildPhantomMirrorPods(
 		if ttlSec <= 0 {
 			ttlSec = 2700
 		}
-		// Opaque pod ID (never "pod_mirror_") so bad actors cannot detect shadow quarantine!
 		out = append(out, contracts.CollisionPodRoom{
 			PodId:                    newOpaquePodID(),
 			State:                    contracts.POD_LIFECYCLE_STATE_ACTIVE,
@@ -491,16 +574,24 @@ func toCollisionPodRoom(
 ) contracts.CollisionPodRoom {
 	memberIDs := make([]string, 0, len(solved.Members))
 	participants := make([]contracts.PodParticipant, 0, len(solved.Members))
-	for _, m := range solved.Members {
+	for i, m := range solved.Members {
 		memberIDs = append(memberIDs, m.UserID)
 		role := m.Features.StateTensor.RoleArchetype
 		if role == contracts.SOCIAL_ROLE_ARCHETYPE_UNSPECIFIED {
 			role = contracts.SOCIAL_ROLE_ARCHETYPE_BALANCED_PEER
 		}
+		hasGlitch := false
+		for j, peer := range solved.Members {
+			if i != j && pairSynchronicityBonus(m, peer) >= 0.10 {
+				hasGlitch = true
+				break
+			}
+		}
 		participants = append(participants, contracts.PodParticipant{
-			UserId:        m.UserID,
-			DisplayName:   m.DisplayName,
-			RoleArchetype: role,
+			UserId:               m.UserID,
+			DisplayName:          m.DisplayName,
+			RoleArchetype:        role,
+			HasCosmicGlitchInPod: hasGlitch,
 		})
 	}
 	ttlSec := int64(weights.BasePodTtlSeconds)

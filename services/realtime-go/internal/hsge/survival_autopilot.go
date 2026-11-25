@@ -39,13 +39,16 @@ type PodSurvivalTelemetry struct {
 	SilenceSeconds     float64
 	ElapsedPodSeconds  int
 	AirtimeShares      []float64
+	TurnTakingEntropy  float64 // Optional [0, 1] normalized speaker transition entropy (0 = monologue/stalled)
+	VocalEnergyDropDb  float64 // Optional >= 0 dB drop relative to pod's opening 3-minute baseline
 	HasSparkCatalyst   bool
 	TopicClusterHint   string
 }
 
 // CoxSurvivalAutopilot (HSGE-OMEGA Core 4):
-// Evaluates proportional silence-death hazard every 5s inside active 45m pods and triggers
-// Cosmic Icebreaker Cards or Mid-Flight Catalyst Drops before awkward silence kills momentum.
+// Evaluates continuous Weibull-Bathtub proportional silence-death hazard h(t | X_t) every 5s
+// inside active 45m pods and triggers Cosmic Icebreaker Cards or Centroid-Matched Catalyst Drops
+// before awkward silence kills group momentum.
 type CoxSurvivalAutopilot struct {
 	mu                   sync.Mutex
 	lastInterventionMs   map[string]int64
@@ -59,12 +62,22 @@ func NewCoxSurvivalAutopilot() *CoxSurvivalAutopilot {
 	}
 }
 
-func ComputeCoxSilenceHazard(tel PodSurvivalTelemetry) float64 {
-	// Baseline hazard rises slightly during the critical first 180s ("ice-breaking valley")
-	baseHazard := 0.22
-	if tel.ElapsedPodSeconds < 180 {
-		baseHazard = 0.28
+// WeibullBathtubBaselineHazard models natural conversation vulnerability across a 2700s (45m) pod:
+//   - High early "stranger ice-breaking valley" in 0..180s
+//   - Stable campfire flow floor in 180..2100s
+//   - Gentle wind-down rise after 2100s approaching the 45m Quorum decision
+func WeibullBathtubBaselineHazard(elapsedPodSeconds int) float64 {
+	t := math.Max(0, float64(elapsedPodSeconds))
+	earlyIcebreakRisk := 0.11 * math.Exp(-t/95.0)
+	lateFatigueRisk := 0.0
+	if t > 2100.0 {
+		lateFatigueRisk = 0.05 * math.Min(1.0, (t-2100.0)/600.0)
 	}
+	return 0.20 + earlyIcebreakRisk + lateFatigueRisk
+}
+
+func ComputeCoxSilenceHazard(tel PodSurvivalTelemetry) float64 {
+	baseHazard := WeibullBathtubBaselineHazard(tel.ElapsedPodSeconds)
 
 	gini := computeGiniCoefficient(tel.AirtimeShares)
 	catalystIndicator := 0.0
@@ -72,14 +85,65 @@ func ComputeCoxSilenceHazard(tel PodSurvivalTelemetry) float64 {
 		catalystIndicator = 1.0
 	}
 
+	// Pre-silence prosodic energy decay & monologue dominance covariates
+	energyDecayPenalty := 0.045 * math.Min(12.0, math.Max(0, tel.VocalEnergyDropDb))
+	entropyRelief := 0.0
+	if tel.TurnTakingEntropy > 0 {
+		entropyRelief = 0.22 * clamp01(tel.TurnTakingEntropy)
+	}
+
 	linearPredictor := 0.062*math.Max(0, tel.SilenceSeconds) +
-		0.85*gini -
+		0.85*gini +
+		energyDecayPenalty -
+		entropyRelief -
 		0.34*float64(maxInt(0, tel.ActiveSpeakerCount)) -
 		0.28*catalystIndicator
 
 	instRate := baseHazard * math.Exp(math.Max(-4.0, math.Min(4.0, linearPredictor)))
 	hazardProb := 1.0 - math.Exp(-instRate)
 	return round4(clamp01(hazardProb))
+}
+
+// SelectOptimalMidFlightCatalyst ranks waiting Spark Catalysts against a struggling pod's
+// live semantic + affective + prosodic centroid so injected catalysts blend organically!
+func SelectOptimalMidFlightCatalyst(
+	podMembers []CollisionCandidate,
+	waitingPool []CollisionCandidate,
+) string {
+	if len(podMembers) == 0 || len(waitingPool) == 0 {
+		return ""
+	}
+	existing := make(map[string]struct{}, len(podMembers))
+	for _, m := range podMembers {
+		existing[m.UserID] = struct{}{}
+	}
+
+	bestID := ""
+	bestScore := -1e9
+	for _, cand := range waitingPool {
+		if _, inPod := existing[cand.UserID]; inPod {
+			continue
+		}
+		if cand.Features.StateTensor.RoleArchetype != contracts.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST {
+			continue
+		}
+		if cand.Features.TrustAura < 50.0 {
+			continue
+		}
+		scoreSum := 0.0
+		for _, member := range podMembers {
+			sem := clamp01((cosineSim(cand.Features.StateTensor.SemanticEmbedding, member.Features.StateTensor.SemanticEmbedding) + 1.0) * 0.5)
+			aff := affectivePairCompatibility(cand.Features.StateTensor, member.Features.StateTensor)
+			pros := acousticProsodyCompatibility(cand.Features.StateTensor.Prosody, member.Features.StateTensor.Prosody)
+			scoreSum += 0.45*sem + 0.35*aff + 0.20*pros
+		}
+		avgFit := (scoreSum / float64(len(podMembers))) * (0.75 + 0.25*cand.Features.ScarcityWeight())
+		if avgFit > bestScore {
+			bestScore = avgFit
+			bestID = cand.UserID
+		}
+	}
+	return bestID
 }
 
 func (a *CoxSurvivalAutopilot) EvaluateAndIntervene(
@@ -119,7 +183,7 @@ func (a *CoxSurvivalAutopilot) EvaluateAndIntervene(
 	}
 	a.lastInterventionMs[tel.PodID] = nowUnixMs
 
-	// Tier 2 severe hazard (>= 0.86): inject waiting Spark Catalyst if pod has room (< 7 members)
+	// Tier 2 severe hazard (>= 0.86): inject compatible waiting Spark Catalyst if pod has room (< 7 members)
 	if hazard >= 0.86 && tel.MemberCount < MaxPodParticipants && availableCatalystUserID != "" {
 		return contracts.SurvivalInterventionEvent{
 			PodId:                  tel.PodID,

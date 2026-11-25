@@ -223,6 +223,13 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 			cleanScope := strings.TrimPrefix(strings.TrimSpace(scope), "metro:")
 			if action == "UPDATE_HSGE_WEIGHTS" && cleanScope != "" {
 				g.L1.Set("hsge:weights:"+cleanScope, m["payload"], 24*3600*1000, nowMs)
+				var parsedWeights contracts.HsgeOmegaWeights
+				if rawBytes, err := json.Marshal(m["payload"]); err == nil {
+					if err := json.Unmarshal(rawBytes, &parsedWeights); err == nil {
+						parsedWeights.TargetMetro = cleanScope
+						g.Hsge.Monolith.UpdateMetroWeights(parsedWeights)
+					}
+				}
 			}
 			if action == "ACTIVATE_KILL_SWITCH" && cleanScope != "" {
 				g.L1.Set("killswitch:"+cleanScope, true, 3600*1000, nowMs)
@@ -242,6 +249,7 @@ func (g *RealtimeGateway) registerRoutes() {
 	g.mux.HandleFunc("/v1/realtime/radar/curiosity/begin", g.handleBeginCuriosityCheckin)
 	g.mux.HandleFunc("/v1/realtime/radar/curiosity/complete", g.handleCompleteCuriosityUnlock)
 	g.mux.HandleFunc("/v1/realtime/hsge/simulate", g.handleHsgeSimulate)
+	g.mux.HandleFunc("/v1/realtime/hsge/xray", g.handleHsgeExplainabilityXray)
 	g.mux.HandleFunc("/v1/realtime/hsge/survival/evaluate", g.handleHsgeSurvivalEvaluate)
 	g.mux.HandleFunc("/v1/realtime/hsge/bandit/feedback", g.handleHsgeBanditFeedback)
 }
@@ -514,6 +522,12 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 
 	g.Metrics.FlaresAccepted.Add(1)
 	g.Hsge.Hawkes.RecordEvent(validated.Submission.UserId, hsge.EventFlareEmitted, nowMs)
+	g.Hsge.Monolith.RecordUserInteractionTouch(validated.Submission.UserId)
+	if existingFeat, ok := g.Hsge.Monolith.GetUserFeatures(validated.Submission.UserId); ok {
+		for peerID, tier := range existingFeat.OrbitPeers {
+			g.Hsge.Hawkes.RecordOrbitPeerExcitation(peerID, validated.Submission.UserId, tier, hsge.EventFlareEmitted, nowMs)
+		}
+	}
 	g.Hsge.Monolith.Flush10sDeltaIfDue(g.Nats, nowMs)
 	maskedSummary := g.Radar.UpsertFlareIntoCapsule(validated.Submission, nowMs)
 
@@ -798,6 +812,77 @@ func (g *RealtimeGateway) handleHsgeSimulate(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, summary)
 }
 
+type hsgeXrayCandidateInput struct {
+	UserID             string                     `json:"userId"`
+	SpatialCellID      string                     `json:"spatialCellId"`
+	TrustAura          float64                    `json:"trustAura"`
+	PodsParticipated   int                        `json:"podsParticipated"`
+	ResonatesCast      int                        `json:"resonatesCast"`
+	RecentAirtimeShare float64                    `json:"recentAirtimeShare"`
+	StateTensor        contracts.HumanStateTensor `json:"stateTensor"`
+}
+
+type hsgeXrayRequest struct {
+	MetroCode  string                   `json:"metroCode"`
+	Members    []hsgeXrayCandidateInput `json:"members"`
+	Context    *hsge.MetroBanditContext `json:"context,omitempty"`
+}
+
+func (g *RealtimeGateway) handleHsgeExplainabilityXray(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	if !g.verifyInternalServiceHeader(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "INTERNAL_SERVICE_AUTH_REQUIRED"})
+		return
+	}
+	var body hsgeXrayRequest
+	if err := decodeStrictJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_XRAY_REQUEST"})
+		return
+	}
+	metro := body.MetroCode
+	if metro == "" {
+		metro = "global"
+	}
+	activeWeights := g.Hsge.Monolith.GetMetroWeights(metro)
+	ctx := hsge.DefaultMetroBanditContext()
+	if body.Context != nil {
+		ctx = *body.Context
+	}
+	banditWeights, recommendedArm := g.Hsge.Bandit.RecommendContextualWeights(metro, ctx)
+
+	members := make([]hsge.CollisionCandidate, 0, len(body.Members))
+	for _, m := range body.Members {
+		cell, err := corecrypto.ParseHexCellID(m.SpatialCellID)
+		if err != nil {
+			cell, _ = corecrypto.LatLngToHexCell(30.2672, -97.7431, 8)
+		}
+		members = append(members, hsge.CollisionCandidate{
+			UserID:      m.UserID,
+			CellR8:      cell,
+			MetroCellR5: metro,
+			Features: hsge.UserRealtimeFeatures{
+				UserID:             m.UserID,
+				TrustAura:          m.TrustAura,
+				PodsParticipated:   m.PodsParticipated,
+				ResonatesCast:      m.ResonatesCast,
+				RecentAirtimeShare: m.RecentAirtimeShare,
+				StateTensor:        m.StateTensor,
+			},
+		})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"metroCode":              metro,
+		"activeMetroWeights":     activeWeights,
+		"linUcbRecommendedArm":   recommendedArm,
+		"linUcbSuggestedWeights": banditWeights,
+		"explainability":         hsge.EvaluatePodHypergraph(members, activeWeights),
+	})
+}
+
 type hsgeSurvivalRequest struct {
 	PodID                   string    `json:"podId"`
 	MemberCount             int       `json:"memberCount"`
@@ -805,6 +890,8 @@ type hsgeSurvivalRequest struct {
 	SilenceSeconds          float64   `json:"silenceSeconds"`
 	ElapsedPodSeconds       int       `json:"elapsedPodSeconds"`
 	AirtimeShares           []float64 `json:"airtimeShares"`
+	TurnTakingEntropy       float64   `json:"turnTakingEntropy"`
+	VocalEnergyDropDb       float64   `json:"vocalEnergyDropDb"`
 	HasSparkCatalyst        bool      `json:"hasSparkCatalyst"`
 	TopicClusterHint        string    `json:"topicClusterHint"`
 	Threshold               float64   `json:"threshold"`
@@ -832,6 +919,8 @@ func (g *RealtimeGateway) handleHsgeSurvivalEvaluate(w http.ResponseWriter, r *h
 		SilenceSeconds:     body.SilenceSeconds,
 		ElapsedPodSeconds:  body.ElapsedPodSeconds,
 		AirtimeShares:      body.AirtimeShares,
+		TurnTakingEntropy:  body.TurnTakingEntropy,
+		VocalEnergyDropDb:  body.VocalEnergyDropDb,
 		HasSparkCatalyst:   body.HasSparkCatalyst,
 		TopicClusterHint:   body.TopicClusterHint,
 	}
@@ -863,7 +952,11 @@ func (g *RealtimeGateway) handleHsgeBanditFeedback(w http.ResponseWriter, r *htt
 		return
 	}
 	reward := g.Hsge.Bandit.RecordOutcome(fb)
-	recWeights, selectedArm := g.Hsge.Bandit.RecommendWeights(fb.MetroCode)
+	ctx := hsge.DefaultMetroBanditContext()
+	if fb.Context != nil {
+		ctx = *fb.Context
+	}
+	recWeights, selectedArm := g.Hsge.Bandit.RecommendContextualWeights(fb.MetroCode, ctx)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"compositeReward":    reward,
 		"selectedArm":        selectedArm,
