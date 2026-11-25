@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package flare.v1;
+
+option go_package = "github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts;contracts";
+
+enum StaffRole {
+  STAFF_ROLE_UNSPECIFIED = 0;
+  STAFF_ROLE_FOUNDER_SOVEREIGN = 1;
+  STAFF_ROLE_ALGO_SCIENTIST = 2;
+  STAFF_ROLE_CITY_COMMANDER = 3;
+  STAFF_ROLE_TRUST_SAFETY = 4;
+  STAFF_ROLE_B2B_FINOPS = 5;
+  STAFF_ROLE_SRE_OPS = 6;
+}
+
+enum NuclearApprovalStatus {
+  NUCLEAR_APPROVAL_STATUS_UNSPECIFIED = 0;
+  NUCLEAR_APPROVAL_STATUS_PENDING_SECOND_KEY = 1;
+  NUCLEAR_APPROVAL_STATUS_EXECUTED = 2;
+  NUCLEAR_APPROVAL_STATUS_EXPIRED = 3;
+  NUCLEAR_APPROVAL_STATUS_REJECTED = 4;
+}
+
+message HsgeOmegaWeights {
+  string config_version = 1;
+  string target_metro = 2;
+  double weight_semantic = 3;
+  double weight_affective = 4;
+  double weight_spatial_gravity = 5;
+  double weight_orbit_affinity = 6;
+  double weight_triadic_closure = 7;
+  double weight_role_entropy = 8;
+  double silence_hazard_threshold = 9;
+  int32 base_pod_ttl_seconds = 10;
+  int32 quorum_extension_seconds = 11;
+}
+
+message MonteCarloSimulationSummary {
+  string simulation_id = 1;
+  int32 virtual_agent_count = 2;
+  double p50_match_latency_ms = 3;
+  double p99_match_latency_ms = 4;
+  double empty_pod_rate = 5;
+  double catalyst_coverage_rate = 6;
+  double mirror_pod_isolation_rate = 7;
+  bool approved_for_production = 8;
+}
+
+message TwoKeyNuclearDirective {
+  string directive_id = 1;
+  string action_code = 2;
+  string target_scope = 3;
+  string initiator_staff_id = 4;
+  string initiator_passkey_sig = 5;
+  string cosigner_staff_id = 6;
+  string cosigner_passkey_sig = 7;
+  int32 status = 8;
+  int64 expires_at_unix_ms = 9;
+}

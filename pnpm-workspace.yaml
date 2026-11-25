@@ -1,0 +1,5 @@
+packages:
+  - "apps/*"
+  - "services/core-api"
+  - "services/ai-worker"
+  - "packages/*"

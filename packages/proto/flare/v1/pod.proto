@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package flare.v1;
+
+option go_package = "github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts;contracts";
+
+enum PodLifecycleState {
+  POD_LIFECYCLE_STATE_UNSPECIFIED = 0;
+  POD_LIFECYCLE_STATE_FORMING = 1;
+  POD_LIFECYCLE_STATE_ACTIVE = 2;
+  POD_LIFECYCLE_STATE_QUORUM_EXTENDED = 3;
+  POD_LIFECYCLE_STATE_GRACE_RESONATE = 4;
+  POD_LIFECYCLE_STATE_DESTROYED = 5;
+}
+
+message PodParticipant {
+  string user_id = 1;
+  string display_name = 2;
+  int32 role_archetype = 3;
+  bool is_speaking = 4;
+  bool has_cosmic_glitch_in_pod = 5;
+}
+
+message CollisionPodRoom {
+  string pod_id = 1;
+  int32 state = 2;
+  string spatial_cell_id = 3;
+  int32 matched_ring = 4;
+  repeated string member_user_ids = 5;
+  double hypergraph_chemistry_score = 6;
+  bool is_phantom_mirror_pod = 7;
+  int64 created_at_unix_ms = 8;
+  int64 expires_at_unix_ms = 9;
+}
+
+message HapticHeartbeatFrame {
+  string pod_id = 1;
+  string sender_user_id = 2;
+  double normalized_pressure = 3;
+  int32 pulse_bpm = 4;
+  bool holding_for_quorum = 5;
+  int64 client_sent_unix_ms = 6;
+}
+
+message SurvivalInterventionEvent {
+  string pod_id = 1;
+  double silence_hazard_score = 2;
+  string intervention_type = 3;
+  string spark_prompt_text = 4;
+  string injected_catalyst_user_id = 5;
+  int64 triggered_at_unix_ms = 6;
+}

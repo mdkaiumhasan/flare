@@ -1,0 +1,35 @@
+{
+  "name": "flare-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FLARE — Sovereign Enterprise Real-Time Human Synchronicity & Collision Platform",
+  "packageManager": "npm@11.13.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "services/core-api",
+    "services/ai-worker",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run proto:gen && npm run build --workspaces --if-present",
+    "dev": "npm run dev --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "node scripts/lint-zero-emoji.mjs && npm run lint --workspaces --if-present",
+    "lint:zero-emoji": "node scripts/lint-zero-emoji.mjs",
+    "test": "npm run test --workspaces --if-present",
+    "proto:gen": "node packages/proto/scripts/generate-contracts.mjs",
+    "proto:check": "node packages/proto/scripts/generate-contracts.mjs --check",
+    "go:verify": "cd services/realtime-go && go vet ./...",
+    "infra:up": "docker compose -f infra/docker/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infra/docker/docker-compose.yml down",
+    "infra:ps": "docker compose -f infra/docker/docker-compose.yml ps"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "turbo": "^2.4.4",
+    "typescript": "^5.8.2"
+  }
+}

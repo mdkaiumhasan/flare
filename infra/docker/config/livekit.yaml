@@ -1,0 +1,13 @@
+port: 7880
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+keys:
+  devkey_flare_local: secret_flare_local_livekit_min_32_chars_long
+logging:
+  level: info
+room:
+  auto_create: false
+  empty_timeout: 60
+  max_participants: 8

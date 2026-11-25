@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package flare.v1;
+
+option go_package = "github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts;contracts";
+
+enum OrbitTier {
+  ORBIT_TIER_UNSPECIFIED = 0;
+  ORBIT_TIER_SPARK_PENDING = 1;
+  ORBIT_TIER_OUTER_ORBIT = 2;
+  ORBIT_TIER_INNER_ORBIT = 3;
+}
+
+message OpenDoorBlindBeacon {
+  string beacon_id = 1;
+  string blinded_pair_hmac = 2;
+  string encrypted_payload_box = 3;
+  int32 epoch_slot = 4;
+  int64 expires_at_unix_ms = 5;
+}
+
+message SafeHavenMidpointOffer {
+  string venue_id = 1;
+  string venue_name = 2;
+  string category = 3;
+  string spatial_cell_id = 4;
+  int32 discount_percent = 5;
+  string perk_summary = 6;
+  int32 estimated_travel_minutes = 7;
+}
+
+message CosmicGlitchAlert {
+  string glitch_id = 1;
+  string pod_id = 2;
+  string user_a_id = 3;
+  string user_b_id = 4;
+  string district_label = 5;
+  int64 crossed_at_unix_ms = 6;
+}

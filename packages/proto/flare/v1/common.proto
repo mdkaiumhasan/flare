@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package flare.v1;
+
+option go_package = "github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts;contracts";
+
+enum ThemePolarity {
+  THEME_POLARITY_UNSPECIFIED = 0;
+  THEME_POLARITY_NIGHT_OBSIDIAN = 1;
+  THEME_POLARITY_DAY_ALABASTER = 2;
+}
+
+enum SpatialRing {
+  SPATIAL_RING_UNSPECIFIED = 0;
+  SPATIAL_RING_NEIGHBORHOOD = 1;
+  SPATIAL_RING_METRO = 2;
+  SPATIAL_RING_CAMPUS_EDU = 3;
+  SPATIAL_RING_REGIONAL = 4;
+  SPATIAL_RING_TIMEZONE = 5;
+}
+
+enum PragmaticTone {
+  PRAGMATIC_TONE_UNSPECIFIED = 0;
+  PRAGMATIC_TONE_SINCERE = 1;
+  PRAGMATIC_TONE_PLAYFUL_IRONY = 2;
+  PRAGMATIC_TONE_VULNERABLE_VENT = 3;
+  PRAGMATIC_TONE_HIGH_ENERGY_HYPE = 4;
+}
+
+enum SocialRoleArchetype {
+  SOCIAL_ROLE_ARCHETYPE_UNSPECIFIED = 0;
+  SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST = 1;
+  SOCIAL_ROLE_ARCHETYPE_WARM_LISTENER = 2;
+  SOCIAL_ROLE_ARCHETYPE_STORYTELLER = 3;
+  SOCIAL_ROLE_ARCHETYPE_BALANCED_PEER = 4;
+}
+
+message FuzzedSpatialCell {
+  string cell_id = 1;
+  int32 resolution = 2;
+  double fuzzed_lat = 3;
+  double fuzzed_lng = 4;
+  string metro_code = 5;
+}
+
+message HardwareAttestationProof {
+  string platform = 1;
+  string challenge_nonce = 2;
+  string assertion_signature = 3;
+  int64 captured_at_unix_ms = 4;
+  bool on_device_nsfw_cleared = 5;
+  double keystroke_entropy_bits = 6;
+}

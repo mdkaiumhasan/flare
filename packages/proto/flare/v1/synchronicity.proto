@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package flare.v1;
+
+option go_package = "github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts;contracts";
+
+enum FlareMediaModality {
+  FLARE_MEDIA_MODALITY_UNSPECIFIED = 0;
+  FLARE_MEDIA_MODALITY_LIVE_TEXT = 1;
+  FLARE_MEDIA_MODALITY_WAVEFORM_VOICE = 2;
+  FLARE_MEDIA_MODALITY_DUAL_LIVE_LENS = 3;
+}
+
+message AffectiveCircumplex {
+  double valence = 1;
+  double arousal = 2;
+  double vulnerability_depth = 3;
+}
+
+message AcousticProsodyVector {
+  double pitch_variance = 1;
+  double speech_rate_wps = 2;
+  double vocal_warmth = 3;
+  double energy_db = 4;
+}
+
+message HumanStateTensor {
+  string user_id = 1;
+  repeated double semantic_embedding = 2;
+  AffectiveCircumplex affective = 3;
+  AcousticProsodyVector prosody = 4;
+  int32 pragmatic_tone = 5;
+  int32 role_archetype = 6;
+  string active_track_isrc = 7;
+  int32 active_track_offset_sec = 8;
+  int64 computed_at_unix_ms = 9;
+}
+
+message FlareDropSubmission {
+  string flare_id = 1;
+  string user_id = 2;
+  int32 modality = 3;
+  string live_text = 4;
+  string ephemeral_media_key = 5;
+  string spatial_cell_id = 6;
+  int32 requested_ring = 7;
+  string campus_domain = 8;
+  int64 submitted_at_unix_ms = 9;
+}
+
+message CuriosityCapsuleSummary {
+  string capsule_id = 1;
+  string spatial_cell_id = 2;
+  int32 active_participant_count = 3;
+  string masked_teaser = 4;
+  string unlocked_topic = 5;
+  bool is_unlocked_for_viewer = 6;
+  int64 expires_at_unix_ms = 7;
+}
+
+message RealityVortexPillar {
+  string vortex_id = 1;
+  string center_cell_id = 2;
+  int32 attested_camera_count = 3;
+  string headline_tag = 4;
+  int64 ignited_at_unix_ms = 5;
+  int64 decays_at_unix_ms = 6;
+}

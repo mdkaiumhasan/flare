@@ -1,0 +1,32 @@
+{
+  "name": "@flare/ui-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "peerDependencies": {
+    "lucide-react": "^0.477.0",
+    "lucide-react-native": "^0.477.0",
+    "@phosphor-icons/react": "^2.1.7",
+    "phosphor-react-native": "^2.0.2"
+  },
+  "peerDependenciesMeta": {
+    "lucide-react": { "optional": true },
+    "lucide-react-native": { "optional": true },
+    "@phosphor-icons/react": { "optional": true },
+    "phosphor-react-native": { "optional": true }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "node ../../scripts/lint-zero-emoji.mjs",
+    "test": "node --test ./dist/ui-tokens.test.js"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@flare/proto",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "generate": "node ./scripts/generate-contracts.mjs",
+    "build": "node ./scripts/generate-contracts.mjs && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "node ../../scripts/lint-zero-emoji.mjs",
+    "test": "node --test ./dist/contracts.test.js"
+  }
+}
