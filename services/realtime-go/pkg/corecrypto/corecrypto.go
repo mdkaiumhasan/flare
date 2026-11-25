@@ -238,6 +238,9 @@ func ComputeBlindPairToken(masterKeyHex string, epochSlot int64, userA, userB, s
 	if err != nil || len(masterKey) < 32 {
 		return "", errors.New("masterKeyHex must decode to at least 32 bytes")
 	}
+	if strings.Contains(userA, "|") || strings.Contains(userB, "|") || strings.Contains(spatialCellID, "|") || strings.Contains(intentCode, "|") {
+		return "", errors.New("delimiter character '|' is forbidden in blind pair token fields")
+	}
 	first, second := userA, userB
 	if userB < userA {
 		first, second = userB, userA
@@ -586,15 +589,18 @@ type MerkleAuditRecord struct {
 }
 
 func ComputeMerkleAuditHash(rec MerkleAuditRecord) string {
+	sanitize := func(s string) string {
+		return strings.ReplaceAll(s, "|", "_")
+	}
 	canonical := fmt.Sprintf(
 		"v1|%d|%d|%s|%s|%s|%s|%s|%s|%s",
 		rec.Sequence,
 		rec.TimestampUnixMs,
-		rec.ActorStaffID,
-		rec.StaffRole,
-		rec.ActionCode,
-		rec.TargetScope,
-		rec.CosignerStaffID,
+		sanitize(rec.ActorStaffID),
+		sanitize(rec.StaffRole),
+		sanitize(rec.ActionCode),
+		sanitize(rec.TargetScope),
+		sanitize(rec.CosignerStaffID),
 		rec.PayloadSHA256,
 		rec.PrevHash,
 	)
@@ -605,6 +611,13 @@ func ComputeMerkleAuditHash(rec MerkleAuditRecord) string {
 func VerifyMerkleAuditChain(chain []MerkleAuditRecord) (bool, int) {
 	expectedPrev := GenesisAuditHash
 	for idx, rec := range chain {
+		if strings.Contains(rec.ActorStaffID, "|") ||
+			strings.Contains(rec.StaffRole, "|") ||
+			strings.Contains(rec.ActionCode, "|") ||
+			strings.Contains(rec.TargetScope, "|") ||
+			strings.Contains(rec.CosignerStaffID, "|") {
+			return false, idx
+		}
 		if rec.Sequence != int64(idx+1) {
 			return false, idx
 		}

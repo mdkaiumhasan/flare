@@ -59,6 +59,9 @@ test('blind pair HMAC matches cross-language golden digest and envelope encrypti
   const t2 = computeBlindPairToken(MASTER_KEY, 492001, 'usr_bob', 'usr_alice', 'fh3:r8:-3005:719', 'COFFEE_90M');
   assert.equal(t1, t2);
   assert.equal(t1, GOLDEN_BLIND_HMAC);
+  assert.throws(() =>
+    computeBlindPairToken(MASTER_KEY, 492001, 'usr|alice', 'usr_bob', 'fh3:r8:-3005:719', 'COFFEE_90M'),
+  );
 
   const secretPayload = JSON.stringify({ weather: 'Rain 52F', track: 'White Ferrari' });
   const env = sealConstellationEnvelope(MASTER_KEY, secretPayload, 'pod_atx_991');
@@ -122,6 +125,7 @@ test('merkle audit chain matches golden hash and detects tampering', () => {
   };
   const r1 = { ...r1Base, entryHash: computeMerkleAuditHash(r1Base) };
   assert.equal(r1.entryHash, GOLDEN_MERKLE_R1_HASH);
+  assert.throws(() => computeMerkleAuditHash({ ...r1Base, targetScope: 'metro:us-atx|injected' }));
   assert.deepEqual(verifyMerkleAuditChain([r1]), { valid: true, tamperedIndex: -1 });
   assert.deepEqual(
     verifyMerkleAuditChain([{ ...r1, targetScope: 'metro:us-nyc' }]),

@@ -22,6 +22,15 @@ export interface MerkleAuditRecord {
 export function computeMerkleAuditHash(
   rec: Omit<MerkleAuditRecord, 'entryHash'>,
 ): string {
+  if (
+    rec.actorStaffId.includes('|') ||
+    rec.staffRole.includes('|') ||
+    rec.actionCode.includes('|') ||
+    rec.targetScope.includes('|') ||
+    rec.cosignerStaffId.includes('|')
+  ) {
+    throw new Error('Delimiter character "|" is forbidden in Merkle audit fields');
+  }
   const canonical = `v1|${rec.sequence}|${rec.timestampUnixMs}|${rec.actorStaffId}|${rec.staffRole}|${rec.actionCode}|${rec.targetScope}|${rec.cosignerStaffId}|${rec.payloadSha256}|${rec.prevHash}`;
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }

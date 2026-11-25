@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const TARGET_DIRS = ['apps', 'services', 'packages', 'scripts'];
+const TARGET_DIRS = ['apps', 'services', 'packages', 'scripts', 'infra'];
 const CHECKED_EXTENSIONS = new Set([
   '.ts',
   '.tsx',
@@ -21,7 +21,12 @@ const CHECKED_EXTENSIONS = new Set([
   '.html',
   '.go',
   '.proto',
+  '.sql',
+  '.json',
+  '.yaml',
+  '.yml',
 ]);
+const IGNORED_FILES = new Set(['package-lock.json']);
 const IGNORED_DIRS = new Set([
   'node_modules',
   'dist',
@@ -33,7 +38,7 @@ const IGNORED_DIRS = new Set([
 ]);
 
 const EMOJI_SEQUENCE_REGEX =
-  /(\p{Extended_Pictographic}|\p{Emoji_Presentation}|\p{Regional_Indicator})/gu;
+  /(\p{Extended_Pictographic}|\p{Emoji_Presentation}|\p{Regional_Indicator}|\u20E3)/gu;
 
 const ALLOWED_NON_EMOJI_CODEPOINTS = new Set([
   0x00a9, // copyright
@@ -92,7 +97,7 @@ export function scanWorkspaceForEmojis(rootDir = process.cwd()) {
         walk(fullPath);
         continue;
       }
-      if (!CHECKED_EXTENSIONS.has(extname(entry))) continue;
+      if (IGNORED_FILES.has(entry) || !CHECKED_EXTENSIONS.has(extname(entry))) continue;
       const content = readFileSync(fullPath, 'utf8');
       const rel = relative(rootDir, fullPath).replace(/\\/g, '/');
       violations.push(...scanTextForEmojiViolations(content, rel));

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -34,6 +35,7 @@ const MAX_BOUNDED_CHALLENGES = 10_000;
 
 export interface AccessTokenClaims {
   readonly sub: string;
+  readonly sid: string;
   readonly deviceEnclaveId: string;
   readonly adult: boolean;
   readonly campus: string | null;
@@ -169,6 +171,11 @@ export class AuthService {
       throw new ForbiddenException('HARDWARE_ENCLAVE_BANNED');
     }
 
+    const existingCred = await this.store.getPasskeyById(params.credentialId);
+    if (existingCred) {
+      throw new ConflictException('CREDENTIAL_ALREADY_REGISTERED');
+    }
+
     // Supports both Ed25519 and Apple Secure Enclave ES256 P-256 hardware attestation keys
     const enclaveMsg = `enclave:v1:${params.challenge}:${params.attestation.deviceEnclaveId}:${params.attestation.platform}`;
     const enclaveOk = this.verifyAsymmetricSignature({
@@ -262,6 +269,10 @@ export class AuthService {
     const cred = await this.store.getPasskeyById(params.credentialId);
     if (!cred || cred.isRevoked) {
       throw new UnauthorizedException('PASSKEY_NOT_FOUND_OR_REVOKED');
+    }
+
+    if (!enclave || (enclave.userId !== null && enclave.userId !== cred.userId)) {
+      throw new UnauthorizedException('UNATTESTED_OR_MISMATCHED_DEVICE_ENCLAVE');
     }
 
     const user = await this.store.getUserById(cred.userId);
@@ -414,11 +425,17 @@ export class AuthService {
     return this.mintSessionBundle(user, params.deviceEnclaveId, randomUUID(), nowUnixMs);
   }
 
-  signAccessToken(user: UserEntity, deviceEnclaveId: string, nowUnixMs = Date.now()): string {
+  signAccessToken(
+    user: UserEntity,
+    sessionId: string,
+    deviceEnclaveId: string,
+    nowUnixMs = Date.now(),
+  ): string {
     const exp = Math.floor(nowUnixMs / 1000) + 900;
     const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
     const claims: AccessTokenClaims = {
       sub: user.userId,
+      sid: sessionId,
       deviceEnclaveId,
       adult: user.isVerifiedAdult,
       campus: user.campusDomain,
@@ -450,7 +467,30 @@ export class AuthService {
     if (!constantTimeTokenEqual(expectedSig, s)) {
       throw new UnauthorizedException('INVALID_TOKEN_SIGNATURE');
     }
-    const claims = JSON.parse(Buffer.from(p, 'base64url').toString('utf8')) as AccessTokenClaims;
+
+    let headerObj: { alg?: unknown; typ?: unknown };
+    let claims: AccessTokenClaims;
+    try {
+      headerObj = JSON.parse(Buffer.from(h, 'base64url').toString('utf8')) as {
+        alg?: unknown;
+        typ?: unknown;
+      };
+      claims = JSON.parse(Buffer.from(p, 'base64url').toString('utf8')) as AccessTokenClaims;
+    } catch {
+      throw new UnauthorizedException('MALFORMED_ACCESS_TOKEN');
+    }
+
+    if (headerObj.alg !== 'HS256' || headerObj.typ !== 'JWT') {
+      throw new UnauthorizedException('UNSUPPORTED_JWT_HEADER');
+    }
+    if (
+      typeof claims.sub !== 'string' ||
+      typeof claims.sid !== 'string' ||
+      typeof claims.deviceEnclaveId !== 'string' ||
+      typeof claims.exp !== 'number'
+    ) {
+      throw new UnauthorizedException('MALFORMED_TOKEN_CLAIMS');
+    }
     if (Math.floor(nowUnixMs / 1000) >= claims.exp) {
       throw new UnauthorizedException('ACCESS_TOKEN_EXPIRED');
     }
@@ -459,7 +499,8 @@ export class AuthService {
 
   /**
    * Zero-Latency Perimeter Session Guard:
-   * Verifies JWT signature AND enforces immediate 0ms revocation on Crypto-Shredding or Enclave Ban.
+   * Verifies JWT signature AND enforces immediate 0ms revocation on Session Family Compromise,
+   * Cloned Authenticator Trap, Crypto-Shredding, or Enclave Ban.
    */
   async verifyActiveSessionPrincipal(
     bearerHeader: string | undefined,
@@ -470,6 +511,10 @@ export class AuthService {
     if (enclave?.isHardwareBanned) {
       this.telemetry.increment('flare_blocked_enclave_attempts_total');
       throw new ForbiddenException('HARDWARE_ENCLAVE_BANNED');
+    }
+    const session = await this.store.getSessionById(claims.sid);
+    if (!session || session.isRevoked || nowUnixMs > session.expiresAtUnixMs) {
+      throw new UnauthorizedException('SESSION_REVOKED_OR_COMPROMISED');
     }
     const user = await this.store.getUserById(claims.sub);
     if (!user || user.isCryptoShredded) {
@@ -487,11 +532,12 @@ export class AuthService {
     if (!user.displayName || user.displayName.length < 2) {
       throw new BadRequestException('DISPLAY_NAME_TOO_SHORT');
     }
+    const sessionId = randomUUID();
     const rawRefreshToken = `flr_rt_${randomBytes(32).toString('base64url')}`;
     const refreshTokenSha256 = createHash('sha256').update(rawRefreshToken, 'utf8').digest('hex');
 
     await this.store.createSession({
-      sessionId: randomUUID(),
+      sessionId,
       familyId,
       userId: user.userId,
       deviceEnclaveId,
@@ -502,7 +548,7 @@ export class AuthService {
       createdAtUnixMs: nowUnixMs,
     });
 
-    const accessToken = this.signAccessToken(user, deviceEnclaveId, nowUnixMs);
+    const accessToken = this.signAccessToken(user, sessionId, deviceEnclaveId, nowUnixMs);
     return {
       user: {
         userId: user.userId,

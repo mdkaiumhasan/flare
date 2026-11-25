@@ -6,10 +6,10 @@
 
 ## Current Milestone Status
 
-* **Overall Progress:** `Phase 03 / 12 Completed` (`25.0%`)
-* **Phase 01 Subatomic Seal:** Verified (`11 Proto Enums`, `24 Strongly-Typed Messages`, `PostGIS + pgvector` Dockerfile, `MinIO 2h Enforcer`, `Inverse Hex Geometry + 6-Vertex Polygons`, `100% Go <-> TS Golden Test Vectors`, `Pre-Commit Hook` & `Regional-Flag Hardened Zero-Emoji Scanner`).
-* **Phase 02 Subatomic Seal:** Verified (`NestJS 11 + Fastify 5`, `PostgreSQL 17` schema with DB-level immutable Merkle trigger + HASH/RANGE partitioning, `Ed25519` & `ES256 P-256` WebAuthn Passkeys + Cloned Key Trap, OAuth 2.1 Refresh Reuse Family Revocation, Zero-Knowledge `18+` Raw-PII Firewall, `.edu/.ca` Campus Ring with OTP brute-force limiter, 6-Role RBAC + Genesis Bootstrap + `Two-Key Nuclear` + Replay Nonces + `SHA-256` Merkle Ledger, `CCPA/PIPEDA` `1-Click Crypto-Shredding` with `0ms` JWT revocation, CORS allowlist, and W3C `traceparent`).
-* **Phase 03 Seal:** Completed (`services/ai-worker` — Fastify 5 + Connect/gRPC + NATS JetStream worker on `:4200`, `<12ms` p99 `4-Modal Human State Tensor` with `768-dim` semantic concept + signed feature hashing, *Sarcasm vs Sincerity* lexical-prosody disentanglement, Circumplex *Valence/Arousal/Depth*, PCM16 Acoustic Micro-Prosody, Multimodal Toxicity & Compassionate `988` Self-Harm Crisis Shield + On-Device `<5ms` NSFW HMAC token verifier, Bilingual Bangla/English `ORACLE` AI Chief-of-Staff with hardened Read-Only ClickHouse OLAP SQL sandbox, and `<300ms` CallKit `Alibi Rescue Voice AI`).
+* **Overall Progress:** `Phase 03 / 12 Completed & Cross-Phase Subatomically Verified` (`25.0%`)
+* **Phase 01 Subatomic Seal:** Verified (`11 Proto Enums`, `24 Strongly-Typed Messages`, `PostGIS + pgvector` Dockerfile, `02-clickhouse-init.sql` 6-table `flare_telemetry` OLAP schema, `MinIO 2h Enforcer`, `Inverse Hex Geometry + 6-Vertex Polygons`, `100% Go <-> TS Golden Test Vectors` with `|` pipe-delimiter injection guards, synced `.env.example`, and `Keycap + SQL/YAML/JSON` Zero-Emoji Scanner).
+* **Phase 02 Subatomic Seal:** Verified (`NestJS 11 + Fastify 5`, `PostgreSQL 17` schema with DB-level immutable Merkle trigger + HASH/RANGE partitioning + `session_id` index, `Ed25519` & `ES256 P-256` WebAuthn Passkeys + duplicate credential guard + attested enclave binding + Cloned Key Trap, OAuth 2.1 Refresh Reuse Family Revocation with `0ms` Bearer `sid` revocation, recursive nested Raw-PII Firewall, `.edu/.ca` Campus Ring with OTP brute-force limiter, 6-Role RBAC + Genesis Bootstrap + `Two-Key Nuclear` + Replay Nonces + `SHA-256` Merkle Ledger, `CCPA/PIPEDA` `1-Click Crypto-Shredding`, CORS allowlist, and W3C `traceparent`).
+* **Phase 03 Subatomic Seal:** Verified (`services/ai-worker` on `:4200` with Zero-Trust `INTERNAL_SERVICE_AUTH_SECRET` RPC guard, `<12ms` p99 `4-Modal Human State Tensor` with Bilingual Bangla+English semantic subspaces, negation polarity inversion & *Sarcasm vs Sincerity* disentanglement, Multimodal Safety Shield blocking dotted/spaced/leetspeak evasion + Compassionate `988` Crisis Support + On-Device `<5ms` NSFW HMAC token verifier, Bilingual `ORACLE` Copilot 100% schema-locked to `02-clickhouse-init.sql` `flare_telemetry.*` with comma-join block, and `<300ms` CallKit `Alibi Rescue Voice AI`).
 * **Next Active Target:** **`Phase 04` — `Go` High-Concurrency Real-Time Gateway (`services/realtime-go`), Zero-Slop Ingestion, 3D `H3` Radar & `Reality Vortex`**
 
 ---
@@ -60,7 +60,23 @@
 * [x] **3.2** 4-Modal Human State Tensor (`768-dim` unit-normalized semantic concept + signed feature hashing, *Sarcasm vs Sincerity* lexical/prosody disentangler, Circumplex *Valence/Arousal/Depth*, PCM16 Acoustic Micro-Prosody & `SocialRoleArchetype` classifier — `<12ms` p99 SLA verified).
 * [x] **3.3** Multimodal Toxicity, Leetspeak Harassment & Compassionate `988` Self-Harm Crisis Guardrail (English & Bangla, benign idiom immunity) + Cryptographic On-Device `<5ms` NSFW frame token verifier with replay shield.
 * [x] **3.4** `ORACLE` Executive AI Chief-of-Staff (Bangla/English localized OLAP copilot with Staff HMAC auth + strict Read-Only `analytics.*` ClickHouse SQL & PromQL sandbox) + `<300ms` `Alibi Rescue Call` conversational voice engine (`Mom / Roommate / Team Lead`).
-* **Gate 03 Verification:** `20/20` workspace tests PASS (`5/5` AI Worker E2E & benchmark suites, `p99 < 12ms`) | `0` TS errors | `0` emojis | `proto:check` in sync.
+* **Gate 03 Verification:** `20/20` workspace tests PASS (`5/5` AI Worker E2E & benchmark suites, `p99 < 12ms`) | `go vet ./...` PASS | `0` TS errors | `0` emojis across TS/Go/Proto/SQL/YAML/JSON | `proto:check` in sync.
+
+#### Cross-Phase Subatomic Adversarial Audit (Phases 01–03 — 12 Additional Findings, All Sealed)
+| # | Phase | Finding | Fix |
+| :--- | :--- | :--- | :--- |
+| 1 | `P01 <-> P03` | `ORACLE` generated SQL against `analytics.*`, while `02-clickhouse-init.sql` created `flare_telemetry.*` | Synced `02-clickhouse-init.sql` (6 tables) & locked `ORACLE` strictly to `flare_telemetry.*` with CI file-parity assertion |
+| 2 | `P01` | Pipe `\|` delimiter injection in `computeBlindPairToken` & `computeMerkleAuditHash` | Added strict `\|` delimiter guards in `@flare/shared`, `corecrypto.go`, and `GovernanceController` |
+| 3 | `P01` | Zero-Emoji scanner missed keycap emojis (`1\uFE0F\u20E3`) and `.sql/.yaml/.json` files in `infra/` | Added `\u20E3`, `infra/`, and `.sql/.json/.yaml/.yml` scanning |
+| 4 | `P01 <-> P03` | `.env.example` lacked Phase 02 & 03 secrets | Documented all zero-trust inter-service, Passkey, bootstrap, NSFW, Oracle & Alibi env keys |
+| 5 | `P02` | Stolen Bearer JWT survived up to 15m after Refresh Token Reuse Compromise or Cloned Key Trap | Bound `sid` (`sessionId`) + `HS256` header check into JWT and enforced `0ms` session revocation in `verifyActiveSessionPrincipal` |
+| 6 | `P02` | Duplicate `credentialId` threw 500 after creating orphan user; unattested `deviceEnclaveId` accepted on Passkey login | Added pre-flight `409 CREDENTIAL_ALREADY_REGISTERED` + `401 UNATTESTED_OR_MISMATCHED_DEVICE_ENCLAVE` |
+| 7 | `P02` | `verifyZeroKnowledgeAdultClaim` only checked top-level camelCase keys for raw ID PII | Added recursive depth-8 case/snake-normalized PII firewall |
+| 8 | `P02` | Hash-partitioned `core.auth_sessions` lacked `session_id` index for `getSessionById` / `markSessionRotated` | Added `idx_sessions_id_lookup` in `001_phase02_core_governance_privacy.sql` |
+| 9 | `P03` | `ai-worker` data-plane RPC routes (`/tensor/infer`, `/moderation/scan`, `/alibi/*`) lacked service-to-service auth | Added constant-time `x-flare-service-token` (`INTERNAL_SERVICE_AUTH_SECRET`) zero-trust perimeter check |
+| 10 | `P03` | `HumanStateTensorEngine` had negation blindness (*"not happy"* -> positive valence) and lacked Bangla semantic keywords | Added negation polarity inversion + bilingual Bangla concept anchors across semantic subspaces |
+| 11 | `P03` | `MultimodalSafetyShieldEngine` missed dotted/spaced evasion (*"k.i.l.l y.o.u.r.s.e.l.f"*) | Collapsed separator-obfuscated single-letter runs prior to leetspeak normalization |
+| 12 | `P03` | `validateReadOnlyAnalyticsSql` allowed comma-join table smuggling (`FROM allowed_tbl, secret_tbl`) | Blocked comma-joins (`/\bfrom\s+[a-z0-9_.]+\s*,/i`) + forbade `governance.*`, `spatial.*`, and `billing.*` schemas |
 
 ---
 

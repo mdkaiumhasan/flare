@@ -28,6 +28,14 @@ export function computeBlindPairToken(
   if (masterKey.byteLength < 32) {
     throw new Error('masterKeyHex must decode to at least 32 bytes');
   }
+  if (
+    userA.includes('|') ||
+    userB.includes('|') ||
+    spatialCellId.includes('|') ||
+    intentCode.includes('|')
+  ) {
+    throw new Error('Delimiter character "|" is forbidden in blind pair token fields');
+  }
   const [first, second] = userB < userA ? [userB, userA] : [userA, userB];
 
   const epochKey = createHmac('sha256', masterKey)

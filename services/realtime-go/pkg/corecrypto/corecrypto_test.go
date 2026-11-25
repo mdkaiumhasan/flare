@@ -59,6 +59,9 @@ func TestBlindHMACGoldenAndEnvelopeEncryption(t *testing.T) {
 	if tokAB != goldenBlindHMAC {
 		t.Fatalf("expected golden blind HMAC %s, got %s", goldenBlindHMAC, tokAB)
 	}
+	if _, err := corecrypto.ComputeBlindPairToken(testMasterKey, 492001, "usr|alice", "usr_bob", "fh3:r8:-3005:719", "COFFEE_90M"); err == nil {
+		t.Fatal("expected pipe delimiter error in ComputeBlindPairToken")
+	}
 
 	env, err := corecrypto.SealConstellationEnvelope(testMasterKey, `{"weather":"Rain 52F"}`, "pod_atx_991")
 	if err != nil {

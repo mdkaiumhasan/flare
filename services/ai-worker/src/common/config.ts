@@ -7,6 +7,10 @@ const AiWorkerEnvSchema = z.object({
   INFERENCE_SLA_MS: z.coerce.number().positive().default(12),
   ALIBI_VOICE_SLA_MS: z.coerce.number().positive().default(300),
   CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3001'),
+  INTERNAL_SERVICE_AUTH_SECRET: z
+    .string()
+    .min(64)
+    .default('55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa'),
   ON_DEVICE_NSFW_HMAC_SECRET: z
     .string()
     .min(64)

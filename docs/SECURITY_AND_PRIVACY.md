@@ -42,3 +42,14 @@
 * **Campus OTP Attempt Limiter:** After 5 failed guesses on a ticket, every further attempt returns `429`, even with the correct code. Counters are keyed by `SHA-256(ticket)`.
 * **CORS Allowlist:** Cross-origin requests with credentials are accepted only from `CORS_ALLOWED_ORIGINS`.
 * **W3C Trace Context:** `traceparent` is continued or generated on every request, wire-compatible with OpenTelemetry. The OTLP exporter ships in Phase 12.
+
+
+---
+
+## 8. Cross-Phase Hardening Controls (`Phases 01–03 Audit`)
+
+* **Delimiter-Safe Canonical Digests:** `computeBlindPairToken` and `computeMerkleAuditHash` forbid literal `|` delimiters across TypeScript, Go, and HTTP Zod schemas to prevent canonical field-boundary collisions.
+* **Session-Bound JWT `0ms` Compromise Revocation:** Access tokens carry `sid` (`sessionId`) and verify `alg: HS256`. Refresh token reuse compromise, cloned Passkey traps, enclave bans, and crypto-shredding all invalidate active Bearer tokens in `0ms`.
+* **Recursive Zero-PII Age Gate Firewall:** Nested objects and snake_case/uppercase variants of government ID or biometric fields (`passport_number`, `SSN`, `dob`, `face_embedding`) are rejected up to 8 levels deep.
+* **Zero-Trust AI Worker Perimeter:** Data-plane inference, moderation, NSFW token verification, and Alibi voice endpoints require `x-flare-service-token` (`INTERNAL_SERVICE_AUTH_SECRET`), while `ORACLE` requires `x-oracle-staff-token` + replay-protected timestamps.
+* **ClickHouse OLAP Schema Lock:** `ORACLE` SQL generation is strictly allowlisted to `flare_telemetry.*` tables defined in `02-clickhouse-init.sql`, blocking comma-joins, multi-statement queries, comments, external table functions, and `core/governance/spatial/billing` schemas.

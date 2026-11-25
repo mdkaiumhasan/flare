@@ -13,11 +13,12 @@ export interface SqlSandboxValidationResult {
 }
 
 const ALLOWED_ANALYTICS_TABLES = new Set([
-  'analytics.pod_collision_events',
-  'analytics.showdown_votes',
-  'analytics.finops_pod_ledger',
-  'analytics.safety_mirror_events',
-  'analytics.venue_cpa_conversions',
+  'flare_telemetry.pod_lifecycle_events',
+  'flare_telemetry.showdown_vote_events',
+  'flare_telemetry.hsge_bandit_rewards',
+  'flare_telemetry.finops_unit_ledger',
+  'flare_telemetry.safety_mirror_events',
+  'flare_telemetry.venue_cpa_conversions',
 ]);
 
 const FORBIDDEN_SQL_PATTERNS: readonly RegExp[] = [
@@ -25,11 +26,12 @@ const FORBIDDEN_SQL_PATTERNS: readonly RegExp[] = [
   /--/,
   /\/\*/,
   /\*\//,
+  /\bfrom\s+[a-z0-9_.]+\s*,/i, // Block comma-join table smuggling
   /\b(?:insert|update|delete|drop|alter|truncate|create|replace|rename|grant|revoke|attach|detach|kill|optimize|system|explain|describe|show|use|set)\b/i,
   /\binto\s+outfile\b/i,
   /\b(?:url|file|remote|remotesecure|s3|hdfs|jdbc|odbc|mysql|postgresql|input)\s*\(/i,
   /\b(?:information_schema|pg_catalog|pg_sleep|sleep)\b/i,
-  /\b(?:core|system)\.[a-z0-9_]+/i,
+  /\b(?:core|governance|spatial|billing|system)\.[a-z0-9_]+/i,
 ];
 
 const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
@@ -197,12 +199,12 @@ export class OracleExecutiveCopilotEngine {
   } {
     switch (intent) {
       case 'SHOWDOWN_POLARIZATION': {
-        const table = 'analytics.showdown_votes';
+        const table = 'flare_telemetry.showdown_vote_events';
         const sql =
-          `SELECT spatial_cell_r7, count() AS total_votes, avg(choice_index) AS split_ratio ` +
-          `FROM analytics.showdown_votes ` +
+          `SELECT district_cell_id, sum(vote_count) AS total_votes, avg(choice_index) AS split_ratio ` +
+          `FROM flare_telemetry.showdown_vote_events ` +
           `WHERE metro_code = '${metro}' AND voted_at >= now() - INTERVAL 24 HOUR ` +
-          `GROUP BY spatial_cell_r7 ORDER BY total_votes DESC LIMIT 100`;
+          `GROUP BY district_cell_id ORDER BY total_votes DESC LIMIT 100`;
         const promQl = `sum(rate(flare_showdown_votes_total{metro="${metro}"}[5m]))`;
         const summary =
           locale === 'bn'
@@ -219,10 +221,10 @@ export class OracleExecutiveCopilotEngine {
       }
 
       case 'FINOPS_MARGIN': {
-        const table = 'analytics.finops_pod_ledger';
+        const table = 'flare_telemetry.finops_unit_ledger';
         const sql =
-          `SELECT toStartOfHour(recorded_at) AS hour_bucket, avg(net_margin_usd) AS avg_pod_margin_usd, sum(revenue_usd) - sum(infra_cost_usd) AS net_profit_usd ` +
-          `FROM analytics.finops_pod_ledger ` +
+          `SELECT toStartOfHour(recorded_at) AS hour_bucket, sum(revenue_cents) / 100.0 AS gross_revenue_usd, (sum(compute_cost_microcents) + sum(livekit_cost_microcents) + sum(ai_inference_cost_microcents)) / 100000000.0 AS infra_cost_usd ` +
+          `FROM flare_telemetry.finops_unit_ledger ` +
           `WHERE metro_code = '${metro}' AND recorded_at >= now() - INTERVAL 24 HOUR ` +
           `GROUP BY hour_bucket ORDER BY hour_bucket DESC LIMIT 48`;
         const promQl = `avg(flare_finops_net_margin_per_pod_usd{metro="${metro}"})`;
@@ -241,10 +243,10 @@ export class OracleExecutiveCopilotEngine {
       }
 
       case 'SAFETY_MIRROR_PODS': {
-        const table = 'analytics.safety_mirror_events';
+        const table = 'flare_telemetry.safety_mirror_events';
         const sql =
           `SELECT trigger_reason, count() AS isolated_actors, avg(spectral_raid_score) AS avg_raid_score ` +
-          `FROM analytics.safety_mirror_events ` +
+          `FROM flare_telemetry.safety_mirror_events ` +
           `WHERE metro_code = '${metro}' AND detected_at >= now() - INTERVAL 12 HOUR ` +
           `GROUP BY trigger_reason ORDER BY isolated_actors DESC LIMIT 50`;
         const promQl = `sum(increase(flare_mirror_pod_isolations_total{metro="${metro}"}[1h]))`;
@@ -263,10 +265,10 @@ export class OracleExecutiveCopilotEngine {
       }
 
       case 'B2B_VENUE_CPA': {
-        const table = 'analytics.venue_cpa_conversions';
+        const table = 'flare_telemetry.venue_cpa_conversions';
         const sql =
-          `SELECT venue_id, count() AS verified_checkins, sum(cpa_payout_usd) AS partner_spend_usd ` +
-          `FROM analytics.venue_cpa_conversions ` +
+          `SELECT venue_id, count() AS verified_checkins, sum(cpa_payout_cents) / 100.0 AS partner_spend_usd ` +
+          `FROM flare_telemetry.venue_cpa_conversions ` +
           `WHERE metro_code = '${metro}' AND checked_in_at >= now() - INTERVAL 7 DAY ` +
           `GROUP BY venue_id ORDER BY verified_checkins DESC LIMIT 100`;
         const promQl = `sum(rate(flare_safe_haven_checkins_total{metro="${metro}"}[1h]))`;
@@ -286,11 +288,11 @@ export class OracleExecutiveCopilotEngine {
 
       case 'POD_RETENTION_HEALTH':
       default: {
-        const table = 'analytics.pod_collision_events';
+        const table = 'flare_telemetry.pod_lifecycle_events';
         const sql =
           `SELECT matched_ring, count() AS total_pods, avg(survival_seconds) AS avg_survival_sec, avg(quorum_extended) AS quorum_extension_rate ` +
-          `FROM analytics.pod_collision_events ` +
-          `WHERE metro_code = '${metro}' AND created_at >= now() - INTERVAL 6 HOUR ` +
+          `FROM flare_telemetry.pod_lifecycle_events ` +
+          `WHERE metro_code = '${metro}' AND event_time >= now() - INTERVAL 6 HOUR ` +
           `GROUP BY matched_ring ORDER BY total_pods DESC LIMIT 50`;
         const promQl = `histogram_quantile(0.99, sum(rate(flare_pod_match_latency_ms_bucket{metro="${metro}"}[5m])) by (le))`;
         const summary =

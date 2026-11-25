@@ -137,6 +137,7 @@ export interface CoreControlStore {
   banHardwareEnclave(deviceEnclaveId: string, reason: string): Promise<void>;
 
   createSession(session: AuthSessionEntity): Promise<void>;
+  getSessionById(sessionId: string): Promise<AuthSessionEntity | null>;
   getSessionByRefreshHash(refreshTokenSha256: string): Promise<AuthSessionEntity | null>;
   markSessionRotated(sessionId: string): Promise<void>;
   revokeSessionFamily(familyId: string): Promise<void>;

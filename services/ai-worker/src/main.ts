@@ -220,10 +220,28 @@ export async function createAiWorkerServer(
         reply.header('access-control-allow-methods', 'GET,POST,OPTIONS');
         reply.header(
           'access-control-allow-headers',
-          'content-type,authorization,traceparent,x-request-id,x-oracle-staff-token,x-oracle-timestamp',
+          'content-type,authorization,traceparent,x-request-id,x-flare-service-token,x-oracle-staff-token,x-oracle-timestamp',
         );
       }
       return reply.code(204).send();
+    }
+
+    // Zero-Trust Internal Service Authentication for all data-plane RPC routes
+    const urlPath = request.url.split('?')[0] ?? '';
+    const isPublicProbe = urlPath === '/healthz' || urlPath === '/metrics';
+    const isOracleStaffRoute =
+      urlPath === '/v1/ai/oracle/query' ||
+      urlPath === '/flare.v1.FlareAiInferenceService/QueryOracle';
+
+    if (!isPublicProbe && !isOracleStaffRoute) {
+      const providedServiceToken = String(request.headers['x-flare-service-token'] ?? '');
+      if (
+        !providedServiceToken ||
+        !constantTimeTokenEqual(config.INTERNAL_SERVICE_AUTH_SECRET, providedServiceToken)
+      ) {
+        telemetry.increment('flare_ai_unauthorized_service_calls_total');
+        return reply.code(401).send({ error: 'INTERNAL_SERVICE_AUTH_REQUIRED' });
+      }
     }
   });
 

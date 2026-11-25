@@ -28,6 +28,10 @@ const CoreApiEnvSchema = z.object({
     .string()
     .min(64)
     .default('aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55'),
+  INTERNAL_SERVICE_AUTH_SECRET: z
+    .string()
+    .min(64)
+    .default('55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa'),
   WEBAUTHN_RP_ID: z.string().default('flare.app'),
   CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3001'),
 });

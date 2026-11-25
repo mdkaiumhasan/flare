@@ -33,6 +33,7 @@ const SEMANTIC_CONCEPT_CLUSTERS: readonly ConceptCluster[] = [
     keywords: [
       'coffee', 'espresso', 'matcha', 'cafe', 'tea', 'ramen', 'tacos', 'pizza',
       'hungry', 'late bite', 'diner', 'bakery', 'boba', 'croissant', 'snack', 'food',
+      'কফি', 'চা', 'ক্যাফে', 'আড্ডা', 'খাবার',
     ],
   },
   {
@@ -40,6 +41,7 @@ const SEMANTIC_CONCEPT_CLUSTERS: readonly ConceptCluster[] = [
     keywords: [
       'study', 'exam', 'midterm', 'finals', 'library', 'thesis', 'lab', 'lecture',
       'campus', 'dorm', 'assignment', 'deadline', 'research', 'paper', 'grad', 'class',
+      'ক্যাম্পাস', 'লাইব্রেরি', 'পরীক্ষা', 'থিসিস', 'পড়াশোনা',
     ],
   },
   {
@@ -47,6 +49,7 @@ const SEMANTIC_CONCEPT_CLUSTERS: readonly ConceptCluster[] = [
     keywords: [
       'music', 'vinyl', 'guitar', 'synth', 'concert', 'gig', 'playlist', 'track',
       'album', 'jazz', 'techno', 'indie', 'band', 'piano', 'headphones', 'beat',
+      'গান', 'মিউজিক', 'গিটার', 'কনসার্ট',
     ],
   },
   {
@@ -54,6 +57,7 @@ const SEMANTIC_CONCEPT_CLUSTERS: readonly ConceptCluster[] = [
     keywords: [
       'walk', 'rooftop', 'sunset', 'skyline', 'rain', 'park', 'trail', 'river',
       'bike', 'explore', 'city', 'street', 'neon', 'bridge', 'night air', 'stroll',
+      'বৃষ্টি', 'হাঁটা', 'ছাদ', 'নদী', 'রাতের শহর',
     ],
   },
   {
@@ -61,6 +65,7 @@ const SEMANTIC_CONCEPT_CLUSTERS: readonly ConceptCluster[] = [
     keywords: [
       'code', 'rust', 'golang', 'startup', 'build', 'design', 'ship', 'founder',
       'ai', 'hardware', 'debug', 'hack', 'product', 'robotics', 'kernel', 'deploy',
+      'কোডিং', 'স্টার্টআপ', 'ডিবাগ', 'প্রোডাক্ট',
     ],
   },
   {
@@ -168,10 +173,16 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+const NEGATION_TOKENS = new Set([
+  'not', 'no', 'never', 'none', 'nothing', 'neither', 'hardly', 'barely',
+  "don't", 'dont', "can't", 'cant', "isn't", 'isnt', "wasn't", 'wasnt',
+  "won't", 'wont', "aren't", 'arent', 'নয়', 'না',
+]);
+
 function tokenizeWords(text: string): string[] {
   return text
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s']/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}\s']/gu, ' ')
     .split(/\s+/)
     .filter((w) => w.length > 0);
 }
@@ -439,9 +450,25 @@ export class HumanStateTensorEngine {
   ): { pragmaticTone: PragmaticToneCode; affective: AffectiveCircumplex } {
     let posHits = 0;
     let negHits = 0;
-    for (const w of words) {
-      if (POSITIVE_WORDS.has(w)) posHits += 1;
-      if (NEGATIVE_SITUATIONAL_WORDS.has(w)) negHits += 1;
+    for (let i = 0; i < words.length; i += 1) {
+      const w = words[i]!;
+      const prev1 = i >= 1 ? words[i - 1] : undefined;
+      const prev2 = i >= 2 ? words[i - 2] : undefined;
+      const isNegated =
+        (prev1 !== undefined && NEGATION_TOKENS.has(prev1)) ||
+        (prev2 !== undefined && NEGATION_TOKENS.has(prev2));
+
+      if (POSITIVE_WORDS.has(w)) {
+        if (isNegated) {
+          negHits += 1;
+        } else {
+          posHits += 1;
+        }
+      } else if (NEGATIVE_SITUATIONAL_WORDS.has(w)) {
+        if (!isNegated) {
+          negHits += 1;
+        }
+      }
     }
 
     const hasHyperbolicOpener = HYPERBOLIC_IRONY_OPENERS.some((phrase) => lowerText.includes(phrase));

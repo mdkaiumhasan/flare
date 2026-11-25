@@ -37,9 +37,11 @@ test('zero-emoji scanner catches pictographs, dingbats, and regional flag indica
   const fireEmoji = String.fromCodePoint(0x1f525);
   const boltEmoji = String.fromCodePoint(0x26a1);
   const usFlag = String.fromCodePoint(0x1f1fa, 0x1f1f8);
+  const keycapOne = `1\uFE0F\u20E3`;
 
   assert.equal(scanTextForEmojiViolations('const clean = "Lucide SVG";').length, 0);
   assert.ok(scanTextForEmojiViolations(`const bad = "${fireEmoji}";`).length >= 1);
   assert.ok(scanTextForEmojiViolations(`const bad2 = "${boltEmoji}";`).length >= 1);
   assert.ok(scanTextForEmojiViolations(`const flag = "${usFlag}";`).length >= 1);
+  assert.ok(scanTextForEmojiViolations(`const keycap = "${keycapOne}";`).length >= 1);
 });

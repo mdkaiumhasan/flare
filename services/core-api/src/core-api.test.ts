@@ -234,6 +234,56 @@ test('2.2 WebAuthn Ed25519 + ES256 Passkeys, cloned-key trap, and OAuth 2.1 refr
     });
     assert.equal(afterCompromise.statusCode, 401);
 
+    // 0ms Bearer JWT revocation on Refresh Token Reuse Compromise!
+    const bearerAfterCompromise = await app.inject({
+      method: 'GET',
+      url: '/v1/privacy/export',
+      headers: { authorization: `Bearer ${bundle2.accessToken}` },
+    });
+    assert.equal(bearerAfterCompromise.statusCode, 401);
+    assert.match(bearerAfterCompromise.body, /SESSION_REVOKED_OR_COMPROMISED/);
+
+    // Duplicate credentialId registration returns clean 409 Conflict (no 500 or orphan user)
+    const chDup = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
+    const dupReg = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/passkey/register',
+      payload: {
+        displayName: 'Impersonator',
+        approxLat: 30.26,
+        approxLng: -97.74,
+        challenge: chDup.challenge,
+        credentialId: credId,
+        publicKeyPem: passkey.publicKeyPem,
+        algorithm: 'ES256',
+        signatureBase64Url: passkey.sign(`passkey-reg:v1:${chDup.challenge}:${TEST_CFG.WEBAUTHN_RP_ID}:${credId}`),
+        deviceLabel: 'Clone',
+        attestation: {
+          deviceEnclaveId: enclaveId,
+          platform: 'ios_app_attest',
+          enclavePublicKeyPem: enclave.publicKeyPem,
+          enclaveSignatureBase64Url: enclave.sign(`enclave:v1:${chDup.challenge}:${enclaveId}:ios_app_attest`),
+        },
+      },
+    });
+    assert.equal(dupReg.statusCode, 409);
+
+    // Unattested deviceEnclaveId on Passkey authentication is rejected with 401
+    const chFakeEnc = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
+    const fakeEncAttempt = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/passkey/authenticate',
+      payload: {
+        challenge: chFakeEnc.challenge,
+        credentialId: credId,
+        signCount: 2,
+        signatureBase64Url: passkey.sign(`passkey-assert:v1:${chFakeEnc.challenge}:${TEST_CFG.WEBAUTHN_RP_ID}:${credId}:2`),
+        deviceEnclaveId: 'enclave_never_attested_999',
+      },
+    });
+    assert.equal(fakeEncAttempt.statusCode, 401);
+    assert.match(fakeEncAttempt.body, /UNATTESTED_OR_MISMATCHED_DEVICE_ENCLAVE/);
+
     // Monotonic signCount = 2 succeeds, replay of signCount = 2 triggers cloned key trap
     const ch2 = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
     const loginOk = await app.inject({
@@ -312,6 +362,20 @@ test('2.3 Zero-Knowledge 18+ gate blocks raw ID PII and unlocks .edu / .ca Campu
     });
     assert.equal(rawPiiAttempt.statusCode, 400);
     assert.match(rawPiiAttempt.body, /RAW_PII_DOCUMENT_FORBIDDEN/);
+
+    // Nested snake_case raw ID PII smuggling is ALSO blocked recursively!
+    const nestedPiiAttempt = await app.inject({
+      method: 'POST',
+      url: '/v1/eligibility/age-assurance',
+      headers: { authorization: authHeader1 },
+      payload: {
+        over18Claim: true,
+        livenessPassed: true,
+        vendorMeta: { nested: { passport_number: 'CA998877' } },
+      },
+    });
+    assert.equal(nestedPiiAttempt.statusCode, 400);
+    assert.match(nestedPiiAttempt.body, /RAW_PII_DOCUMENT_FORBIDDEN/);
 
     const nowMs = Date.now();
     const zkSig = createHmac('sha256', Buffer.from(TEST_CFG.AGE_PROVIDER_SIGNING_SECRET, 'hex'))

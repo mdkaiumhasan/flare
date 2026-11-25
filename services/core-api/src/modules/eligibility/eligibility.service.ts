@@ -15,15 +15,41 @@ import { TelemetryService } from '../../common/telemetry.js';
 import { CORE_CONTROL_STORE, type CoreControlStore } from '../../store/core-store.interface.js';
 import { CORE_API_CONFIG } from '../auth/auth.service.js';
 
-const FORBIDDEN_RAW_ID_KEYS = new Set([
+const FORBIDDEN_NORMALIZED_PII_KEYS = new Set([
   'ssn',
-  'socialSecurityNumber',
-  'passportNumber',
-  'driverLicenseNumber',
-  'rawIdImageBase64',
-  'dateOfBirth',
-  'biometricTemplate',
+  'socialsecuritynumber',
+  'passportnumber',
+  'passport',
+  'driverlicensenumber',
+  'driverslicense',
+  'nationalid',
+  'rawidimagebase64',
+  'idimage',
+  'dateofbirth',
+  'dob',
+  'biometrictemplate',
+  'faceembedding',
 ]);
+
+function findForbiddenRawPiiKeyDeep(node: unknown, depth = 0): string | null {
+  if (depth > 8 || node === null || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const hit = findForbiddenRawPiiKeyDeep(item, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+    const normalizedKey = key.toLowerCase().replace(/[_\-\s]/g, '');
+    if (FORBIDDEN_NORMALIZED_PII_KEYS.has(normalizedKey)) {
+      return key;
+    }
+    const nestedHit = findForbiddenRawPiiKeyDeep(value, depth + 1);
+    if (nestedHit) return nestedHit;
+  }
+  return null;
+}
 
 const MAX_CAMPUS_OTP_FAILED_ATTEMPTS = 5;
 const MAX_TRACKED_CAMPUS_TICKETS = 10_000;
@@ -57,11 +83,10 @@ export class EligibilityService {
     rawBody: Record<string, unknown>,
     nowUnixMs = Date.now(),
   ) {
-    for (const key of Object.keys(rawBody)) {
-      if (FORBIDDEN_RAW_ID_KEYS.has(key)) {
-        this.telemetry.increment('flare_raw_pii_submission_rejected_total');
-        throw new BadRequestException(`RAW_PII_DOCUMENT_FORBIDDEN:${key}`);
-      }
+    const forbiddenHit = findForbiddenRawPiiKeyDeep(rawBody);
+    if (forbiddenHit) {
+      this.telemetry.increment('flare_raw_pii_submission_rejected_total');
+      throw new BadRequestException(`RAW_PII_DOCUMENT_FORBIDDEN:${forbiddenHit}`);
     }
 
     const over18Claim = rawBody['over18Claim'];

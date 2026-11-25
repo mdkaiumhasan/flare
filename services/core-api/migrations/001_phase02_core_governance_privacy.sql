@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS core.auth_sessions_p1 PARTITION OF core.auth_sessions
 CREATE TABLE IF NOT EXISTS core.auth_sessions_p2 PARTITION OF core.auth_sessions FOR VALUES WITH (MODULUS 4, REMAINDER 2);
 CREATE TABLE IF NOT EXISTS core.auth_sessions_p3 PARTITION OF core.auth_sessions FOR VALUES WITH (MODULUS 4, REMAINDER 3);
 
+CREATE INDEX IF NOT EXISTS idx_sessions_id_lookup ON core.auth_sessions (session_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_refresh_lookup ON core.auth_sessions (refresh_token_sha256);
 CREATE INDEX IF NOT EXISTS idx_sessions_enclave_lookup ON core.auth_sessions (device_enclave_id);
 

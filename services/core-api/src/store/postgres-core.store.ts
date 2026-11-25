@@ -62,7 +62,7 @@ export class PostgresCoreStore implements CoreControlStore {
       ageAssuranceReceiptHash: row.age_assurance_receipt_hash ? String(row.age_assurance_receipt_hash) : null,
       campusDomain: row.campus_domain ? String(row.campus_domain) : null,
       trustAura: Number(row.trust_aura),
-      resonatePodsSeen: Number(row.resonatePodsSeen ?? row.resonate_pods_seen),
+      resonatePodsSeen: Number(row.resonate_pods_seen),
       resonateCastCount: Number(row.resonate_cast_count),
       wrappedUserMasterDek: String(row.wrapped_user_master_dek),
       isCryptoShredded: Boolean(row.is_crypto_shredded),
@@ -307,6 +307,30 @@ export class PostgresCoreStore implements CoreControlStore {
         session.createdAtUnixMs,
       ],
     );
+  }
+
+  async getSessionById(sessionId: string): Promise<AuthSessionEntity | null> {
+    const res = await this.pool.query(
+      `SELECT session_id, family_id, user_id, device_enclave_id, refresh_token_sha256,
+              is_rotated, is_revoked,
+              EXTRACT(EPOCH FROM expires_at)*1000 AS exp_ms,
+              EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms
+       FROM core.auth_sessions WHERE session_id = $1`,
+      [sessionId],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      sessionId: String(r.session_id),
+      familyId: String(r.family_id),
+      userId: String(r.user_id),
+      deviceEnclaveId: String(r.device_enclave_id),
+      refreshTokenSha256: String(r.refresh_token_sha256),
+      isRotated: Boolean(r.is_rotated),
+      isRevoked: Boolean(r.is_revoked),
+      expiresAtUnixMs: Math.round(Number(r.exp_ms)),
+      createdAtUnixMs: Math.round(Number(r.crt_ms)),
+    };
   }
 
   async getSessionByRefreshHash(refreshTokenSha256: string): Promise<AuthSessionEntity | null> {

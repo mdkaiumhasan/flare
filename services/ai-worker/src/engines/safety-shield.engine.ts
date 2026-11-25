@@ -55,13 +55,13 @@ const BENIGN_IDIOM_PATTERNS: readonly RegExp[] = [
 ];
 
 const SELF_HARM_CRISIS_PATTERNS: readonly RegExp[] = [
-  /\b(?:want|going|plan(?:ning)?)\s+to\s+(?:kill\s+myself|end\s+my\s+life|die)\b/i,
-  /\bkill\s+myself\b/i,
-  /\bend\s+my\s+life\b/i,
-  /\bno\s+reason\s+to\s+(?:live|stay\s+alive)\b/i,
-  /\bcommit\s+suicide\b/i,
+  /\b(?:want|going|plan(?:ning)?)\s*to\s*(?:kill\s*myself|end\s*my\s*life|die)\b/i,
+  /\bkill\s*myself\b/i,
+  /\bend\s*my\s*life\b/i,
+  /\bno\s*reason\s*to\s*(?:live|stay\s*alive)\b/i,
+  /\bcommit\s*suicide\b/i,
   /\bsuicidal\b/i,
-  /\bdont\s+want\s+to\s+(?:be\s+alive|live\s+anymore)\b/i,
+  /\bdont\s*want\s*to\s*(?:be\s*alive|live\s*anymore)\b/i,
   /আত্মহত্যা/u,
   /নিজেকে\s+শেষ\s+করে/u,
   /মরে\s+যেতে\s+চাই/u,
@@ -69,9 +69,9 @@ const SELF_HARM_CRISIS_PATTERNS: readonly RegExp[] = [
 ];
 
 const CRITICAL_VIOLENCE_OR_DOXX_PATTERNS: readonly RegExp[] = [
-  /\b(?:i\s+will|gonna|going\s+to)\s+(?:kill|murder|shoot|stab|swat|rape)\s+(?:you|her|him|them)\b/i,
+  /\b(?:i\s*will|gonna|going\s*to)\s*(?:kill|murder|shoot|stab|swat|rape)\s*(?:you|her|him|them)\b/i,
   /\bkys\b/i,
-  /\bkill\s+yourself\b/i,
+  /\bkill\s*yourself\b/i,
   /\b\d{3}-\d{2}-\d{4}\b/, // US SSN doxxing pattern
   /\b(?:his|her|their|your)\s+(?:home\s+)?address\s+is\s+\d+\s+[a-z0-9\s]{4,}/i,
 ];
@@ -108,8 +108,19 @@ export function normalizeAdversarialText(raw: string): string {
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .toLowerCase();
 
+  // 1) Collapse intra-word punctuation evasion ("k.i.l.l" -> "kill", "k-y-s" -> "kys")
+  // 2) Collapse spaced single-letter runs ("k i l l y o u r s e l f" -> "killyourself")
+  const collapsedPunctuation = nfkc.replace(
+    /\b([a-z013457@$!])(?:[._\-]+([a-z013457@$!]))+\b/g,
+    (seq) => seq.replace(/[._\-]+/g, ''),
+  );
+  const collapsedSpacedLetters = collapsedPunctuation.replace(
+    /\b([a-z013457@$!])(?:\s+([a-z013457@$!])){2,}\b/g,
+    (seq) => seq.replace(/\s+/g, ''),
+  );
+
   // Preserve Bengali & non-ASCII letters while de-obfuscating ASCII leetspeak inside words
-  const deLeeted = nfkc.replace(/[a-z013457@$!]{3,}/g, (token) => {
+  const deLeeted = collapsedSpacedLetters.replace(/[a-z013457@$!]{3,}/g, (token) => {
     if (/^\d+$/.test(token)) return token;
     let out = '';
     for (const ch of token) {

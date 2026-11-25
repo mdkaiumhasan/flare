@@ -183,6 +183,10 @@ export class InMemoryCoreStore implements CoreControlStore {
     this.sessionsByHash.set(session.refreshTokenSha256, frozen);
   }
 
+  async getSessionById(sessionId: string): Promise<AuthSessionEntity | null> {
+    return this.sessionsById.get(sessionId) ?? null;
+  }
+
   async getSessionByRefreshHash(refreshTokenSha256: string): Promise<AuthSessionEntity | null> {
     return this.sessionsByHash.get(refreshTokenSha256) ?? null;
   }
