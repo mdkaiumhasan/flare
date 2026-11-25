@@ -565,12 +565,60 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	// Enqueue candidate in live HSGE-OMEGA streaming collision pool & emit matched pods in <3s
+	regR4, _ := corecrypto.LatLngToHexCell(validated.FuzzedCellR8.FuzzedLat, validated.FuzzedCellR8.FuzzedLng, 4)
+	userFeat, hasFeat := g.Hsge.Monolith.GetUserFeatures(validated.Submission.UserId)
+	if !hasFeat {
+		userFeat = hsge.UserRealtimeFeatures{
+			UserID:             validated.Submission.UserId,
+			DisplayName:        validated.Submission.UserId,
+			TrustAura:          65.0,
+			RecentAirtimeShare: 0.20,
+		}
+	}
+	formedPods := g.Hsge.EnqueueAndTryMatch(hsge.CollisionCandidate{
+		FlareID:         validated.Submission.FlareId,
+		UserID:          validated.Submission.UserId,
+		DisplayName:     userFeat.DisplayName,
+		DeviceEnclaveID: validated.DeviceEnclaveID,
+		CellR8:          cellR8,
+		MetroCellR5:     validated.FuzzedCellR8.MetroCode,
+		RegionalCellR4:  regR4.CellID,
+		TimezoneBelt:    hsge.DeriveTimezoneBeltFromLng(validated.FuzzedCellR8.FuzzedLng),
+		RequestedRing:   validated.Submission.RequestedRing,
+		CampusDomain:    validated.Submission.CampusDomain,
+		EnqueuedUnixMs:  nowMs,
+		Features:        userFeat,
+	}, nowMs)
+
+	var clientMatchedPod *contracts.CollisionPodRoom
+	for _, pod := range formedPods {
+		clientPod := hsge.ProjectPodForClient(pod)
+		podMsg, _ := json.Marshal(map[string]any{
+			"type": "pod.matched",
+			"pod":  clientPod,
+		})
+		g.Hub.SendToUsers(pod.MemberUserIds, ws.OpcodeText, podMsg)
+		if pod.IsPhantomMirrorPod {
+			g.Nats.Publish("flare.safety.mirror_pod.created", pod.PodId, pod, nowMs)
+		} else {
+			g.Nats.Publish("flare.pod.created", pod.PodId, pod, nowMs)
+		}
+		for _, mid := range pod.MemberUserIds {
+			if mid == validated.Submission.UserId {
+				cp := clientPod
+				clientMatchedPod = &cp
+			}
+		}
+	}
+
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"accepted":      true,
 		"submission":    validated.Submission,
 		"fuzzedSpatial": validated.FuzzedCellR8,
 		"maskedCapsule": maskedSummary,
 		"realityVortex": ignitedVortex,
+		"matchedPod":    clientMatchedPod,
 	})
 }
 
@@ -744,7 +792,7 @@ func (g *RealtimeGateway) handleHsgeSimulate(w http.ResponseWriter, r *http.Requ
 	}
 	weights := hsge.DefaultHsgeOmegaWeights("global")
 	if body.Weights != nil {
-		weights = *body.Weights
+		weights = hsge.SanitizeAndNormalizeWeights(*body.Weights)
 	}
 	summary := hsge.RunMonteCarloCitySimulation(body.SimulationID, count, weights, seed)
 	writeJSON(w, http.StatusOK, summary)

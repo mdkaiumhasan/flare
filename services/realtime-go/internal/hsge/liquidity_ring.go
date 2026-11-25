@@ -81,7 +81,7 @@ func SelectElasticLiquidityPool(
 		return nil, contracts.SPATIAL_RING_CAMPUS_EDU
 	}
 
-	startRing := ResolveActiveSpatialRing(anchor.RequestedRing, waitMs)
+	maxAllowedRing := ResolveActiveSpatialRing(anchor.RequestedRing, waitMs)
 	tiers := []contracts.SpatialRing{
 		contracts.SPATIAL_RING_NEIGHBORHOOD,
 		contracts.SPATIAL_RING_METRO,
@@ -94,8 +94,13 @@ func SelectElasticLiquidityPool(
 		neighborSet[c.CellID] = struct{}{}
 	}
 
+	// Inner-first cascade: ALWAYS prefer local Neighborhood first, then expand outward
+	// up to maxAllowedRing only when local liquidity has < MinPodParticipants (4) peers!
 	for _, tier := range tiers {
-		if tier < startRing {
+		if tier > maxAllowedRing {
+			break
+		}
+		if tier < anchor.RequestedRing && anchor.RequestedRing != contracts.SPATIAL_RING_UNSPECIFIED {
 			continue
 		}
 		candidates := make([]CollisionCandidate, 0, 16)

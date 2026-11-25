@@ -12,6 +12,7 @@ import {
   computeUpdatedTrustAura,
   defaultHsgeOmegaWeights,
   deriveEpochSlot,
+  evaluatePodHypergraph,
   fuzzCoordinates,
   haversineDistanceMeters,
   hexCellBoundaryVertices,
@@ -23,8 +24,10 @@ import {
   parseHexCellId,
   predictHawkesReceptivity,
   runMonteCarloCitySimulation,
+  sanitizeHsgeOmegaWeights,
   scoreGoldenSplitPrompt,
   sealConstellationEnvelope,
+  selectElasticLiquidityPool,
   solveOptimalHypergraphPod,
   validateNorthAmericanCampusEmail,
   verifyAttestationChallenge,
@@ -215,6 +218,43 @@ test('Gate 05 HSGE-OMEGA: <40ms Hypergraph Solver, Cox Survival, Hawkes/CATE/Gol
   assert.ok(solveMs < 40, `Expected <40ms Hypergraph solve SLA, got ${solveMs.toFixed(3)}ms`);
   assert.equal(solved.explainability.hasSparkCatalyst, true);
   assert.equal(solved.explainability.hasWarmListener, true);
+
+  // 2b. Core 5 Blind-Swiper Penalty inside Hypergraph Evaluator
+  const selectiveScore = evaluatePodHypergraph(solved.members, weights).totalChemistryScore;
+  const blindSwipers = solved.members.map((m) => ({
+    ...m,
+    podsParticipated: 100,
+    resonatesCast: 100,
+  }));
+  const blindEval = evaluatePodHypergraph(blindSwipers, weights);
+  assert.equal(blindEval.scarcitySignalFactor, 0.0824);
+  assert.ok(
+    selectiveScore > blindEval.totalChemistryScore + 0.1,
+    `Expected selective pod chemistry (${selectiveScore}) >> blind-swiper pod (${blindEval.totalChemistryScore})`,
+  );
+
+  // 2c. Inner-First Elastic Liquidity Ring: prefers NEIGHBORHOOD over TIMEZONE even when waitMs >= 2800ms!
+  const distantPeer = {
+    ...pool[0]!,
+    userId: 'usr_distant_tz',
+    cellIdR8: 'fh3:r8:-1200:950',
+    metroCellR5: 'fh3:r5:-100:80',
+  };
+  const { matchedRing } = selectElasticLiquidityPool(
+    pool[0]!,
+    [...pool.slice(0, 5), distantPeer],
+    1_764_100_002_800,
+  );
+  assert.equal(matchedRing, SpatialRing.SPATIAL_RING_NEIGHBORHOOD);
+
+  // 2d. Weight Sanitizer repairs NaN / negative weights cleanly
+  const repaired = sanitizeHsgeOmegaWeights({
+    ...weights,
+    weightSemantic: Number.NaN,
+    weightAffective: -4,
+    basePodTtlSeconds: -10,
+  });
+  assert.ok(repaired.weightSemantic > 0 && repaired.basePodTtlSeconds === 2700);
 
   // 3. Cox Proportional-Hazards Silence-Death Autopilot
   const highSilenceHazard = computeCoxSilenceHazard({

@@ -10,7 +10,8 @@ import {
   SpatialRing,
   type SpatialRingCode,
 } from '@flare/proto';
-import { latLngToHexCell } from '../spatial/hex-grid.js';
+import { computeScarcityResonateWeight } from '../gametheory/scarcity.js';
+import { hexKRing, latLngToHexCell, parseHexCellId } from '../spatial/hex-grid.js';
 
 export const MIN_POD_PARTICIPANTS = 4;
 export const MAX_POD_PARTICIPANTS = 7;
@@ -27,6 +28,8 @@ export interface HsgeCandidate {
   readonly campusDomain: string;
   readonly enqueuedAtUnixMs: number;
   readonly trustAura: number;
+  readonly podsParticipated?: number;
+  readonly resonatesCast?: number;
   readonly recentAirtimeShare: number;
   readonly semanticEmbedding: readonly number[];
   readonly valence: number;
@@ -42,6 +45,7 @@ export interface PodExplainabilityBreakdown {
   readonly spatialGravity: number;
   readonly triadicClosure: number;
   readonly roleEntropyScore: number;
+  readonly scarcitySignalFactor: number;
   readonly airtimeGiniPenalty: number;
   readonly hasSparkCatalyst: boolean;
   readonly hasWarmListener: boolean;
@@ -62,6 +66,108 @@ export function defaultHsgeOmegaWeights(targetMetro = 'global'): HsgeOmegaWeight
     basePodTtlSeconds: 2700,
     quorumExtensionSeconds: 900,
   };
+}
+
+export function sanitizeHsgeOmegaWeights(w: HsgeOmegaWeights): HsgeOmegaWeights {
+  const clean = (v: number, def: number): number =>
+    !Number.isFinite(v) || v < 0 ? def : Math.min(1, v);
+  const ws = clean(w.weightSemantic, 0.28);
+  const wa = clean(w.weightAffective, 0.16);
+  const wg = clean(w.weightSpatialGravity, 0.14);
+  const wo = clean(w.weightOrbitAffinity, 0.1);
+  const wt = clean(w.weightTriadicClosure, 0.14);
+  const we = clean(w.weightRoleEntropy, 0.18);
+  const sum = ws + wa + wg + wo + wt + we;
+  if (sum <= 1e-6) return defaultHsgeOmegaWeights(w.targetMetro || 'global');
+
+  const nSem = round4(ws / sum);
+  const nAff = round4(wa / sum);
+  const nGrav = round4(wg / sum);
+  const nOrb = round4(wo / sum);
+  const nTri = round4(wt / sum);
+  const nEnt = round4(Math.max(0, 1 - (nSem + nAff + nGrav + nOrb + nTri)));
+
+  return {
+    configVersion: w.configVersion || 'hsge-omega-sanitized',
+    targetMetro: w.targetMetro || 'global',
+    weightSemantic: nSem,
+    weightAffective: nAff,
+    weightSpatialGravity: nGrav,
+    weightOrbitAffinity: nOrb,
+    weightTriadicClosure: nTri,
+    weightRoleEntropy: nEnt,
+    silenceHazardThreshold:
+      !Number.isFinite(w.silenceHazardThreshold) ||
+      w.silenceHazardThreshold < 0.4 ||
+      w.silenceHazardThreshold > 0.92
+        ? 0.7
+        : w.silenceHazardThreshold,
+    basePodTtlSeconds:
+      w.basePodTtlSeconds < 300 || w.basePodTtlSeconds > 7200 ? 2700 : w.basePodTtlSeconds,
+    quorumExtensionSeconds:
+      w.quorumExtensionSeconds < 300 || w.quorumExtensionSeconds > 1800
+        ? 900
+        : w.quorumExtensionSeconds,
+  };
+}
+
+/**
+ * Phase 5.2: Inner-first Elastic FH3 Liquidity Ring selector (Neighborhood -> Metro -> Regional -> Timezone).
+ * Always prefers local Neighborhood peers first even after waitMs >= 2500ms!
+ */
+export function selectElasticLiquidityPool(
+  anchor: HsgeCandidate,
+  waiting: readonly HsgeCandidate[],
+  nowUnixMs: number,
+): { pool: HsgeCandidate[]; matchedRing: SpatialRingCode } {
+  if (anchor.requestedRing === SpatialRing.SPATIAL_RING_CAMPUS_EDU && anchor.campusDomain) {
+    const eduPeers = waiting.filter(
+      (p) =>
+        p.requestedRing === SpatialRing.SPATIAL_RING_CAMPUS_EDU &&
+        p.campusDomain === anchor.campusDomain,
+    );
+    return eduPeers.length >= MIN_POD_PARTICIPANTS
+      ? { pool: eduPeers, matchedRing: SpatialRing.SPATIAL_RING_CAMPUS_EDU }
+      : { pool: [], matchedRing: SpatialRing.SPATIAL_RING_CAMPUS_EDU };
+  }
+
+  const waitMs = Math.max(0, nowUnixMs - anchor.enqueuedAtUnixMs);
+  const maxAllowedRing: SpatialRingCode =
+    waitMs < 900
+      ? SpatialRing.SPATIAL_RING_NEIGHBORHOOD
+      : waitMs < 1800
+        ? SpatialRing.SPATIAL_RING_METRO
+        : waitMs < 2500
+          ? SpatialRing.SPATIAL_RING_REGIONAL
+          : SpatialRing.SPATIAL_RING_TIMEZONE;
+
+  const neighborCells = new Set(
+    hexKRing(parseHexCellId(anchor.cellIdR8), 1).map((c) => c.cellId),
+  );
+  const tiers: readonly SpatialRingCode[] = [
+    SpatialRing.SPATIAL_RING_NEIGHBORHOOD,
+    SpatialRing.SPATIAL_RING_METRO,
+    SpatialRing.SPATIAL_RING_REGIONAL,
+    SpatialRing.SPATIAL_RING_TIMEZONE,
+  ];
+
+  for (const tier of tiers) {
+    if (tier > maxAllowedRing) break;
+    if (tier < anchor.requestedRing && anchor.requestedRing !== SpatialRing.SPATIAL_RING_UNSPECIFIED) {
+      continue;
+    }
+    const candidates = waiting.filter((peer) => {
+      if (peer.requestedRing === SpatialRing.SPATIAL_RING_CAMPUS_EDU) return false;
+      if (tier === SpatialRing.SPATIAL_RING_NEIGHBORHOOD) return neighborCells.has(peer.cellIdR8);
+      if (tier === SpatialRing.SPATIAL_RING_METRO) return peer.metroCellR5 === anchor.metroCellR5;
+      if (tier === SpatialRing.SPATIAL_RING_REGIONAL) return peer.regionalCellR4 === anchor.regionalCellR4;
+      return !anchor.timezoneBelt || !peer.timezoneBelt || peer.timezoneBelt === anchor.timezoneBelt;
+    });
+    if (candidates.length >= MIN_POD_PARTICIPANTS) {
+      return { pool: candidates, matchedRing: tier };
+    }
+  }
+  return { pool: [], matchedRing: SpatialRing.SPATIAL_RING_TIMEZONE };
 }
 
 function clamp01(x: number): number {
@@ -131,6 +237,7 @@ export function evaluatePodHypergraph(
       spatialGravity: 0,
       triadicClosure: 0,
       roleEntropyScore: 0,
+      scarcitySignalFactor: 0,
       airtimeGiniPenalty: 0,
       hasSparkCatalyst: false,
       hasWarmListener: false,
@@ -200,6 +307,7 @@ export function evaluatePodHypergraph(
   let hasSparkCatalyst = false;
   let hasWarmListener = false;
   const shares: number[] = [];
+  let scarcitySum = 0;
 
   for (const m of members) {
     const role = m.roleArchetype || SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_BALANCED_PEER;
@@ -207,7 +315,10 @@ export function evaluatePodHypergraph(
     if (role === SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST) hasSparkCatalyst = true;
     if (role === SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_WARM_LISTENER) hasWarmListener = true;
     shares.push(m.recentAirtimeShare > 0 ? m.recentAirtimeShare : 0.2);
+    scarcitySum += computeScarcityResonateWeight(m.podsParticipated ?? 12, m.resonatesCast ?? 3);
   }
+  const avgScarcity = scarcitySum / n;
+  const scarcityMultiplier = 0.78 + 0.22 * clamp01(avgScarcity);
 
   let entropy = 0;
   for (const cnt of roleCounts.values()) {
@@ -222,15 +333,16 @@ export function evaluatePodHypergraph(
   }
 
   const giniPenalty = 0.18 * computeGiniCoefficient(shares);
-  const total = clamp01(
+  const rawTotal =
     weights.weightSemantic * semAvg +
-      weights.weightAffective * affAvg +
-      weights.weightSpatialGravity * gravAvg +
-      weights.weightOrbitAffinity * 0.35 +
-      weights.weightTriadicClosure * triadAvg +
-      weights.weightRoleEntropy * normEntropy -
-      giniPenalty,
-  );
+    weights.weightAffective * affAvg +
+    weights.weightSpatialGravity * gravAvg +
+    weights.weightOrbitAffinity * (0.35 * avgScarcity) +
+    weights.weightTriadicClosure * triadAvg +
+    weights.weightRoleEntropy * normEntropy -
+    giniPenalty;
+
+  const total = clamp01(rawTotal * scarcityMultiplier);
 
   return {
     semanticCohesion: round4(semAvg),
@@ -238,6 +350,7 @@ export function evaluatePodHypergraph(
     spatialGravity: round4(gravAvg),
     triadicClosure: round4(triadAvg),
     roleEntropyScore: round4(normEntropy),
+    scarcitySignalFactor: round4(avgScarcity),
     airtimeGiniPenalty: round4(giniPenalty),
     hasSparkCatalyst,
     hasWarmListener,

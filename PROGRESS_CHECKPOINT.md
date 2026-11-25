@@ -6,7 +6,7 @@
 
 ## Current Milestone Status
 
-* **Overall Progress:** `Phase 05 / 12 Completed` (`41.7%`)
+* **Overall Progress:** `Phase 05 / 12 Completed & Cross-Phase Subatomically Verified` (`41.7%`)
 * **Phase 01 Subatomic Seal:** Verified (`11 Proto Enums`, `24 Strongly-Typed Messages`, `PostGIS + pgvector` Dockerfile, `02-clickhouse-init.sql` 6-table `flare_telemetry` OLAP schema, `MinIO 2h Enforcer`, `Inverse Hex Geometry + 6-Vertex Polygons`, `100% Go <-> TS Golden Test Vectors` with `|` pipe-delimiter injection guards, synced `.env.example`, and `Keycap + SQL/YAML/JSON` Zero-Emoji Scanner).
 * **Phase 02 Subatomic Seal:** Verified (`NestJS 11 + Fastify 5`, `PostgreSQL 17` schema with DB-level immutable Merkle trigger + HASH/RANGE partitioning + `session_id` index, `Ed25519` & `ES256 P-256` WebAuthn Passkeys + duplicate credential guard + attested enclave binding + Cloned Key Trap, OAuth 2.1 Refresh Reuse Family Revocation with `0ms` Bearer `sid` revocation, recursive nested Raw-PII Firewall, `.edu/.ca` Campus Ring with OTP brute-force limiter, 6-Role RBAC + Genesis Bootstrap + `Two-Key Nuclear` + Replay Nonces + `SHA-256` Merkle Ledger, `CCPA/PIPEDA` `1-Click Crypto-Shredding`, CORS allowlist, and W3C `traceparent`).
 * **Phase 03 Subatomic Seal:** Verified (`services/ai-worker` on `:4200` with Zero-Trust `INTERNAL_SERVICE_AUTH_SECRET` RPC guard, `<12ms` p99 `4-Modal Human State Tensor` with Bilingual Bangla+English semantic subspaces, negation polarity inversion & *Sarcasm vs Sincerity* disentanglement, Multimodal Safety Shield blocking dotted/spaced/leetspeak evasion + Compassionate `988` Crisis Support + On-Device `<5ms` NSFW HMAC token verifier, Bilingual `ORACLE` Copilot 100% schema-locked to `02-clickhouse-init.sql` `flare_telemetry.*` with comma-join block, and `<300ms` CallKit `Alibi Rescue Voice AI`).
@@ -112,6 +112,19 @@
 * [x] **5.5** Core 8 (`SpectralRaidDetector & Phantom Mirror-Pod` two-pass synchronized clone & low-aura shadow quarantine with `100%` isolation) + `ContextualBanditTuner` (`UCB1` online RL).
 * [x] **5.6** Core 10 (`RunMonteCarloCitySimulation` — `10,000-Agent` virtual city pre-flight Digital Twin Simulator wired to `/v1/realtime/hsge/simulate` & `@flare/shared`).
 * **Gate 05 Verification:** Live `10,000-Agent` simulation executed (`0%` empty pods, `100%` mirror-pod troll isolation, `<40ms` hypergraph solve) | `21/21` TS suites PASS | `go vet` + `go build` + `go test -c` (`hsge`, `gateway`, `corecrypto`) PASS | `0` emojis.
+
+#### Deep Phase 05 & Cross-Phase Subatomic Audit (Phases 01–05 — 9 Algorithmic & Wiring Findings, All Sealed)
+| # | Phase | Finding | Fix |
+| :--- | :--- | :--- | :--- |
+| 1 | `P04 <-> P05` | Live `handleFlareDrop` was not wired into a stateful streaming matchmaking queue | Added thread-safe `EnqueueAndTryMatch` queue on `HsgeOmegaCoordinator` + `flare.pod.created` NATS & `pod.matched` WebSocket unicast |
+| 2 | `P05` | Mirror pods exposed `IsPhantomMirrorPod: true` & `"pod_mirror_"` ID prefix to troll clients | Switched all pods to opaque `pod_{hex}` IDs + `ProjectPodForClient` stripping shadowban flags on client wire |
+| 3 | `P05` | Core 5 `ScarcityWeight()` was computed on `UserRealtimeFeatures` but omitted from `EvaluatePodHypergraph` | Applied `ScarcityWeight` discount to Orbit affinity, candidate window ranking, and total pod chemistry in Go & TS |
+| 4 | `P05` | `capCandidateWindow` ranked only by semantic + spatial gravity, potentially truncating `Spark Catalysts` & `Warm Listeners` | Added role-diversity reservation bonus (`+0.18`) inside `capCandidateWindow` |
+| 5 | `P05` | `SelectElasticLiquidityPool` used `tier < startRing`, skipping `NEIGHBORHOOD` straight to `TIMEZONE` when `waitMs >= 2500ms` | Fixed to inner-first `tier <= maxAllowedRing` (`NEIGHBORHOOD -> METRO -> REGIONAL -> TIMEZONE`) |
+| 6 | `P05` | Unbounded maps in `Hawkes`, `Monolith`, `SurvivalAutopilot`, `SpectralRaidDetector`, and `ContextualBandit` | Enforced strict hard caps across all 5 stateful engines |
+| 7 | `P05` | `HsgeOmegaWeights` accepted `NaN`, negative numbers, or out-of-range TTLs | Added `SanitizeAndNormalizeWeights` / `sanitizeHsgeOmegaWeights` normalizing weights to sum `1.0` |
+| 8 | `P04 <-> P05` | `ShardedHub` lacked direct user-list unicast for cross-ring matched pod members | Added zero-allocation `ShardedHub.SendToUsers` |
+| 9 | `P01 <-> P05` | TypeScript `@flare/shared` reference lacked `selectElasticLiquidityPool` & scarcity penalty parity | Synced Go & TS `HSGE-OMEGA` math and added runtime regression assertions |
 
 ---
 

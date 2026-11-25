@@ -261,6 +261,36 @@ func (h *ShardedHub) BroadcastToCells(cellIDs []string, opcode byte, payload []b
 	return delivered
 }
 
+// SendToUsers pre-encodes the RFC 6455 frame ONCE and delivers it exclusively to the specified user IDs
+// (used when HSGE-OMEGA forms a 4..7 member Collision Pod across any spatial ring).
+func (h *ShardedHub) SendToUsers(userIDs []string, opcode byte, payload []byte) int {
+	if len(userIDs) == 0 {
+		return 0
+	}
+	preEncoded := EncodeServerFrame(opcode, payload)
+	delivered := 0
+
+	for i := 0; i < hubShardCount; i++ {
+		sh := &h.shards[i]
+		sh.mu.RLock()
+		for _, uid := range userIDs {
+			for _, client := range sh.byUserID[uid] {
+				if client.TryEnqueuePreEncoded(preEncoded) {
+					delivered++
+				} else {
+					h.metrics.TotalWsBackpressure.Add(1)
+				}
+			}
+		}
+		sh.mu.RUnlock()
+	}
+
+	if delivered > 0 {
+		h.metrics.TotalWsBroadcastFrames.Add(uint64(delivered))
+	}
+	return delivered
+}
+
 // DisconnectByEnclave terminates all active WebSocket connections bound to a banned hardware enclave in 0ms.
 func (h *ShardedHub) DisconnectByEnclave(enclaveID string) int {
 	var targets []*ClientSession

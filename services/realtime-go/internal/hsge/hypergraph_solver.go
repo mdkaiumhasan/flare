@@ -15,6 +15,7 @@ type PodMatchExplainability struct {
 	OrbitAffinity         float64 `json:"orbitAffinity"`
 	TriadicClosure        float64 `json:"triadicClosure"`
 	RoleEntropyScore      float64 `json:"roleEntropyScore"`
+	ScarcitySignalFactor  float64 `json:"scarcitySignalFactor"`
 	AirtimeGiniPenalty    float64 `json:"airtimeGiniPenalty"`
 	HasSparkCatalyst      bool    `json:"hasSparkCatalyst"`
 	HasWarmListener       bool    `json:"hasWarmListener"`
@@ -191,6 +192,7 @@ func EvaluatePodHypergraph(members []CollisionCandidate, w contracts.HsgeOmegaWe
 	hasCatalyst := false
 	hasListener := false
 	shares := make([]float64, n)
+	scarcitySum := 0.0
 
 	for idx, m := range members {
 		role := m.Features.StateTensor.RoleArchetype
@@ -209,7 +211,11 @@ func EvaluatePodHypergraph(members []CollisionCandidate, w contracts.HsgeOmegaWe
 			sh = 0.20
 		}
 		shares[idx] = sh
+		scarcitySum += m.Features.ScarcityWeight()
 	}
+	avgScarcity := scarcitySum / float64(n)
+	// Core 5 Scarcity-Weighted Game Theory: blind mass-resonators suffer up to 22% chemistry discount
+	scarcityMultiplier := 0.78 + 0.22*clamp01(avgScarcity)
 
 	entropy := 0.0
 	for _, cnt := range roleCounts {
@@ -229,25 +235,28 @@ func EvaluatePodHypergraph(members []CollisionCandidate, w contracts.HsgeOmegaWe
 	gini := computeGiniCoefficient(shares)
 	giniPenalty := 0.18 * gini
 
-	total := w.WeightSemantic*semAvg +
+	rawTotal := w.WeightSemantic*semAvg +
 		w.WeightAffective*affAvg +
 		w.WeightSpatialGravity*gravAvg +
-		w.WeightOrbitAffinity*orbAvg +
+		w.WeightOrbitAffinity*(orbAvg*avgScarcity) +
 		w.WeightTriadicClosure*triadAvg +
 		w.WeightRoleEntropy*normEntropy -
 		giniPenalty
 
+	total := rawTotal * scarcityMultiplier
+
 	return PodMatchExplainability{
-		SemanticCohesion:    round4(semAvg),
-		AffectiveComplement: round4(affAvg),
-		SpatialGravity:      round4(gravAvg),
-		OrbitAffinity:       round4(orbAvg),
-		TriadicClosure:      round4(triadAvg),
-		RoleEntropyScore:    round4(normEntropy),
-		AirtimeGiniPenalty:  round4(giniPenalty),
-		HasSparkCatalyst:    hasCatalyst,
-		HasWarmListener:     hasListener,
-		TotalChemistryScore: round4(clamp01(total)),
+		SemanticCohesion:     round4(semAvg),
+		AffectiveComplement:  round4(affAvg),
+		SpatialGravity:       round4(gravAvg),
+		OrbitAffinity:        round4(orbAvg * avgScarcity),
+		TriadicClosure:       round4(triadAvg),
+		RoleEntropyScore:     round4(normEntropy),
+		ScarcitySignalFactor: round4(avgScarcity),
+		AirtimeGiniPenalty:   round4(giniPenalty),
+		HasSparkCatalyst:     hasCatalyst,
+		HasWarmListener:      hasListener,
+		TotalChemistryScore:  round4(clamp01(total)),
 	}
 }
 
@@ -312,7 +321,13 @@ func capCandidateWindow(anchor CollisionCandidate, pool []CollisionCandidate, li
 		}
 		sem := cosineSim(anchor.Features.StateTensor.SemanticEmbedding, p.Features.StateTensor.SemanticEmbedding)
 		grav := spatialPairGravity(anchor, p)
-		tmp = append(tmp, scored{cand: p, score: 0.65*sem + 0.35*grav})
+		scarcity := p.Features.ScarcityWeight()
+		roleBonus := 0.0
+		if p.Features.StateTensor.RoleArchetype == contracts.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST ||
+			p.Features.StateTensor.RoleArchetype == contracts.SOCIAL_ROLE_ARCHETYPE_WARM_LISTENER {
+			roleBonus = 0.18 // Preserve Catalysts & Listeners in candidate window!
+		}
+		tmp = append(tmp, scored{cand: p, score: (0.55*sem + 0.25*grav + roleBonus) * (0.70 + 0.30*scarcity)})
 	}
 	sort.Slice(tmp, func(i, j int) bool { return tmp[i].score > tmp[j].score })
 	out := make([]CollisionCandidate, 0, limit)

@@ -38,7 +38,11 @@ type hawkesEvent struct {
 	unixMs int64
 }
 
-const maxEventsPerUser = 24
+const (
+	maxEventsPerUser     = 24
+	maxHawkesTrackedUsers = 25000
+	maxUsersPerMonoShard = 2048
+)
 
 // HawkesReceptivityPredictor (HSGE-OMEGA Core 1):
 // Multivariate self-exciting point process predicting spontaneous collision receptivity
@@ -78,6 +82,14 @@ func (p *HawkesReceptivityPredictor) RecordEvent(userID string, kind ExcitationE
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
+	if _, exists := p.history[userID]; !exists && len(p.history) >= maxHawkesTrackedUsers {
+		for k := range p.history {
+			delete(p.history, k)
+			delete(p.lastNudgedMs, k)
+			break
+		}
+	}
 
 	cutoff := nowUnixMs - 6*3600*1000
 	cur := p.history[userID]
@@ -213,6 +225,57 @@ func (s *MonolithStreamingStore) shardFor(userID string) *monolithShard {
 	return &s.shards[h.Sum32()%monolithShards]
 }
 
+func SanitizeAndNormalizeWeights(w contracts.HsgeOmegaWeights) contracts.HsgeOmegaWeights {
+	cleanFloat := func(v, def float64) float64 {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return def
+		}
+		if v > 1.0 {
+			return 1.0
+		}
+		return v
+	}
+	w.WeightSemantic = cleanFloat(w.WeightSemantic, 0.28)
+	w.WeightAffective = cleanFloat(w.WeightAffective, 0.16)
+	w.WeightSpatialGravity = cleanFloat(w.WeightSpatialGravity, 0.14)
+	w.WeightOrbitAffinity = cleanFloat(w.WeightOrbitAffinity, 0.10)
+	w.WeightTriadicClosure = cleanFloat(w.WeightTriadicClosure, 0.14)
+	w.WeightRoleEntropy = cleanFloat(w.WeightRoleEntropy, 0.18)
+
+	sum := w.WeightSemantic + w.WeightAffective + w.WeightSpatialGravity +
+		w.WeightOrbitAffinity + w.WeightTriadicClosure + w.WeightRoleEntropy
+	if sum <= 1e-6 {
+		def := DefaultHsgeOmegaWeights(w.TargetMetro)
+		return def
+	}
+	w.WeightSemantic = round4(w.WeightSemantic / sum)
+	w.WeightAffective = round4(w.WeightAffective / sum)
+	w.WeightSpatialGravity = round4(w.WeightSpatialGravity / sum)
+	w.WeightOrbitAffinity = round4(w.WeightOrbitAffinity / sum)
+	w.WeightTriadicClosure = round4(w.WeightTriadicClosure / sum)
+	w.WeightRoleEntropy = round4(1.0 - (w.WeightSemantic + w.WeightAffective + w.WeightSpatialGravity + w.WeightOrbitAffinity + w.WeightTriadicClosure))
+	if w.WeightRoleEntropy < 0 {
+		w.WeightRoleEntropy = 0
+	}
+
+	if math.IsNaN(w.SilenceHazardThreshold) || w.SilenceHazardThreshold < 0.40 || w.SilenceHazardThreshold > 0.92 {
+		w.SilenceHazardThreshold = 0.70
+	}
+	if w.BasePodTtlSeconds < 300 || w.BasePodTtlSeconds > 7200 {
+		w.BasePodTtlSeconds = 2700
+	}
+	if w.QuorumExtensionSeconds < 300 || w.QuorumExtensionSeconds > 1800 {
+		w.QuorumExtensionSeconds = 900
+	}
+	if w.TargetMetro == "" {
+		w.TargetMetro = "global"
+	}
+	if w.ConfigVersion == "" {
+		w.ConfigVersion = "hsge-omega-sanitized"
+	}
+	return w
+}
+
 func (s *MonolithStreamingStore) UpsertUserFeatures(feat UserRealtimeFeatures, nowUnixMs int64) {
 	if feat.UserID == "" {
 		return
@@ -227,6 +290,13 @@ func (s *MonolithStreamingStore) UpsertUserFeatures(feat UserRealtimeFeatures, n
 
 	sh := s.shardFor(feat.UserID)
 	sh.mu.Lock()
+	if _, exists := sh.users[feat.UserID]; !exists && len(sh.users) >= maxUsersPerMonoShard {
+		for k := range sh.users {
+			delete(sh.users, k)
+			delete(sh.dirty, k)
+			break
+		}
+	}
 	sh.users[feat.UserID] = feat
 	sh.dirty[feat.UserID] = struct{}{}
 	sh.mu.Unlock()
@@ -241,8 +311,17 @@ func (s *MonolithStreamingStore) GetUserFeatures(userID string) (UserRealtimeFea
 }
 
 func (s *MonolithStreamingStore) UpdateMetroWeights(w contracts.HsgeOmegaWeights) {
+	sanitized := SanitizeAndNormalizeWeights(w)
 	s.weightsMu.Lock()
-	s.metroWeights[w.TargetMetro] = w
+	if len(s.metroWeights) >= 512 {
+		for k := range s.metroWeights {
+			if k != "global" {
+				delete(s.metroWeights, k)
+				break
+			}
+		}
+	}
+	s.metroWeights[sanitized.TargetMetro] = sanitized
 	s.weightsMu.Unlock()
 }
 

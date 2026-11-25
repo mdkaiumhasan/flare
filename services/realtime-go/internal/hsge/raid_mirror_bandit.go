@@ -11,6 +11,8 @@ const (
 	raidBurstWindowMs        int64   = 15 * 1000
 	raidCosineCloneThreshold float64 = 0.985
 	mirrorAuraThreshold      float64 = 25.0
+	maxRaidTrackedCells      int     = 5000
+	maxBanditMetros          int     = 512
 )
 
 type RaidAssessment struct {
@@ -49,6 +51,12 @@ func (d *SpectralRaidDetector) AssessCandidate(cand CollisionCandidate, nowUnixM
 
 	cellKey := cand.CellR8.CellID
 	cutoff := nowUnixMs - raidBurstWindowMs
+	if _, exists := d.recentByCell[cellKey]; !exists && len(d.recentByCell) >= maxRaidTrackedCells {
+		for k := range d.recentByCell {
+			delete(d.recentByCell, k)
+			break
+		}
+	}
 	recent := d.recentByCell[cellKey]
 	kept := recent[:0]
 	clonePeers := 0
@@ -181,6 +189,14 @@ func ComputePodCompositeReward(fb PodBanditFeedback) float64 {
 func (b *ContextualBanditTuner) ensureMetroArmsLocked(metro string) []*banditArmState {
 	if existing, ok := b.arms[metro]; ok {
 		return existing
+	}
+	if len(b.arms) >= maxBanditMetros {
+		for k := range b.arms {
+			if k != "global" {
+				delete(b.arms, k)
+				break
+			}
+		}
 	}
 	created := []*banditArmState{
 		{armID: "BALANCED_DEFAULT", pulls: 1, meanReward: 0.55, presetDelta: [6]float64{0.28, 0.16, 0.14, 0.10, 0.14, 0.18}},

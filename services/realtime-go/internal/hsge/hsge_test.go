@@ -152,4 +152,27 @@ func TestTenThousandAgentMonteCarloCitySimulationAndMirrorIsolation(t *testing.T
 	if !summary.ApprovedForProduction {
 		t.Fatalf("expected 10,000-agent simulation to pass production approval gate: %+v", summary)
 	}
+
+	// Verify anti-tipoff client projection strips IsPhantomMirrorPod and uses opaque pod IDs
+	coord := hsge.NewHsgeOmegaCoordinator(nil)
+	cell, _ := corecrypto.LatLngToHexCell(30.2672, -97.7431, 8)
+	var trolls []hsge.CollisionCandidate
+	for i := 0; i < 4; i++ {
+		trolls = append(trolls, hsge.CollisionCandidate{
+			FlareID:        fmt.Sprintf("tflr_%d", i),
+			UserID:         fmt.Sprintf("troll_%d", i),
+			CellR8:         cell,
+			MetroCellR5:    "fh3:r5:-262:90",
+			EnqueuedUnixMs: 1764100000000,
+			Features:       hsge.UserRealtimeFeatures{UserID: fmt.Sprintf("troll_%d", i), TrustAura: 10.0},
+		})
+	}
+	_, mirrorPods := coord.MatchBatchIntoPods(trolls, weights, 1764100000000)
+	if len(mirrorPods) != 1 || !mirrorPods[0].IsPhantomMirrorPod {
+		t.Fatalf("expected 1 internal mirror pod, got %+v", mirrorPods)
+	}
+	clientView := hsge.ProjectPodForClient(mirrorPods[0])
+	if clientView.IsPhantomMirrorPod {
+		t.Fatal("ProjectPodForClient leaked IsPhantomMirrorPod=true to troll client!")
+	}
 }

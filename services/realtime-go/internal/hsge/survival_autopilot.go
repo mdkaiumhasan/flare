@@ -7,7 +7,10 @@ import (
 	"github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts"
 )
 
-const interventionCooldownMs int64 = 90 * 1000
+const (
+	interventionCooldownMs int64 = 90 * 1000
+	maxSurvivalPods        int   = 10000
+)
 
 var cosmicIcebreakerBank = map[string][]string{
 	"study": {
@@ -98,6 +101,21 @@ func (a *CoxSurvivalAutopilot) EvaluateAndIntervene(
 
 	if last, ok := a.lastInterventionMs[tel.PodID]; ok && nowUnixMs-last < interventionCooldownMs {
 		return contracts.SurvivalInterventionEvent{}, false
+	}
+	if _, exists := a.lastInterventionMs[tel.PodID]; !exists && len(a.lastInterventionMs) >= maxSurvivalPods {
+		for k, ts := range a.lastInterventionMs {
+			if nowUnixMs-ts > 3600_000 {
+				delete(a.lastInterventionMs, k)
+				delete(a.promptRotationCursor, k)
+			}
+		}
+		if len(a.lastInterventionMs) >= maxSurvivalPods {
+			for k := range a.lastInterventionMs {
+				delete(a.lastInterventionMs, k)
+				delete(a.promptRotationCursor, k)
+				break
+			}
+		}
 	}
 	a.lastInterventionMs[tel.PodID] = nowUnixMs
 

@@ -1,17 +1,27 @@
 package hsge
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"math"
-	"math/rand"
+	mrand "math/rand"
 	"sort"
+	"strings"
+	"sync"
 
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/cache"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/pkg/corecrypto"
 )
 
-// HsgeOmegaCoordinator unifies all 10 proprietary cores of `HSGE-OMEGA` inside `services/realtime-go`.
+const (
+	maxLiveWaitingQueue = 15000
+	liveQueueTTLMs      = 30 * 1000
+)
+
+// HsgeOmegaCoordinator unifies all 10 proprietary cores of `HSGE-OMEGA` inside `services/realtime-go`,
+// including the live stateful streaming collision queue.
 type HsgeOmegaCoordinator struct {
 	Hawkes    *HawkesReceptivityPredictor
 	Monolith  *MonolithStreamingStore
@@ -20,23 +30,119 @@ type HsgeOmegaCoordinator struct {
 	RaidGuard *SpectralRaidDetector
 	Bandit    *ContextualBanditTuner
 	Nats      *cache.NatsMeshBridge
+
+	queueMu          sync.Mutex
+	authenticWaiting []CollisionCandidate
+	mirrorWaiting    []CollisionCandidate
 }
 
 func NewHsgeOmegaCoordinator(nats *cache.NatsMeshBridge) *HsgeOmegaCoordinator {
 	return &HsgeOmegaCoordinator{
-		Hawkes:    NewHawkesReceptivityPredictor(),
-		Monolith:  NewMonolithStreamingStore(),
-		Solver:    NewSimplicialHypergraphSolver(),
-		Survival:  NewCoxSurvivalAutopilot(),
-		RaidGuard: NewSpectralRaidDetector(),
-		Bandit:    NewContextualBanditTuner(),
-		Nats:      nats,
+		Hawkes:           NewHawkesReceptivityPredictor(),
+		Monolith:         NewMonolithStreamingStore(),
+		Solver:           NewSimplicialHypergraphSolver(),
+		Survival:         NewCoxSurvivalAutopilot(),
+		RaidGuard:        NewSpectralRaidDetector(),
+		Bandit:           NewContextualBanditTuner(),
+		Nats:             nats,
+		authenticWaiting: make([]CollisionCandidate, 0, 256),
+		mirrorWaiting:    make([]CollisionCandidate, 0, 64),
 	}
 }
 
 func (c *HsgeOmegaCoordinator) PurgeShreddedUser(userID string) {
 	c.Hawkes.PurgeUser(userID)
 	c.Monolith.PurgeUser(userID)
+
+	c.queueMu.Lock()
+	c.authenticWaiting = filterOutCandidateUser(c.authenticWaiting, userID)
+	c.mirrorWaiting = filterOutCandidateUser(c.mirrorWaiting, userID)
+	c.queueMu.Unlock()
+}
+
+// ProjectPodForClient strips internal shadow-ban indicators (IsPhantomMirrorPod) and normalizes
+// synthetic chemistry telemetry so quarantined trolls inspecting WebSocket frames never detect isolation.
+func ProjectPodForClient(pod contracts.CollisionPodRoom) contracts.CollisionPodRoom {
+	projected := pod
+	if projected.IsPhantomMirrorPod {
+		projected.IsPhantomMirrorPod = false
+		if projected.HypergraphChemistryScore < 0.74 {
+			projected.HypergraphChemistryScore = 0.78
+		}
+	}
+	return projected
+}
+
+// EnqueueAndTryMatch ingests a validated live Flare drop into the streaming HSGE-OMEGA queue,
+// routes bad actors into opaque Phantom Mirror-Pods, and triggers instant 4..7 person collision
+// as soon as compatible liquidity forms in the Elastic FH3 Ring.
+func (c *HsgeOmegaCoordinator) EnqueueAndTryMatch(
+	cand CollisionCandidate,
+	nowUnixMs int64,
+) []contracts.CollisionPodRoom {
+	assess := c.RaidGuard.AssessCandidate(cand, nowUnixMs)
+	weights := SanitizeAndNormalizeWeights(c.Monolith.GetMetroWeights(cand.MetroCellR5))
+
+	c.queueMu.Lock()
+	defer c.queueMu.Unlock()
+
+	cutoff := nowUnixMs - liveQueueTTLMs
+	c.authenticWaiting = pruneAndDedupQueue(c.authenticWaiting, cand.UserID, cutoff)
+	c.mirrorWaiting = pruneAndDedupQueue(c.mirrorWaiting, cand.UserID, cutoff)
+
+	if assess.RouteToPhantomMirror {
+		if len(c.mirrorWaiting) < maxLiveWaitingQueue {
+			c.mirrorWaiting = append(c.mirrorWaiting, cand)
+		}
+		if len(c.mirrorWaiting) >= MinPodParticipants {
+			pods := buildPhantomMirrorPods(c.mirrorWaiting[:MinPodParticipants], weights, nowUnixMs)
+			c.mirrorWaiting = append([]CollisionCandidate(nil), c.mirrorWaiting[MinPodParticipants:]...)
+			return pods
+		}
+		return nil
+	}
+
+	if len(c.authenticWaiting) < maxLiveWaitingQueue {
+		c.authenticWaiting = append(c.authenticWaiting, cand)
+	}
+
+	var formed []contracts.CollisionPodRoom
+	// Try matching oldest anchors first (fair FIFO + widest elastic ring allowance), then newest anchor
+	for len(c.authenticWaiting) >= MinPodParticipants {
+		matchedAny := false
+		for idx := 0; idx < len(c.authenticWaiting); idx++ {
+			anchor := c.authenticWaiting[idx]
+			pool, matchedRing := SelectElasticLiquidityPool(anchor, c.authenticWaiting, nowUnixMs)
+			if len(pool) < MinPodParticipants {
+				continue
+			}
+			targetSize := chooseRemainderSafePodSize(len(pool))
+			solved, ok := c.Solver.SolveOptimalPod(anchor, pool, matchedRing, weights, targetSize)
+			if !ok {
+				continue
+			}
+			pod := toCollisionPodRoom(newOpaquePodID(), solved, false, weights, nowUnixMs)
+			formed = append(formed, pod)
+
+			consumed := make(map[string]struct{}, len(solved.Members))
+			for _, m := range solved.Members {
+				consumed[m.UserID] = struct{}{}
+			}
+			kept := c.authenticWaiting[:0]
+			for _, w := range c.authenticWaiting {
+				if _, used := consumed[w.UserID]; !used {
+					kept = append(kept, w)
+				}
+			}
+			c.authenticWaiting = append([]CollisionCandidate(nil), kept...)
+			matchedAny = true
+			break
+		}
+		if !matchedAny {
+			break
+		}
+	}
+	return formed
 }
 
 // MatchBatchIntoPods partitions authentic vs troll/raid candidates, routes trolls strictly into
@@ -92,7 +198,7 @@ func (c *HsgeOmegaCoordinator) solveAuthenticPopulation(
 		}
 
 		podSeq++
-		pod := toCollisionPodRoom(fmt.Sprintf("pod_live_%d_%d", nowUnixMs, podSeq), solved, false, weights, nowUnixMs)
+		pod := toCollisionPodRoom(newOpaquePodID(), solved, false, weights, nowUnixMs)
 		pods = append(pods, pod)
 
 		matchedSet := make(map[string]struct{}, len(solved.Members))
@@ -131,7 +237,7 @@ func RunMonteCarloCitySimulation(
 		simulationID = "sim_city_twin"
 	}
 
-	rng := rand.New(rand.NewSource(seed))
+	rng := mrand.New(mrand.NewSource(seed))
 	nowUnixMs := int64(1764100000000)
 
 	// District hubs across Austin, Toronto, NYC, and sparse suburbs
@@ -359,8 +465,9 @@ func buildPhantomMirrorPods(
 		if ttlSec <= 0 {
 			ttlSec = 2700
 		}
+		// Opaque pod ID (never "pod_mirror_") so bad actors cannot detect shadow quarantine!
 		out = append(out, contracts.CollisionPodRoom{
-			PodId:                    fmt.Sprintf("pod_mirror_%d_%d", nowUnixMs, seq),
+			PodId:                    newOpaquePodID(),
 			State:                    contracts.POD_LIFECYCLE_STATE_ACTIVE,
 			SpatialCellId:            slice[0].CellR8.CellID,
 			MatchedRing:              contracts.SPATIAL_RING_METRO,
@@ -427,7 +534,7 @@ func assignArchetypeDistribution(idx int) contracts.SocialRoleArchetype {
 	}
 }
 
-func randomUnitVec(rng *rand.Rand, dim int) []float64 {
+func randomUnitVec(rng *mrand.Rand, dim int) []float64 {
 	v := make([]float64, dim)
 	normSq := 0.0
 	for i := 0; i < dim; i++ {
@@ -444,6 +551,33 @@ func randomUnitVec(rng *rand.Rand, dim int) []float64 {
 		v[i] *= inv
 	}
 	return v
+}
+
+func newOpaquePodID() string {
+	var b [10]byte
+	_, _ = rand.Read(b[:])
+	return "pod_" + hex.EncodeToString(b[:])
+}
+
+func filterOutCandidateUser(list []CollisionCandidate, userID string) []CollisionCandidate {
+	kept := list[:0]
+	for _, c := range list {
+		if !strings.EqualFold(c.UserID, userID) {
+			kept = append(kept, c)
+		}
+	}
+	return append([]CollisionCandidate(nil), kept...)
+}
+
+func pruneAndDedupQueue(list []CollisionCandidate, replaceUserID string, cutoffUnixMs int64) []CollisionCandidate {
+	kept := list[:0]
+	for _, c := range list {
+		if c.EnqueuedUnixMs < cutoffUnixMs || c.UserID == replaceUserID {
+			continue
+		}
+		kept = append(kept, c)
+	}
+	return append([]CollisionCandidate(nil), kept...)
 }
 
 func percentileSorted(sorted []float64, q float64) float64 {
