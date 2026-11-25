@@ -1,0 +1,14 @@
+# FLARE Enterprise PostgreSQL 17 + PostGIS 3.5 + pgvector 0.8.0
+FROM postgis/postgis:17-3.5-alpine
+
+RUN apk add --no-cache --virtual .build-deps \
+      git \
+      build-base \
+      clang19 \
+      llvm19 \
+    && git clone --branch v0.8.0 --depth 1 https://github.com/pgvector/pgvector.git /tmp/pgvector \
+    && cd /tmp/pgvector \
+    && make OPTFLAGS="" \
+    && make install \
+    && rm -rf /tmp/pgvector \
+    && apk del .build-deps

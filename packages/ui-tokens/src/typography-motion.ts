@@ -17,6 +17,26 @@ export const FLARE_RADII_PX = {
   pill: 9999,
 } as const;
 
+export const FLARE_BREAKPOINTS_PX = {
+  mobileSm: 360,
+  mobileLg: 430,
+  tablet: 768,
+  desktop: 1024,
+  overwatchWide: 1440,
+  overwatchUltrawide: 1920,
+} as const;
+
+export const FLARE_Z_INDEX = {
+  radarCanvas: 1,
+  capsuleOverlay: 10,
+  floatingDock: 20,
+  podDrawer: 30,
+  showdownTakeover: 40,
+  commandPalette: 50,
+  nuclearTwoKeyModal: 60,
+  alibiIncomingCall: 100,
+} as const;
+
 export const FLARE_TYPOGRAPHY = {
   fontFamilySans: "'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif",
   fontFamilyMono: "'Geist Mono', 'JetBrains Mono', 'SF Mono', monospace",

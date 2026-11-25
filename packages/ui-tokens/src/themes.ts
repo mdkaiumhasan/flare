@@ -18,6 +18,8 @@ export interface FlareSemanticTheme {
     readonly accentPrimary: string;
     readonly accentPrimaryForeground: string;
     readonly accentTelemetry: string;
+    readonly accentShowdown: string;
+    readonly accentShowdownForeground: string;
     readonly statusSafe: string;
     readonly statusWarning: string;
     readonly statusDanger: string;
@@ -45,6 +47,8 @@ export const OBSIDIAN_CARBON_NIGHT: FlareSemanticTheme = {
     accentPrimary: '#F95A2C',
     accentPrimaryForeground: '#FFFFFF',
     accentTelemetry: '#0EA5E9',
+    accentShowdown: '#9333EA',
+    accentShowdownForeground: '#FFFFFF',
     statusSafe: '#10B981',
     statusWarning: '#F59E0B',
     statusDanger: '#EF4444',
@@ -72,6 +76,8 @@ export const ALABASTER_PRECISION_DAY: FlareSemanticTheme = {
     accentPrimary: '#C23B12',
     accentPrimaryForeground: '#FFFFFF',
     accentTelemetry: '#0284C7',
+    accentShowdown: '#7E22CE',
+    accentShowdownForeground: '#FFFFFF',
     statusSafe: '#059669',
     statusWarning: '#D97706',
     statusDanger: '#DC2626',
@@ -99,6 +105,8 @@ export const OVERWATCH_TACTICAL_NIGHT: FlareSemanticTheme = {
     accentPrimary: '#10B981',
     accentPrimaryForeground: '#05070B',
     accentTelemetry: '#38BDF8',
+    accentShowdown: '#A855F7',
+    accentShowdownForeground: '#FFFFFF',
     statusSafe: '#10B981',
     statusWarning: '#FBBF24',
     statusDanger: '#F43F5E',
@@ -126,6 +134,8 @@ export const OVERWATCH_TACTICAL_DAY: FlareSemanticTheme = {
     accentPrimary: '#047857',
     accentPrimaryForeground: '#FFFFFF',
     accentTelemetry: '#0369A1',
+    accentShowdown: '#6B21A8',
+    accentShowdownForeground: '#FFFFFF',
     statusSafe: '#047857',
     statusWarning: '#B45309',
     statusDanger: '#BE123C',
@@ -160,6 +170,8 @@ export function themeToCssVariables(theme: FlareSemanticTheme): Record<string, s
     '--flare-accent-primary': theme.colors.accentPrimary,
     '--flare-accent-primary-fg': theme.colors.accentPrimaryForeground,
     '--flare-accent-telemetry': theme.colors.accentTelemetry,
+    '--flare-accent-showdown': theme.colors.accentShowdown,
+    '--flare-accent-showdown-fg': theme.colors.accentShowdownForeground,
     '--flare-status-safe': theme.colors.statusSafe,
     '--flare-status-warning': theme.colors.statusWarning,
     '--flare-status-danger': theme.colors.statusDanger,
@@ -184,9 +196,6 @@ export function relativeLuminanceHex(hexColor: string): number {
   return 0.2126 * channelLuminance(r) + 0.7152 * channelLuminance(g) + 0.0722 * channelLuminance(b);
 }
 
-/**
- * Computes WCAG 2.1 contrast ratio between two hex colors (range 1.0 to 21.0).
- */
 export function wcagContrastRatio(hexA: string, hexB: string): number {
   const l1 = relativeLuminanceHex(hexA);
   const l2 = relativeLuminanceHex(hexB);

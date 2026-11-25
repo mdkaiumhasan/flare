@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  AlibiPersona,
   FlareMediaModality,
+  ModerationRiskLevel,
   NuclearApprovalStatus,
   OrbitTier,
   PodLifecycleState,
@@ -11,7 +13,11 @@ import {
   ThemePolarity,
 } from './index.js';
 
-test('canonical protobuf enums expose deterministic wire codes', () => {
+interface ZeroEmojiModule {
+  scanTextForEmojiViolations: (source: string, path?: string) => ReadonlyArray<{ file: string }>;
+}
+
+test('canonical protobuf enums including AI worker contracts expose deterministic wire codes', () => {
   assert.equal(ThemePolarity.THEME_POLARITY_NIGHT_OBSIDIAN, 1);
   assert.equal(ThemePolarity.THEME_POLARITY_DAY_ALABASTER, 2);
   assert.equal(SpatialRing.SPATIAL_RING_CAMPUS_EDU, 3);
@@ -21,4 +27,19 @@ test('canonical protobuf enums expose deterministic wire codes', () => {
   assert.equal(OrbitTier.ORBIT_TIER_INNER_ORBIT, 3);
   assert.equal(StaffRole.STAFF_ROLE_FOUNDER_SOVEREIGN, 1);
   assert.equal(NuclearApprovalStatus.NUCLEAR_APPROVAL_STATUS_PENDING_SECOND_KEY, 1);
+  assert.equal(ModerationRiskLevel.MODERATION_RISK_LEVEL_SELF_HARM_CRISIS_SUPPORT, 5);
+  assert.equal(AlibiPersona.ALIBI_PERSONA_LOCKED_OUT_ROOMMATE, 2);
+});
+
+test('zero-emoji scanner catches pictographs, dingbats, and regional flag indicators', async () => {
+  const scannerUrl = new URL('../../../scripts/lint-zero-emoji.mjs', import.meta.url).href;
+  const { scanTextForEmojiViolations } = (await import(scannerUrl)) as ZeroEmojiModule;
+  const fireEmoji = String.fromCodePoint(0x1f525);
+  const boltEmoji = String.fromCodePoint(0x26a1);
+  const usFlag = String.fromCodePoint(0x1f1fa, 0x1f1f8);
+
+  assert.equal(scanTextForEmojiViolations('const clean = "Lucide SVG";').length, 0);
+  assert.ok(scanTextForEmojiViolations(`const bad = "${fireEmoji}";`).length >= 1);
+  assert.ok(scanTextForEmojiViolations(`const bad2 = "${boltEmoji}";`).length >= 1);
+  assert.ok(scanTextForEmojiViolations(`const flag = "${usFlag}";`).length >= 1);
 });

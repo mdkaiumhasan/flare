@@ -41,10 +41,6 @@ export type FlareIconName =
   | 'merkle-audit'
   | 'kill-switch';
 
-/**
- * Canonical mapping from FLARE domain semantics to Lucide & Phosphor professional vector icons.
- * Enforces 0% emoji usage across Mobile (React Native), Web (Next.js), and Sovereign Overwatch.
- */
 export const FLARE_ICON_REGISTRY: Readonly<Record<FlareIconName, EnterpriseIconDescriptor>> = {
   'flare-emit': {
     semanticId: 'flare-emit',
@@ -274,4 +270,40 @@ export const FLARE_ICON_REGISTRY: Readonly<Record<FlareIconName, EnterpriseIconD
 
 export function getEnterpriseIconSpec(name: FlareIconName): EnterpriseIconDescriptor {
   return FLARE_ICON_REGISTRY[name];
+}
+
+export interface IconRenderBindingProps {
+  readonly name: FlareIconName;
+  readonly size?: OpticalIconSize;
+  readonly active?: boolean;
+  readonly library?: IconLibrarySource;
+  readonly color?: string;
+}
+
+export interface ResolvedIconRenderPlan {
+  readonly library: IconLibrarySource;
+  readonly componentName: string;
+  readonly size: OpticalIconSize;
+  readonly strokeWidth: 1.5 | 1.75 | 2.0;
+  readonly phosphorWeight: PhosphorWeight;
+  readonly ariaLabel: string;
+}
+
+/**
+ * Resolves exact component props for unified <FlareIcon /> wrappers in React (Next.js)
+ * and React Native (Expo), switching cleanly between Lucide stroke icons and Phosphor active weights.
+ */
+export function resolveFlareIconRenderPlan(
+  props: IconRenderBindingProps,
+): ResolvedIconRenderPlan {
+  const spec = FLARE_ICON_REGISTRY[props.name];
+  const library = props.library ?? (props.active ? 'phosphor' : 'lucide');
+  return {
+    library,
+    componentName: library === 'lucide' ? spec.lucideComponent : spec.phosphorComponent,
+    size: props.size ?? 18,
+    strokeWidth: spec.defaultStrokeWidth,
+    phosphorWeight: props.active ? spec.activeWeight : 'regular',
+    ariaLabel: spec.description,
+  };
 }

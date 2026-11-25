@@ -2,7 +2,9 @@ name: flare-enterprise
 
 services:
   postgres:
-    image: postgis/postgis:17-3.5-alpine
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
     container_name: flare-postgres
     restart: unless-stopped
     environment:
@@ -104,6 +106,11 @@ services:
       - "7882:7882/udp"
     volumes:
       - ./config/livekit.yaml:/etc/livekit.yaml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7880 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   minio:
     image: minio/minio:RELEASE.2025-02-18T16-25-55Z
@@ -119,24 +126,27 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  minio-init:
+  minio-ephemeral-enforcer:
     image: minio/mc:RELEASE.2025-02-15T10-36-16Z
-    container_name: flare-minio-init
+    container_name: flare-minio-enforcer
+    restart: unless-stopped
     depends_on:
       minio:
         condition: service_healthy
     entrypoint: >
       /bin/sh -c "
-      mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD};
-      mc mb --ignore-existing local/flare-ephemeral-pods;
-      mc mb --ignore-existing local/flare-constellation-vault;
-      mc ilm rule add --expire-days 1 local/flare-ephemeral-pods || true;
-      exit 0;
+      mc alias set local http://minio:9000 \"$${MINIO_ROOT_USER}\" \"$${MINIO_ROOT_PASSWORD}\" &&
+      mc mb --ignore-existing local/flare-ephemeral-pods &&
+      mc mb --ignore-existing local/flare-constellation-vault &&
+      while true; do
+        mc rm --recursive --force --older-than 2h local/flare-ephemeral-pods >/dev/null 2>&1 || true;
+        sleep 120;
+      done
       "
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:-flare_minio_root}
@@ -171,18 +181,29 @@ services:
       - "9090:9090"
     volumes:
       - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/healthy || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   grafana:
     image: grafana/grafana:11.5.2
     container_name: flare-grafana
     restart: unless-stopped
     depends_on:
-      - prometheus
+      prometheus:
+        condition: service_healthy
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: flare_grafana_dev_change_me
     ports:
       - "3005:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres_data:

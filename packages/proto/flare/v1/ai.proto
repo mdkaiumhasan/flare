@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package flare.v1;
+
+option go_package = "github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts;contracts";
+
+enum ModerationRiskLevel {
+  MODERATION_RISK_LEVEL_UNSPECIFIED = 0;
+  MODERATION_RISK_LEVEL_CLEAN = 1;
+  MODERATION_RISK_LEVEL_LOW_FRICTION_WARN = 2;
+  MODERATION_RISK_LEVEL_AUTO_MUTE_TOXIC = 3;
+  MODERATION_RISK_LEVEL_CRITICAL_BLOCK = 4;
+  MODERATION_RISK_LEVEL_SELF_HARM_CRISIS_SUPPORT = 5;
+}
+
+enum AlibiPersona {
+  ALIBI_PERSONA_UNSPECIFIED = 0;
+  ALIBI_PERSONA_CONCERNED_MOM = 1;
+  ALIBI_PERSONA_LOCKED_OUT_ROOMMATE = 2;
+  ALIBI_PERSONA_URGENT_TEAM_LEAD = 3;
+}
+
+message StateTensorInferenceRequest {
+  string request_id = 1;
+  string user_id = 2;
+  string raw_text = 3;
+  string audio_ephemeral_key = 4;
+  double keystroke_arousal_hint = 5;
+  string local_weather_code = 6;
+  int32 local_hour_24 = 7;
+}
+
+message ModerationScanRequest {
+  string scan_id = 1;
+  string pod_id = 2;
+  string user_id = 3;
+  string text_content = 4;
+  string audio_transcript = 5;
+  bool on_device_nsfw_flag = 6;
+}
+
+message ModerationVerdict {
+  string scan_id = 1;
+  ModerationRiskLevel risk_level = 2;
+  double toxicity_probability = 3;
+  string triggered_policy_code = 4;
+  bool mute_livekit_track = 5;
+  bool provide_crisis_helpline = 6;
+  int64 evaluated_at_unix_ms = 7;
+}
+
+message OracleNlQueryRequest {
+  string query_id = 1;
+  string staff_id = 2;
+  string prompt_text = 3;
+  string preferred_locale = 4;
+  string target_metro_filter = 5;
+}
+
+message OracleNlQueryResponse {
+  string query_id = 1;
+  string generated_readonly_sql = 2;
+  string executive_summary = 3;
+  string recommended_action_code = 4;
+  double confidence_score = 5;
+  int64 execution_latency_ms = 6;
+}
+
+message AlibiVoiceSessionRequest {
+  string session_id = 1;
+  string user_id = 2;
+  AlibiPersona persona = 3;
+  int32 delay_seconds = 4;
+  string caller_display_label = 5;
+}

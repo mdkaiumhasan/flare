@@ -52,9 +52,11 @@ message TwoKeyNuclearDirective {
   string action_code = 2;
   string target_scope = 3;
   string initiator_staff_id = 4;
-  string initiator_passkey_sig = 5;
-  string cosigner_staff_id = 6;
-  string cosigner_passkey_sig = 7;
-  int32 status = 8;
-  int64 expires_at_unix_ms = 9;
+  StaffRole initiator_role = 5;
+  string initiator_passkey_sig = 6;
+  string cosigner_staff_id = 7;
+  StaffRole cosigner_role = 8;
+  string cosigner_passkey_sig = 9;
+  NuclearApprovalStatus status = 10;
+  int64 expires_at_unix_ms = 11;
 }

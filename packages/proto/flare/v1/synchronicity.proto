@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package flare.v1;
 
+import "flare/v1/common.proto";
+
 option go_package = "github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts;contracts";
 
 enum FlareMediaModality {
@@ -29,8 +31,8 @@ message HumanStateTensor {
   repeated double semantic_embedding = 2;
   AffectiveCircumplex affective = 3;
   AcousticProsodyVector prosody = 4;
-  int32 pragmatic_tone = 5;
-  int32 role_archetype = 6;
+  PragmaticTone pragmatic_tone = 5;
+  SocialRoleArchetype role_archetype = 6;
   string active_track_isrc = 7;
   int32 active_track_offset_sec = 8;
   int64 computed_at_unix_ms = 9;
@@ -39,11 +41,11 @@ message HumanStateTensor {
 message FlareDropSubmission {
   string flare_id = 1;
   string user_id = 2;
-  int32 modality = 3;
+  FlareMediaModality modality = 3;
   string live_text = 4;
   string ephemeral_media_key = 5;
   string spatial_cell_id = 6;
-  int32 requested_ring = 7;
+  SpatialRing requested_ring = 7;
   string campus_domain = 8;
   int64 submitted_at_unix_ms = 9;
 }

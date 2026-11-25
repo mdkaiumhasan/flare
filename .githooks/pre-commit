@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+
+node scripts/lint-zero-emoji.mjs
+node packages/proto/scripts/generate-contracts.mjs --check

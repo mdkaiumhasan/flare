@@ -1,6 +1,8 @@
 package corecrypto
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -10,36 +12,84 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
+	"strconv"
+	"strings"
 )
 
-// RoundHalfUp matches JavaScript Math.floor(x + 0.5) across IEEE-754 float64 values
-// so TypeScript and Go produce bit-for-bit identical axial hex coordinates.
 func RoundHalfUp(x float64) int64 {
 	return int64(math.Floor(x + 0.5))
 }
 
 type HexCell struct {
-	CellID     string  `json:"cellId"`
-	Resolution int     `json:"resolution"`
-	Q          int64   `json:"q"`
-	R          int64   `json:"r"`
-	Hash64     uint64  `json:"hash64"`
+	CellID     string `json:"cellId"`
+	Resolution int    `json:"resolution"`
+	Q          int64  `json:"q"`
+	R          int64  `json:"r"`
+	Hash64     uint64 `json:"hash64"`
+	Hash64Hex  string `json:"hash64Hex"`
 }
 
-func edgeMetersForResolution(resolution int) (float64, error) {
+type GeoPoint struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+}
+
+var cellIDPattern = regexp.MustCompile(`^fh3:r(\d+):(-?\d+):(-?\d+)$`)
+
+func EdgeMetersForResolution(resolution int) (float64, error) {
 	if resolution < 4 || resolution > 12 {
 		return 0, errors.New("resolution must be between 4 and 12")
 	}
 	return 25000.0 / math.Pow(2.0, float64(resolution-5)), nil
 }
 
-// LatLngToHexCell projects WGS84 coordinates onto FLARE's deterministic axial hexagonal grid.
-// Raw GPS coordinates are discarded after indexing to guarantee CCPA/PIPEDA spatial minimization.
+func FormatHexCellID(resolution int, q, r int64) string {
+	return fmt.Sprintf("fh3:r%d:%d:%d", resolution, q, r)
+}
+
+func CellIDToUint64(cellID string) (uint64, string) {
+	sum := sha256.Sum256([]byte(cellID))
+	return binary.BigEndian.Uint64(sum[:8]), hex.EncodeToString(sum[:8])
+}
+
+func ParseHexCellID(cellID string) (HexCell, error) {
+	matches := cellIDPattern.FindStringSubmatch(strings.TrimSpace(cellID))
+	if len(matches) != 4 {
+		return HexCell{}, fmt.Errorf("malformed FH3 cell identifier: %s", cellID)
+	}
+	res, err := strconv.Atoi(matches[1])
+	if err != nil {
+		return HexCell{}, err
+	}
+	if _, err := EdgeMetersForResolution(res); err != nil {
+		return HexCell{}, err
+	}
+	q, err := strconv.ParseInt(matches[2], 10, 64)
+	if err != nil {
+		return HexCell{}, err
+	}
+	r, err := strconv.ParseInt(matches[3], 10, 64)
+	if err != nil {
+		return HexCell{}, err
+	}
+	canonical := FormatHexCellID(res, q, r)
+	h64, hHex := CellIDToUint64(canonical)
+	return HexCell{
+		CellID:     canonical,
+		Resolution: res,
+		Q:          q,
+		R:          r,
+		Hash64:     h64,
+		Hash64Hex:  hHex,
+	}, nil
+}
+
 func LatLngToHexCell(lat, lng float64, resolution int) (HexCell, error) {
 	if lat < -85.0 || lat > 85.0 || lng < -180.0 || lng > 180.0 {
 		return HexCell{}, errors.New("coordinates out of valid spatial bounds")
 	}
-	edgeMeters, err := edgeMetersForResolution(resolution)
+	edgeMeters, err := EdgeMetersForResolution(resolution)
 	if err != nil {
 		return HexCell{}, err
 	}
@@ -67,25 +117,58 @@ func LatLngToHexCell(lat, lng float64, resolution int) (HexCell, error) {
 	}
 
 	cellID := FormatHexCellID(resolution, rq, rr)
+	h64, hHex := CellIDToUint64(cellID)
 	return HexCell{
 		CellID:     cellID,
 		Resolution: resolution,
 		Q:          rq,
 		R:          rr,
-		Hash64:     CellIDToUint64(cellID),
+		Hash64:     h64,
+		Hash64Hex:  hHex,
 	}, nil
 }
 
-func FormatHexCellID(resolution int, q, r int64) string {
-	return fmt.Sprintf("fh3:r%d:%d:%d", resolution, q, r)
+func HexCellToCenterLatLng(cell HexCell) (GeoPoint, error) {
+	edgeMeters, err := EdgeMetersForResolution(cell.Resolution)
+	if err != nil {
+		return GeoPoint{}, err
+	}
+	yMeters := 1.5 * edgeMeters * float64(cell.R)
+	xMeters := math.Sqrt(3.0) * edgeMeters * (float64(cell.Q) + 0.5*float64(cell.R))
+
+	lat := math.Max(-85.0, math.Min(85.0, yMeters/111320.0))
+	cosLat := math.Max(0.05, math.Cos(lat*math.Pi/180.0))
+	lng := math.Max(-180.0, math.Min(180.0, xMeters/(111320.0*cosLat)))
+
+	return GeoPoint{
+		Lat: math.Round(lat*1e6) / 1e6,
+		Lng: math.Round(lng*1e6) / 1e6,
+	}, nil
 }
 
-func CellIDToUint64(cellID string) uint64 {
-	sum := sha256.Sum256([]byte(cellID))
-	return binary.BigEndian.Uint64(sum[:8])
+func HexCellBoundaryVertices(cell HexCell) ([]GeoPoint, error) {
+	edgeMeters, err := EdgeMetersForResolution(cell.Resolution)
+	if err != nil {
+		return nil, err
+	}
+	center, err := HexCellToCenterLatLng(cell)
+	if err != nil {
+		return nil, err
+	}
+	cosLat := math.Max(0.05, math.Cos(center.Lat*math.Pi/180.0))
+	vertices := make([]GeoPoint, 6)
+	for corner := 0; corner < 6; corner++ {
+		angleRad := float64(60*corner-30) * math.Pi / 180.0
+		dx := edgeMeters * math.Cos(angleRad)
+		dy := edgeMeters * math.Sin(angleRad)
+		vertices[corner] = GeoPoint{
+			Lat: math.Round((center.Lat+dy/111320.0)*1e6) / 1e6,
+			Lng: math.Round((center.Lng+dx/(111320.0*cosLat))*1e6) / 1e6,
+		}
+	}
+	return vertices, nil
 }
 
-// HexKRing returns all 1 + 3*k*(k+1) neighboring cells within axial distance k.
 func HexKRing(center HexCell, k int) []HexCell {
 	if k <= 0 {
 		return []HexCell{center}
@@ -100,20 +183,20 @@ func HexKRing(center HexCell, k int) []HexCell {
 			nq := center.Q + dq
 			nr := center.R + dr
 			cid := FormatHexCellID(center.Resolution, nq, nr)
+			h64, hHex := CellIDToUint64(cid)
 			out = append(out, HexCell{
 				CellID:     cid,
 				Resolution: center.Resolution,
 				Q:          nq,
 				R:          nr,
-				Hash64:     CellIDToUint64(cid),
+				Hash64:     h64,
+				Hash64Hex:  hHex,
 			})
 		}
 	}
 	return out
 }
 
-// FuzzCoordinates adds bounded differential-privacy noise within [minRadiusM, maxRadiusM]
-// so map markers never expose exact home or office addresses.
 func FuzzCoordinates(lat, lng, maxJitterMeters float64) (float64, float64, error) {
 	if maxJitterMeters <= 0 {
 		return lat, lng, nil
@@ -131,11 +214,25 @@ func FuzzCoordinates(lat, lng, maxJitterMeters float64) (float64, float64, error
 	dLat := (radius * math.Sin(theta)) / 111320.0
 	cosLat := math.Max(0.2, math.Cos(lat*math.Pi/180.0))
 	dLng := (radius * math.Cos(theta)) / (111320.0 * cosLat)
-	return lat + dLat, lng + dLng, nil
+	return math.Round((lat+dLat)*1e6) / 1e6, math.Round((lng+dLng)*1e6) / 1e6, nil
 }
 
-// ComputeBlindPairToken produces the zero-knowledge intersection token for Double-Blind Open Door
-// and Cosmic Glitch proximity matching. Identical across Go and TypeScript.
+func HaversineDistanceMeters(lat1, lng1, lat2, lng2 float64) float64 {
+	const R = 6371000.0
+	dLat := (lat2 - lat1) * math.Pi / 180.0
+	dLng := (lng2 - lng1) * math.Pi / 180.0
+	a := math.Sin(dLat/2)*math.Sin(dLat/2) +
+		math.Cos(lat1*math.Pi/180.0)*math.Cos(lat2*math.Pi/180.0)*math.Sin(dLng/2)*math.Sin(dLng/2)
+	return 2 * R * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
+}
+
+func DeriveEpochSlot(unixMs int64, windowSeconds int64) int64 {
+	if windowSeconds <= 0 {
+		windowSeconds = 900
+	}
+	return unixMs / (windowSeconds * 1000)
+}
+
 func ComputeBlindPairToken(masterKeyHex string, epochSlot int64, userA, userB, spatialCellID, intentCode string) (string, error) {
 	masterKey, err := hex.DecodeString(masterKeyHex)
 	if err != nil || len(masterKey) < 32 {
@@ -162,8 +259,168 @@ func ConstantTimeTokenEqual(tokenA, tokenB string) bool {
 	return subtle.ConstantTimeCompare([]byte(tokenA), []byte(tokenB)) == 1
 }
 
-// ComputeScarcityResonateWeight implements HSGE-OMEGA Core 5 Nash-Equilibrium anti-gaming.
-// Indiscriminate mass-swipers suffer quadratic signal weight decay down to 0.05.
+type EncryptedConstellationEnvelope struct {
+	Version           string `json:"version"`
+	IvHex             string `json:"ivHex"`
+	AuthTagHex        string `json:"authTagHex"`
+	CiphertextHex     string `json:"ciphertextHex"`
+	WrappedDataKeyHex string `json:"wrappedDataKeyHex"`
+	KeyIvHex          string `json:"keyIvHex"`
+	KeyAuthTagHex     string `json:"keyAuthTagHex"`
+}
+
+func SealConstellationEnvelope(kmsMasterKeyHex, plaintextJSON, associatedPodID string) (EncryptedConstellationEnvelope, error) {
+	masterKey, err := hex.DecodeString(kmsMasterKeyHex)
+	if err != nil || len(masterKey) != 32 {
+		return EncryptedConstellationEnvelope{}, errors.New("kmsMasterKeyHex must be an exact 32-byte key")
+	}
+	dek := make([]byte, 32)
+	dataIv := make([]byte, 12)
+	keyIv := make([]byte, 12)
+	if _, err := rand.Read(dek); err != nil {
+		return EncryptedConstellationEnvelope{}, err
+	}
+	if _, err := rand.Read(dataIv); err != nil {
+		return EncryptedConstellationEnvelope{}, err
+	}
+	if _, err := rand.Read(keyIv); err != nil {
+		return EncryptedConstellationEnvelope{}, err
+	}
+
+	dataBlock, err := aes.NewCipher(dek)
+	if err != nil {
+		return EncryptedConstellationEnvelope{}, err
+	}
+	dataGcm, err := cipher.NewGCM(dataBlock)
+	if err != nil {
+		return EncryptedConstellationEnvelope{}, err
+	}
+	sealedData := dataGcm.Seal(nil, dataIv, []byte(plaintextJSON), []byte(associatedPodID))
+	ctLen := len(sealedData) - dataGcm.Overhead()
+
+	keyBlock, err := aes.NewCipher(masterKey)
+	if err != nil {
+		return EncryptedConstellationEnvelope{}, err
+	}
+	keyGcm, err := cipher.NewGCM(keyBlock)
+	if err != nil {
+		return EncryptedConstellationEnvelope{}, err
+	}
+	sealedKey := keyGcm.Seal(nil, keyIv, dek, []byte(associatedPodID))
+	kLen := len(sealedKey) - keyGcm.Overhead()
+
+	return EncryptedConstellationEnvelope{
+		Version:           "v1",
+		IvHex:             hex.EncodeToString(dataIv),
+		AuthTagHex:        hex.EncodeToString(sealedData[ctLen:]),
+		CiphertextHex:     hex.EncodeToString(sealedData[:ctLen]),
+		WrappedDataKeyHex: hex.EncodeToString(sealedKey[:kLen]),
+		KeyIvHex:          hex.EncodeToString(keyIv),
+		KeyAuthTagHex:     hex.EncodeToString(sealedKey[kLen:]),
+	}, nil
+}
+
+func OpenConstellationEnvelope(kmsMasterKeyHex string, env EncryptedConstellationEnvelope, associatedPodID string) (string, error) {
+	masterKey, err := hex.DecodeString(kmsMasterKeyHex)
+	if err != nil || len(masterKey) != 32 {
+		return "", errors.New("kmsMasterKeyHex must be an exact 32-byte key")
+	}
+	keyIv, err := hex.DecodeString(env.KeyIvHex)
+	if err != nil {
+		return "", err
+	}
+	wrappedDek, err := hex.DecodeString(env.WrappedDataKeyHex)
+	if err != nil {
+		return "", err
+	}
+	keyTag, err := hex.DecodeString(env.KeyAuthTagHex)
+	if err != nil {
+		return "", err
+	}
+
+	keyBlock, err := aes.NewCipher(masterKey)
+	if err != nil {
+		return "", err
+	}
+	keyGcm, err := cipher.NewGCM(keyBlock)
+	if err != nil {
+		return "", err
+	}
+	dek, err := keyGcm.Open(nil, keyIv, append(wrappedDek, keyTag...), []byte(associatedPodID))
+	if err != nil {
+		return "", err
+	}
+
+	dataIv, err := hex.DecodeString(env.IvHex)
+	if err != nil {
+		return "", err
+	}
+	ct, err := hex.DecodeString(env.CiphertextHex)
+	if err != nil {
+		return "", err
+	}
+	dataTag, err := hex.DecodeString(env.AuthTagHex)
+	if err != nil {
+		return "", err
+	}
+	dataBlock, err := aes.NewCipher(dek)
+	if err != nil {
+		return "", err
+	}
+	dataGcm, err := cipher.NewGCM(dataBlock)
+	if err != nil {
+		return "", err
+	}
+	plain, err := dataGcm.Open(nil, dataIv, append(ct, dataTag...), []byte(associatedPodID))
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}
+
+func IssueAttestationChallenge(secretHex, userID string, nowUnixMs int64) (string, error) {
+	secret, err := hex.DecodeString(secretHex)
+	if err != nil || len(secret) < 16 {
+		return "", errors.New("invalid attestation secret")
+	}
+	var nonce [12]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	nonceHex := hex.EncodeToString(nonce[:])
+	payload := fmt.Sprintf("%s:%d:%s", userID, nowUnixMs, nonceHex)
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(payload))
+	sig := hex.EncodeToString(mac.Sum(nil))
+	return fmt.Sprintf("%s:%s", payload, sig), nil
+}
+
+func VerifyAttestationChallenge(secretHex, token, expectedUserID string, maxAgeMs, nowUnixMs int64) bool {
+	secret, err := hex.DecodeString(secretHex)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(token, ":")
+	if len(parts) != 4 {
+		return false
+	}
+	userID, tsRaw, nonce, providedSig := parts[0], parts[1], parts[2], parts[3]
+	if userID == "" || tsRaw == "" || nonce == "" || providedSig == "" || userID != expectedUserID {
+		return false
+	}
+	issuedAt, err := strconv.ParseInt(tsRaw, 10, 64)
+	if err != nil {
+		return false
+	}
+	if nowUnixMs-issuedAt > maxAgeMs || issuedAt-nowUnixMs > 2000 {
+		return false
+	}
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(fmt.Sprintf("%s:%s:%s", userID, tsRaw, nonce)))
+	expectedSig := hex.EncodeToString(mac.Sum(nil))
+	return ConstantTimeTokenEqual(expectedSig, providedSig)
+}
+
 func ComputeScarcityResonateWeight(podsParticipated, resonatesCast int) float64 {
 	const baselineSelectivity = 0.35
 	const penaltyKappa = 28.0
@@ -190,6 +447,79 @@ func ComputeScarcityResonateWeight(podsParticipated, resonatesCast int) float64 
 	return math.Round(weight*10000.0) / 10000.0
 }
 
+type TrustAuraDeltaInput struct {
+	CurrentAura              float64
+	MutualResonatesEarned    int
+	ParticipatedInQuorumLock bool
+	VerifiedIrlShowUp        bool
+	ToxicityFlagsTriggered   int
+	IrlNoShowFlake           bool
+}
+
+func ComputeUpdatedTrustAura(in TrustAuraDeltaInput) (nextAura float64, routeToMirrorQuarantine bool) {
+	score := in.CurrentAura
+	cappedRes := in.MutualResonatesEarned
+	if cappedRes > 3 {
+		cappedRes = 3
+	}
+	score += float64(cappedRes) * 1.4
+	if in.ParticipatedInQuorumLock {
+		score += 2.0
+	}
+	if in.VerifiedIrlShowUp {
+		score += 4.5
+	}
+	if in.IrlNoShowFlake {
+		score -= 8.0
+	}
+	score -= float64(in.ToxicityFlagsTriggered) * 18.0
+
+	clamped := math.Max(0.0, math.Min(100.0, math.Round(score*100.0)/100.0))
+	return clamped, clamped < 25.0
+}
+
+var canadianCampusDomains = map[string]struct{}{
+	"utoronto.ca":      {},
+	"mail.utoronto.ca": {},
+	"mcgill.ca":        {},
+	"mail.mcgill.ca":   {},
+	"ubc.ca":           {},
+	"student.ubc.ca":   {},
+	"uwaterloo.ca":     {},
+	"ualberta.ca":      {},
+	"umontreal.ca":     {},
+	"queensu.ca":       {},
+	"uwo.ca":           {},
+	"mcmaster.ca":      {},
+	"ucalgary.ca":      {},
+	"sfu.ca":           {},
+	"yorku.ca":         {},
+	"concordia.ca":     {},
+	"uottawa.ca":       {},
+	"dal.ca":           {},
+}
+
+func ValidateNorthAmericanCampusEmail(email string) (eligible bool, campusDomain string) {
+	trimmed := strings.ToLower(strings.TrimSpace(email))
+	atIdx := strings.LastIndex(trimmed, "@")
+	if atIdx <= 0 || atIdx == len(trimmed)-1 {
+		return false, ""
+	}
+	domain := trimmed[atIdx+1:]
+	parts := strings.Split(domain, ".")
+	if len(parts) < 2 {
+		return false, ""
+	}
+	root := strings.Join(parts[len(parts)-2:], ".")
+	if strings.HasSuffix(domain, ".edu") {
+		return true, root
+	}
+	if _, ok := canadianCampusDomains[domain]; ok {
+		return true, root
+	}
+	return false, ""
+}
+
 type KeystrokeSample struct {
 	DeltaMs       float64 `json:"deltaMs"`
 	CharsInserted int     `json:"charsInserted"`
@@ -202,7 +532,6 @@ type KinematicsVerdict struct {
 	ArousalScore     float64 `json:"arousalScore"`
 }
 
-// VerifyKeystrokeKinematics rejects clipboard paste bursts and zero-variance automated bot scripts.
 func VerifyKeystrokeKinematics(samples []KeystrokeSample) KinematicsVerdict {
 	if len(samples) < 4 {
 		return KinematicsVerdict{IsAuthenticHuman: false, Reason: "INSUFFICIENT_CADENCE_SAMPLES"}

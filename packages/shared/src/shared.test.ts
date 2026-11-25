@@ -6,12 +6,16 @@ import {
   computeMerkleAuditHash,
   computeScarcityResonateWeight,
   computeUpdatedTrustAura,
+  deriveEpochSlot,
   fuzzCoordinates,
   haversineDistanceMeters,
+  hexCellBoundaryVertices,
+  hexCellToCenterLatLng,
   hexKRing,
   issueAttestationChallenge,
   latLngToHexCell,
   openConstellationEnvelope,
+  parseHexCellId,
   sealConstellationEnvelope,
   validateNorthAmericanCampusEmail,
   verifyAttestationChallenge,
@@ -21,8 +25,25 @@ import {
 
 const MASTER_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
-test('hex spatial grid generates exact k-ring neighbor counts and bounded jitter', () => {
+// Cross-language Golden Test Vectors (must match Go corecrypto_test.go bit-for-bit)
+const GOLDEN_AUSTIN_CELL_R9 = 'fh3:r9:-4191:1437';
+const GOLDEN_BLIND_HMAC = '03720f0b1e8bfc4350a1a036c155090b0be0565e06bd3221fb049bf62f73ca07';
+const GOLDEN_MERKLE_R1_HASH = '6a0ca3858e9c3bd7710a056703bd9bae7c7ced5d43a273d2137544063ffed062';
+
+test('hex spatial grid matches cross-language golden cell ID, inverse center, and 6 vertices', () => {
   const austin = latLngToHexCell(30.2672, -97.7431, 9);
+  assert.equal(austin.cellId, GOLDEN_AUSTIN_CELL_R9);
+
+  const parsed = parseHexCellId(austin.cellId);
+  assert.deepEqual(parsed, austin);
+
+  const center = hexCellToCenterLatLng(austin);
+  const centerErrorMeters = haversineDistanceMeters(30.2672, -97.7431, center.lat, center.lng);
+  assert.ok(centerErrorMeters < 2000, `Expected inverse center within 2km, got ${centerErrorMeters}m`);
+
+  const vertices = hexCellBoundaryVertices(austin);
+  assert.equal(vertices.length, 6);
+
   assert.equal(hexKRing(austin, 1).length, 7);
   assert.equal(hexKRing(austin, 2).length, 19);
 
@@ -31,10 +52,13 @@ test('hex spatial grid generates exact k-ring neighbor counts and bounded jitter
   assert.ok(dist <= 460, `Expected jitter <= 460m, got ${dist}m`);
 });
 
-test('blind pair HMAC is symmetric and envelope encryption authenticates pod AAD', () => {
+test('blind pair HMAC matches cross-language golden digest and envelope encryption authenticates AAD', () => {
+  assert.equal(deriveEpochSlot(1_764_100_000_000, 900), 1960111);
+
   const t1 = computeBlindPairToken(MASTER_KEY, 492001, 'usr_alice', 'usr_bob', 'fh3:r8:-3005:719', 'COFFEE_90M');
   const t2 = computeBlindPairToken(MASTER_KEY, 492001, 'usr_bob', 'usr_alice', 'fh3:r8:-3005:719', 'COFFEE_90M');
   assert.equal(t1, t2);
+  assert.equal(t1, GOLDEN_BLIND_HMAC);
 
   const secretPayload = JSON.stringify({ weather: 'Rain 52F', track: 'White Ferrari' });
   const env = sealConstellationEnvelope(MASTER_KEY, secretPayload, 'pod_atx_991');
@@ -68,9 +92,9 @@ test('keystroke kinematics blocks paste and bots while attestation challenge enf
   assert.equal(verifyAttestationChallenge(MASTER_KEY, challenge, 'usr_1', 15000, 1_700_000_020_000), false);
 });
 
-test('scarcity game theory penalizes blind swipers and quarantines toxic aura', () => {
+test('scarcity game theory matches golden vector and quarantines low trust aura', () => {
   assert.equal(computeScarcityResonateWeight(30, 7), 1.0);
-  assert.ok(computeScarcityResonateWeight(100, 100) < 0.1);
+  assert.equal(computeScarcityResonateWeight(100, 100), 0.0824);
 
   const aura = computeUpdatedTrustAura({
     currentAura: 38,
@@ -80,10 +104,11 @@ test('scarcity game theory penalizes blind swipers and quarantines toxic aura', 
     toxicityFlagsTriggered: 1,
     irlNoShowFlake: false,
   });
+  assert.equal(aura.nextAura, 20);
   assert.equal(aura.routeToMirrorQuarantine, true);
 });
 
-test('merkle audit chain detects tampering and validates US/Canadian campus emails', () => {
+test('merkle audit chain matches golden hash and detects tampering', () => {
   const r1Base = {
     sequence: 1,
     timestampUnixMs: 1764100000000,
@@ -96,6 +121,7 @@ test('merkle audit chain detects tampering and validates US/Canadian campus emai
     prevHash: GENESIS_AUDIT_HASH,
   };
   const r1 = { ...r1Base, entryHash: computeMerkleAuditHash(r1Base) };
+  assert.equal(r1.entryHash, GOLDEN_MERKLE_R1_HASH);
   assert.deepEqual(verifyMerkleAuditChain([r1]), { valid: true, tamperedIndex: -1 });
   assert.deepEqual(
     verifyMerkleAuditChain([{ ...r1, targetScope: 'metro:us-nyc' }]),

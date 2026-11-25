@@ -1,83 +1,127 @@
 #!/usr/bin/env node
 /**
- * FLARE Enterprise UI Governance — Strict Zero-Emoji Scanner
- * Enforces 0% emoji characters across all production TypeScript, TSX, CSS, Proto, and Go files.
- * All iconography MUST use @flare/ui-tokens unified Lucide / Phosphor vector components.
+ * FLARE Enterprise UI Governance — Strict Zero-Emoji Scanner (v2 Subatomic Hardened)
+ * Blocks Extended_Pictographic, Emoji_Presentation, and Regional_Indicator (flag) sequences
+ * across apps, services, packages, and scripts.
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT_DIR = process.cwd();
-const TARGET_DIRS = ['apps', 'services', 'packages'];
-const CHECKED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.css', '.go', '.proto']);
-const IGNORED_DIRS = new Set(['node_modules', 'dist', '.next', '.turbo', '.expo', 'coverage', '.git']);
+const TARGET_DIRS = ['apps', 'services', 'packages', 'scripts'];
+const CHECKED_EXTENSIONS = new Set([
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.css',
+  '.html',
+  '.go',
+  '.proto',
+]);
+const IGNORED_DIRS = new Set([
+  'node_modules',
+  'dist',
+  '.next',
+  '.turbo',
+  '.expo',
+  'coverage',
+  '.git',
+]);
 
-// Matches Extended_Pictographic Unicode emoji sequences while allowing standard ASCII/box-drawing/math symbols
-const EMOJI_REGEX = /\p{Extended_Pictographic}/gu;
+const EMOJI_SEQUENCE_REGEX =
+  /(\p{Extended_Pictographic}|\p{Emoji_Presentation}|\p{Regional_Indicator})/gu;
 
-/** @type {Array<{file: string, line: number, column: number, char: string, snippet: string}>} */
-const violations = [];
+const ALLOWED_NON_EMOJI_CODEPOINTS = new Set([
+  0x00a9, // copyright
+  0x00ae, // registered
+  0x2122, // trademark
+]);
 
 /**
- * @param {string} dirPath
+ * Scans arbitrary source text and returns any disallowed emoji occurrences.
+ * @param {string} sourceText
+ * @param {string} virtualPath
  */
-function walkDirectory(dirPath) {
-  let entries;
-  try {
-    entries = readdirSync(dirPath);
-  } catch {
-    return;
-  }
+export function scanTextForEmojiViolations(sourceText, virtualPath = '<inline>') {
+  /** @type {Array<{file: string, line: number, column: number, char: string, snippet: string}>} */
+  const found = [];
+  const lines = sourceText.split(/\r?\n/);
 
-  for (const entry of entries) {
-    if (IGNORED_DIRS.has(entry)) continue;
-    const fullPath = join(dirPath, entry);
-    const st = statSync(fullPath);
-
-    if (st.isDirectory()) {
-      walkDirectory(fullPath);
-      continue;
+  for (let idx = 0; idx < lines.length; idx++) {
+    const lineText = lines[idx] ?? '';
+    EMOJI_SEQUENCE_REGEX.lastIndex = 0;
+    let match;
+    while ((match = EMOJI_SEQUENCE_REGEX.exec(lineText)) !== null) {
+      const cp = match[0].codePointAt(0) ?? 0;
+      if (ALLOWED_NON_EMOJI_CODEPOINTS.has(cp)) continue;
+      found.push({
+        file: virtualPath,
+        line: idx + 1,
+        column: match.index + 1,
+        char: `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+        snippet: lineText.trim().slice(0, 96),
+      });
     }
+  }
+  return found;
+}
 
-    if (!CHECKED_EXTENSIONS.has(extname(entry))) continue;
+/**
+ * @param {string} rootDir
+ */
+export function scanWorkspaceForEmojis(rootDir = process.cwd()) {
+  /** @type {Array<{file: string, line: number, column: number, char: string, snippet: string}>} */
+  const violations = [];
 
-    const content = readFileSync(fullPath, 'utf8');
-    const lines = content.split(/\r?\n/);
-
-    for (let idx = 0; idx < lines.length; idx++) {
-      const lineText = lines[idx] ?? '';
-      EMOJI_REGEX.lastIndex = 0;
-      let match;
-      while ((match = EMOJI_REGEX.exec(lineText)) !== null) {
-        // Exclude copyright/trademark/registered symbols that overlap Unicode blocks in some engines
-        const codePoint = match[0].codePointAt(0) ?? 0;
-        if (codePoint === 0x00a9 || codePoint === 0x00ae || codePoint === 0x2122) {
-          continue;
-        }
-        violations.push({
-          file: relative(ROOT_DIR, fullPath).replace(/\\/g, '/'),
-          line: idx + 1,
-          column: match.index + 1,
-          char: `U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`,
-          snippet: lineText.trim().slice(0, 96),
-        });
+  function walk(dirPath) {
+    let entries;
+    try {
+      entries = readdirSync(dirPath);
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (IGNORED_DIRS.has(entry)) continue;
+      const fullPath = join(dirPath, entry);
+      const st = statSync(fullPath);
+      if (st.isDirectory()) {
+        walk(fullPath);
+        continue;
       }
+      if (!CHECKED_EXTENSIONS.has(extname(entry))) continue;
+      const content = readFileSync(fullPath, 'utf8');
+      const rel = relative(rootDir, fullPath).replace(/\\/g, '/');
+      violations.push(...scanTextForEmojiViolations(content, rel));
     }
   }
-}
 
-for (const dir of TARGET_DIRS) {
-  walkDirectory(join(ROOT_DIR, dir));
-}
-
-if (violations.length > 0) {
-  console.error('\n[FLARE-UI-GOVERNANCE] FAILED: Emoji characters detected in production source files.');
-  console.error('Use @flare/ui-tokens Lucide / Phosphor SVG icons exclusively.\n');
-  for (const v of violations) {
-    console.error(`  ${v.file}:${v.line}:${v.column} [${v.char}] -> ${v.snippet}`);
+  for (const dir of TARGET_DIRS) {
+    walk(join(rootDir, dir));
   }
-  process.exit(1);
+  return violations;
 }
 
-console.log('[FLARE-UI-GOVERNANCE] PASSED: 0 emoji characters found across apps, services, and packages.');
+const isDirectCli =
+  process.argv[1] &&
+  fileURLToPath(import.meta.url).toLowerCase() === process.argv[1].toLowerCase();
+
+if (isDirectCli) {
+  const violations = scanWorkspaceForEmojis(process.cwd());
+  if (violations.length > 0) {
+    console.error(
+      '\n[FLARE-UI-GOVERNANCE] FAILED: Emoji characters detected in production source files.',
+    );
+    console.error('Use @flare/ui-tokens Lucide / Phosphor SVG icons exclusively.\n');
+    for (const v of violations) {
+      console.error(`  ${v.file}:${v.line}:${v.column} [${v.char}] -> ${v.snippet}`);
+    }
+    process.exit(1);
+  }
+  console.log(
+    '[FLARE-UI-GOVERNANCE] PASSED: 0 emoji characters found across apps, services, packages, and scripts.',
+  );
+}

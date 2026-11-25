@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package flare.v1;
 
+import "flare/v1/common.proto";
+
 option go_package = "github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts;contracts";
 
 enum PodLifecycleState {
@@ -16,21 +18,22 @@ enum PodLifecycleState {
 message PodParticipant {
   string user_id = 1;
   string display_name = 2;
-  int32 role_archetype = 3;
+  SocialRoleArchetype role_archetype = 3;
   bool is_speaking = 4;
   bool has_cosmic_glitch_in_pod = 5;
 }
 
 message CollisionPodRoom {
   string pod_id = 1;
-  int32 state = 2;
+  PodLifecycleState state = 2;
   string spatial_cell_id = 3;
-  int32 matched_ring = 4;
+  SpatialRing matched_ring = 4;
   repeated string member_user_ids = 5;
-  double hypergraph_chemistry_score = 6;
-  bool is_phantom_mirror_pod = 7;
-  int64 created_at_unix_ms = 8;
-  int64 expires_at_unix_ms = 9;
+  repeated PodParticipant participants = 6;
+  double hypergraph_chemistry_score = 7;
+  bool is_phantom_mirror_pod = 8;
+  int64 created_at_unix_ms = 9;
+  int64 expires_at_unix_ms = 10;
 }
 
 message HapticHeartbeatFrame {
