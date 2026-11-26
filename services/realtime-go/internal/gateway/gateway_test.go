@@ -56,14 +56,20 @@ func mintToken(t *testing.T, cfg config.GatewayConfig, userID, enclaveID string,
 	return tok
 }
 
+// humanKeystrokes emits an irregular human cadence covering up to 300 typed characters
+// (Zero-Slop requires keystrokes to cover >= 60% of the submitted text).
 func humanKeystrokes() []corecrypto.KeystrokeSample {
-	return []corecrypto.KeystrokeSample{
-		{DeltaMs: 114, CharsInserted: 1},
-		{DeltaMs: 79, CharsInserted: 1},
-		{DeltaMs: 162, CharsInserted: 1},
-		{DeltaMs: 93, CharsInserted: 1},
-		{DeltaMs: 141, CharsInserted: 1},
+	base := []float64{114, 79, 162, 93, 141, 88, 127, 104, 151, 97}
+	out := make([]corecrypto.KeystrokeSample, 0, 300)
+	for i := 0; i < 300; i++ {
+		out = append(out, corecrypto.KeystrokeSample{DeltaMs: base[i%len(base)] + float64(i%7), CharsInserted: 1})
 	}
+	return out
+}
+
+// ownedMediaKey mints an object key in the exact format issued by the R2 presigner for userID.
+func ownedMediaKey(userID, flareID, ext string, now time.Time) string {
+	return fmt.Sprintf("ephemeral/2h/%s/%s/%s.%s", now.UTC().Format("2006-01-02-15"), ingestion.AnonymizedMediaOwnerTag(userID), flareID, ext)
 }
 
 func signNsfwProof(secretHex, userID, frameSha string, prob, latMs float64, capturedMs int64) *ingestion.OnDeviceNsfwProof {
@@ -394,7 +400,7 @@ func TestRealityVortexFiveCameraIgnitionAndSybilImmunity(t *testing.T) {
 			FlareID:           flareID,
 			Modality:          contracts.FLARE_MEDIA_MODALITY_DUAL_LIVE_LENS,
 			LiveText:          "Street Brass Band Flashmob",
-			EphemeralMediaKey: "ephemeral/2h/2026-11-26-02/ab12/" + flareID + ".mp4",
+			EphemeralMediaKey: ownedMediaKey(userID, flareID, "mp4", now),
 			RawLat:            43.6532,
 			RawLng:            -79.3832,
 			RequestedRing:     contracts.SPATIAL_RING_NEIGHBORHOOD,
@@ -630,5 +636,104 @@ func TestPhase06GatewayLivekitBinaryQuorumNsfwMuteAndDoubleBlindResonateEndToEnd
 	gw.ServeHTTP(reapRec, reapReq)
 	if reapRec.Code != http.StatusOK || !strings.Contains(reapRec.Body.String(), `"residualBytesLeft":0`) {
 		t.Fatalf("expected 0 residual bytes after pod reap, got %d %s", reapRec.Code, reapRec.Body.String())
+	}
+}
+
+func TestSubatomicAuditNonTransitiveRadarUnlockMediaOwnershipAndCampusVortexIsolation(t *testing.T) {
+	now := time.UnixMilli(1764100000000)
+	currentNow := now
+	gw := newTestGateway(t, func() time.Time { return currentNow })
+
+	// 1. Production default-secret fail-fast guard
+	prodCfg := gw.Cfg
+	prodCfg.Env = "production"
+	if _, prodErr := gateway.NewRealtimeGateway(prodCfg); prodErr == nil {
+		t.Fatal("expected production gateway startup to reject dev-default secrets!")
+	}
+
+	// 2. Cross-user media key theft is blocked (attacker tries to attach victim's presigned key)
+	attackerTok := mintToken(t, gw.Cfg, "usr_attacker", "enc_att", true, "", currentNow)
+	victimMediaKey := ownedMediaKey("usr_victim", "flr_steal_1", "opus", currentNow)
+	ch, _ := corecrypto.IssueAttestationChallenge(gw.Cfg.AttestationChallengeHex, "usr_attacker", currentNow.UnixMilli())
+	stealBody, _ := json.Marshal(ingestion.LiveFlareDropRequest{
+		FlareID:           "flr_steal_1",
+		Modality:          contracts.FLARE_MEDIA_MODALITY_WAVEFORM_VOICE,
+		EphemeralMediaKey: victimMediaKey,
+		RawLat:            30.2672,
+		RawLng:            -97.7431,
+		RequestedRing:     contracts.SPATIAL_RING_NEIGHBORHOOD,
+		Attestation: contracts.HardwareAttestationProof{
+			Platform: "ios", ChallengeNonce: ch, CapturedAtUnixMs: currentNow.UnixMilli() - 300, OnDeviceNsfwCleared: true,
+		},
+	})
+	stealReq := httptest.NewRequest(http.MethodPost, "/v1/realtime/flares/drop", bytes.NewReader(stealBody))
+	stealReq.Header.Set("Authorization", "Bearer "+attackerTok)
+	stealRec := httptest.NewRecorder()
+	gw.ServeHTTP(stealRec, stealReq)
+	if stealRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected cross-user media key theft to be rejected with 422, got %d %s", stealRec.Code, stealRec.Body.String())
+	}
+
+	// 3. Non-transitive kRing unlock: unlocking cell C grants kRing(1) around C, NOT kRing(3) around C!
+	centerCell, _ := corecrypto.LatLngToHexCell(30.2672, -97.7431, 8)
+	farCell := corecrypto.HexCell{Resolution: 8, Q: centerCell.Q + 3, R: centerCell.R, CellID: fmt.Sprintf("fh3:r8:%d:%d", centerCell.Q+3, centerCell.R)}
+	gw.Radar.UpsertFlareIntoCapsule(contracts.FlareDropSubmission{
+		FlareId: "flr_far_secret", UserId: "usr_far", Modality: contracts.FLARE_MEDIA_MODALITY_LIVE_TEXT,
+		LiveText: "DISTANT_UNLEASED_SECRET_TOPIC", SpatialCellId: farCell.CellID, RequestedRing: contracts.SPATIAL_RING_NEIGHBORHOOD,
+		SubmittedAtUnixMs: currentNow.UnixMilli(),
+	}, currentNow.UnixMilli())
+
+	viewerTok := mintToken(t, gw.Cfg, "usr_viewer_nt", "enc_vnt", true, "", currentNow)
+	chV, _ := corecrypto.IssueAttestationChallenge(gw.Cfg.AttestationChallengeHex, "usr_viewer_nt", currentNow.UnixMilli())
+	beginChallenge, err := gw.Radar.BeginCuriosityCheckin("usr_viewer_nt", centerCell.CellID, 30.2672, -97.7431, chV, currentNow.UnixMilli()-200, currentNow.UnixMilli(), gw.Cfg.AttestationChallengeHex)
+	if err != nil {
+		t.Fatalf("begin checkin err: %v", err)
+	}
+	currentNow = currentNow.Add(3200 * time.Millisecond)
+	if _, _, err := gw.Radar.CompleteCuriosityUnlock("usr_viewer_nt", beginChallenge.CheckinTicket, currentNow.UnixMilli()); err != nil {
+		t.Fatalf("complete unlock err: %v", err)
+	}
+
+	snapReq := httptest.NewRequest(http.MethodGet, "/v1/realtime/radar/stream?cell="+centerCell.CellID+"&k=3", nil)
+	snapReq.Header.Set("Authorization", "Bearer "+viewerTok)
+	snapRec := httptest.NewRecorder()
+	gw.ServeHTTP(snapRec, snapReq)
+	if strings.Contains(snapRec.Body.String(), "DISTANT_UNLEASED_SECRET_TOPIC") {
+		t.Fatalf("TRANSITIVE RADAR LEAK: k=3 query unlocked a cell 3 hexes away without a lease: %s", snapRec.Body.String())
+	}
+
+	// 4. Campus Reality Vortex isolation: 5 .edu camera drops ignite ONLY for matching .edu viewers!
+	for i := 0; i < 5; i++ {
+		uid := fmt.Sprintf("usr_ut_cam_%d", i)
+		enc := fmt.Sprintf("enc_ut_cam_%d", i)
+		fid := fmt.Sprintf("flr_ut_cam_%d", i)
+		utTok := mintToken(t, gw.Cfg, uid, enc, true, "utexas.edu", currentNow)
+		chUt, _ := corecrypto.IssueAttestationChallenge(gw.Cfg.AttestationChallengeHex, uid, currentNow.UnixMilli())
+		fh := sha256.Sum256([]byte(fid))
+		nsfw := signNsfwProof(gw.Cfg.OnDeviceNsfwSecretHex, uid, hex.EncodeToString(fh[:]), 0.01, 2.5, currentNow.UnixMilli())
+		db, _ := json.Marshal(ingestion.LiveFlareDropRequest{
+			FlareID: fid, Modality: contracts.FLARE_MEDIA_MODALITY_DUAL_LIVE_LENS,
+			LiveText: "CAMPUS_QUAD_SECRET_CONCERT", EphemeralMediaKey: ownedMediaKey(uid, fid, "mp4", currentNow),
+			RawLat: 30.2849, RawLng: -97.7341, RequestedRing: contracts.SPATIAL_RING_CAMPUS_EDU,
+			Attestation: contracts.HardwareAttestationProof{
+				Platform: "ios", ChallengeNonce: chUt, CapturedAtUnixMs: currentNow.UnixMilli() - 200, OnDeviceNsfwCleared: true,
+			},
+			NsfwProof: nsfw,
+		})
+		dr := httptest.NewRequest(http.MethodPost, "/v1/realtime/flares/drop", bytes.NewReader(db))
+		dr.Header.Set("Authorization", "Bearer "+utTok)
+		drec := httptest.NewRecorder()
+		gw.ServeHTTP(drec, dr)
+		if drec.Code != http.StatusAccepted {
+			t.Fatalf("campus drop %d failed: %d %s", i, drec.Code, drec.Body.String())
+		}
+	}
+	utCell, _ := corecrypto.LatLngToHexCell(30.2849, -97.7341, 8)
+	pubSnapReq := httptest.NewRequest(http.MethodGet, "/v1/realtime/radar/stream?cell="+utCell.CellID+"&k=2", nil)
+	pubSnapReq.Header.Set("Authorization", "Bearer "+viewerTok)
+	pubSnapRec := httptest.NewRecorder()
+	gw.ServeHTTP(pubSnapRec, pubSnapReq)
+	if strings.Contains(pubSnapRec.Body.String(), "CAMPUS_QUAD_SECRET_CONCERT") {
+		t.Fatalf("CAMPUS VORTEX LEAK: non-.edu viewer saw .edu Reality Vortex headline: %s", pubSnapRec.Body.String())
 	}
 }

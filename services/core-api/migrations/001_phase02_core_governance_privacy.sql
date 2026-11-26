@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS core.users (
     display_name VARCHAR(48) NOT NULL,
     home_metro_cell_r5 VARCHAR(40) NOT NULL,
     is_verified_adult BOOLEAN NOT NULL DEFAULT FALSE,
-    age_assurance_receipt_hash CHAR(64),
+    age_assurance_receipt_hash VARCHAR(64),
     campus_domain VARCHAR(80),
     trust_aura NUMERIC(5, 2) NOT NULL DEFAULT 65.00 CHECK (trust_aura >= 0 AND trust_aura <= 100),
     resonate_pods_seen INTEGER NOT NULL DEFAULT 0 CHECK (resonate_pods_seen >= 0),
@@ -29,7 +29,7 @@ CREATE INDEX IF NOT EXISTS idx_users_campus_domain ON core.users (campus_domain)
 
 -- 2. Blinded OIDC Identities (Maps Apple/Google subject hash -> user_id without duplicate account bug)
 CREATE TABLE IF NOT EXISTS core.oidc_identities (
-    provider_subject_hash CHAR(64) PRIMARY KEY,
+    provider_subject_hash VARCHAR(64) PRIMARY KEY,
     provider VARCHAR(16) NOT NULL CHECK (provider IN ('apple', 'google')),
     user_id UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
     linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS core.auth_sessions (
     family_id UUID NOT NULL,
     user_id UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
     device_enclave_id VARCHAR(128) NOT NULL,
-    refresh_token_sha256 CHAR(64) NOT NULL,
+    refresh_token_sha256 VARCHAR(64) NOT NULL,
     is_rotated BOOLEAN NOT NULL DEFAULT FALSE,
     is_revoked BOOLEAN NOT NULL DEFAULT FALSE,
     expires_at TIMESTAMPTZ NOT NULL,
@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS core.auth_sessions_p2 PARTITION OF core.auth_sessions
 CREATE TABLE IF NOT EXISTS core.auth_sessions_p3 PARTITION OF core.auth_sessions FOR VALUES WITH (MODULUS 4, REMAINDER 3);
 
 CREATE INDEX IF NOT EXISTS idx_sessions_id_lookup ON core.auth_sessions (session_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON core.auth_sessions (user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_refresh_lookup ON core.auth_sessions (refresh_token_sha256);
 CREATE INDEX IF NOT EXISTS idx_sessions_enclave_lookup ON core.auth_sessions (device_enclave_id);
 
@@ -92,7 +93,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_enclave_lookup ON core.auth_sessions (de
 CREATE TABLE IF NOT EXISTS core.campus_memberships (
     user_id UUID PRIMARY KEY REFERENCES core.users(user_id) ON DELETE CASCADE,
     campus_domain VARCHAR(80) NOT NULL,
-    blinded_email_uniqueness_hash CHAR(64) NOT NULL UNIQUE,
+    blinded_email_uniqueness_hash VARCHAR(64) NOT NULL UNIQUE,
     verified_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -119,8 +120,8 @@ CREATE TABLE IF NOT EXISTS core.crypto_shredding_receipts (
     receipt_id UUID PRIMARY KEY,
     user_id UUID NOT NULL UNIQUE,
     jurisdiction VARCHAR(16) NOT NULL,
-    shredded_key_fingerprint CHAR(64) NOT NULL,
-    receipt_signature CHAR(64) NOT NULL,
+    shredded_key_fingerprint VARCHAR(64) NOT NULL,
+    receipt_signature VARCHAR(64) NOT NULL,
     executed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -140,7 +141,7 @@ CREATE TABLE IF NOT EXISTS governance.nuclear_directives (
     action_code VARCHAR(80) NOT NULL,
     target_scope VARCHAR(120) NOT NULL,
     payload_json JSONB NOT NULL,
-    payload_sha256 CHAR(64) NOT NULL,
+    payload_sha256 VARCHAR(64) NOT NULL,
     initiator_staff_id VARCHAR(64) NOT NULL REFERENCES governance.staff_principals(staff_id),
     initiator_role INTEGER NOT NULL,
     initiator_sig TEXT NOT NULL,
@@ -163,9 +164,9 @@ CREATE TABLE IF NOT EXISTS governance.merkle_audit_ledger (
     action_code VARCHAR(80) NOT NULL,
     target_scope VARCHAR(120) NOT NULL,
     cosigner_staff_id VARCHAR(64) NOT NULL DEFAULT '',
-    payload_sha256 CHAR(64) NOT NULL,
-    prev_hash CHAR(64) NOT NULL,
-    entry_hash CHAR(64) NOT NULL UNIQUE
+    payload_sha256 VARCHAR(64) NOT NULL,
+    prev_hash VARCHAR(64) NOT NULL,
+    entry_hash VARCHAR(64) NOT NULL UNIQUE
 );
 
 CREATE OR REPLACE FUNCTION governance.prevent_merkle_ledger_mutation()

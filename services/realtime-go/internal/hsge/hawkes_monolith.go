@@ -432,10 +432,41 @@ func SanitizeAndNormalizeWeights(w contracts.HsgeOmegaWeights) contracts.HsgeOme
 	return w
 }
 
+func cloneUserFeatures(f UserRealtimeFeatures) UserRealtimeFeatures {
+	out := f
+	if f.OrbitPeers != nil {
+		out.OrbitPeers = make(map[string]contracts.OrbitTier, len(f.OrbitPeers))
+		for k, v := range f.OrbitPeers {
+			out.OrbitPeers[k] = v
+		}
+	}
+	if f.CosmicGlitchPeers != nil {
+		out.CosmicGlitchPeers = make(map[string]bool, len(f.CosmicGlitchPeers))
+		for k, v := range f.CosmicGlitchPeers {
+			out.CosmicGlitchPeers[k] = v
+		}
+	}
+	if f.StateTensor.SemanticEmbedding != nil {
+		emb := make([]float64, len(f.StateTensor.SemanticEmbedding))
+		copy(emb, f.StateTensor.SemanticEmbedding)
+		out.StateTensor.SemanticEmbedding = emb
+	}
+	if f.StateTensor.Affective != nil {
+		aff := *f.StateTensor.Affective
+		out.StateTensor.Affective = &aff
+	}
+	if f.StateTensor.Prosody != nil {
+		pros := *f.StateTensor.Prosody
+		out.StateTensor.Prosody = &pros
+	}
+	return out
+}
+
 func (s *MonolithStreamingStore) UpsertUserFeatures(feat UserRealtimeFeatures, nowUnixMs int64) {
 	if feat.UserID == "" {
 		return
 	}
+	feat = cloneUserFeatures(feat)
 	if feat.TrustAura <= 0 && feat.PodsParticipated == 0 {
 		feat.TrustAura = 65.0
 	}
@@ -450,7 +481,7 @@ func (s *MonolithStreamingStore) UpsertUserFeatures(feat UserRealtimeFeatures, n
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 
-	newFreq := sh.cms.increment(feat.UserID)
+	sh.cms.increment(feat.UserID)
 
 	// 1. In-place update if user already resides in either Cuckoo bucket (strict O(1))
 	for i := 0; i < cuckooSlotsPerBucket; i++ {
@@ -515,7 +546,8 @@ func (s *MonolithStreamingStore) UpsertUserFeatures(feat UserRealtimeFeatures, n
 	}
 
 	// 4. Both Cuckoo chains saturated: TinyLFU + Recency victim selection in curBucket
-	// Guarantees hot high-frequency users are protected against cold scan eviction!
+	// Compare `curFeat`'s OWN TinyLFU frequency & age (not the initial inserter's!) so displaced
+	// high-frequency pod leaders are never dropped during a kick chain.
 	lowestScore := math.MaxFloat64
 	victimSlot := 0
 	for i := 0; i < cuckooSlotsPerBucket; i++ {
@@ -528,13 +560,17 @@ func (s *MonolithStreamingStore) UpsertUserFeatures(feat UserRealtimeFeatures, n
 			victimSlot = i
 		}
 	}
-	candScore := float64(newFreq)*10.0 + 5.0
-	if candScore >= lowestScore {
+	displacedFreq := float64(sh.cms.estimate(curFeat.UserID))
+	displacedAgeSec := math.Max(0, float64(nowUnixMs-curFeat.UpdatedAtUnixMs)/1000.0)
+	displacedScore := displacedFreq*10.0 - displacedAgeSec*0.05 + 5.0
+	sh.dirty[feat.UserID] = struct{}{}
+	if displacedScore >= lowestScore {
 		evictedID := sh.buckets[curBucket].slots[victimSlot].feat.UserID
 		delete(sh.dirty, evictedID)
 		sh.buckets[curBucket].slots[victimSlot] = cuckooSlot{occupied: true, feat: curFeat}
+	} else {
+		delete(sh.dirty, curFeat.UserID)
 	}
-	sh.dirty[feat.UserID] = struct{}{}
 }
 
 func (s *MonolithStreamingStore) GetUserFeatures(userID string) (UserRealtimeFeatures, bool) {
@@ -548,10 +584,10 @@ func (s *MonolithStreamingStore) GetUserFeatures(userID string) (UserRealtimeFea
 	defer sh.mu.RUnlock()
 	for i := 0; i < cuckooSlotsPerBucket; i++ {
 		if sh.buckets[b1].slots[i].occupied && sh.buckets[b1].slots[i].feat.UserID == userID {
-			return sh.buckets[b1].slots[i].feat, true
+			return cloneUserFeatures(sh.buckets[b1].slots[i].feat), true
 		}
 		if sh.buckets[b2].slots[i].occupied && sh.buckets[b2].slots[i].feat.UserID == userID {
-			return sh.buckets[b2].slots[i].feat, true
+			return cloneUserFeatures(sh.buckets[b2].slots[i].feat), true
 		}
 	}
 	return UserRealtimeFeatures{}, false

@@ -26,11 +26,19 @@ const FORBIDDEN_SQL_PATTERNS: readonly RegExp[] = [
   /--/,
   /\/\*/,
   /\*\//,
+  /#/, // ClickHouse `#` and `#!` line comments
+  /["`]/, // Quoted identifiers can smuggle disallowed tables past the allow-list
+  /\\/, // Escape sequences inside literals
+  /\bunion\b/i,
+  /\b(?:intersect|except)\b/i,
+  /\b(?:from|join)\s*\(/i, // Parenthesized subqueries / table-function smuggling
+  /\bcross\s+join\b/i,
+  /\bwith\b/i, // CTE aliasing could shadow an allow-listed table name
   /\bfrom\s+[a-z0-9_.]+\s*,/i, // Block comma-join table smuggling
   /\b(?:insert|update|delete|drop|alter|truncate|create|replace|rename|grant|revoke|attach|detach|kill|optimize|system|explain|describe|show|use|set)\b/i,
   /\binto\s+outfile\b/i,
-  /\b(?:url|file|remote|remotesecure|s3|hdfs|jdbc|odbc|mysql|postgresql|input)\s*\(/i,
-  /\b(?:information_schema|pg_catalog|pg_sleep|sleep)\b/i,
+  /\b(?:url|file|remote|remotesecure|s3|s3cluster|hdfs|jdbc|odbc|mysql|postgresql|input|azureblobstorage|gcs|sqlite|mongodb|redis|kafka|executable|executablepool|merge|cluster|clusterallreplicas|dictionary|dictget|dictgetordefault|numbers|numbers_mt|generaterandom|zeros|values|format)\s*\(/i,
+  /\b(?:information_schema|pg_catalog|pg_sleep|sleep|sleepeachrow)\b/i,
   /\b(?:core|governance|spatial|billing|system)\.[a-z0-9_]+/i,
 ];
 

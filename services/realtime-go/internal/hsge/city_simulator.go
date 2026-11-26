@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"hash/fnv"
 	"math"
 	mrand "math/rand"
 	"sort"
@@ -71,14 +72,23 @@ func (c *HsgeOmegaCoordinator) SelectWaitingCatalystForPod(podMembers []Collisio
 	return SelectOptimalMidFlightCatalyst(podMembers, snapshot)
 }
 
-// ProjectPodForClient strips internal shadow-ban indicators (IsPhantomMirrorPod) and normalizes
-// synthetic chemistry telemetry so quarantined trolls inspecting WebSocket frames never detect isolation.
+// ProjectPodForClient strips internal shadow-ban indicators (IsPhantomMirrorPod) and synthesizes
+// realistic per-pod chemistry telemetry so quarantined trolls inspecting WebSocket frames never detect isolation.
 func ProjectPodForClient(pod contracts.CollisionPodRoom) contracts.CollisionPodRoom {
 	projected := pod
+	if len(pod.MemberUserIds) > 0 {
+		projected.MemberUserIds = append([]string(nil), pod.MemberUserIds...)
+	}
+	if len(pod.Participants) > 0 {
+		projected.Participants = append([]contracts.PodParticipant(nil), pod.Participants...)
+	}
 	if projected.IsPhantomMirrorPod {
 		projected.IsPhantomMirrorPod = false
 		if projected.HypergraphChemistryScore < 0.74 {
-			projected.HypergraphChemistryScore = 0.78
+			h := fnv.New32a()
+			_, _ = h.Write([]byte("mirror-chem:" + pod.PodId))
+			jitter := float64(h.Sum32()%91) / 1000.0 // deterministic [0.000, 0.090]
+			projected.HypergraphChemistryScore = round4(0.758 + jitter)
 		}
 	}
 	return projected
@@ -105,9 +115,19 @@ func (c *HsgeOmegaCoordinator) EnqueueAndTryMatch(
 		if len(c.mirrorWaiting) < maxLiveWaitingQueue {
 			c.mirrorWaiting = append(c.mirrorWaiting, cand)
 		}
-		if len(c.mirrorWaiting) >= MinPodParticipants {
-			pods := buildPhantomMirrorPods(c.mirrorWaiting[:MinPodParticipants], weights, nowUnixMs)
-			c.mirrorWaiting = append([]CollisionCandidate(nil), c.mirrorWaiting[MinPodParticipants:]...)
+		// Strictly isolate .edu Campus Ring mirror candidates by CampusDomain so campus identity never leaks!
+		var scopeMatch []CollisionCandidate
+		var scopeOther []CollisionCandidate
+		for _, mc := range c.mirrorWaiting {
+			if mc.CampusDomain == cand.CampusDomain {
+				scopeMatch = append(scopeMatch, mc)
+			} else {
+				scopeOther = append(scopeOther, mc)
+			}
+		}
+		if len(scopeMatch) >= MinPodParticipants {
+			pods := buildPhantomMirrorPods(scopeMatch[:MinPodParticipants], weights, nowUnixMs)
+			c.mirrorWaiting = append(scopeOther, scopeMatch[MinPodParticipants:]...)
 			return pods
 		}
 		return nil
@@ -260,7 +280,11 @@ func RunMonteCarloCitySimulation(
 
 	rng := mrand.New(mrand.NewSource(seed))
 	nowUnixMs := int64(1764100000000)
+	agents, badActorIDs := buildSimulationAgents(rng, virtualAgentCount, nowUnixMs)
+	return runSimulationOverAgents(simulationID, virtualAgentCount, weights, rng, agents, badActorIDs, nowUnixMs)
+}
 
+func buildSimulationAgents(rng *mrand.Rand, virtualAgentCount int, nowUnixMs int64) ([]CollisionCandidate, map[string]struct{}) {
 	hubCoords := [][2]float64{
 		{30.2672, -97.7431}, // Downtown Austin
 		{30.2849, -97.7341}, // UT Campus
@@ -332,7 +356,9 @@ func RunMonteCarloCitySimulation(
 			emb = randomUnitVec(rng, 32)
 		}
 
-		role := assignArchetypeDistribution(i)
+		// Decorrelate archetype from hub geography (both previously keyed on i%5, which
+		// placed 100% of Spark Catalysts in Austin and 0% in Toronto/NYC/suburbs).
+		role := assignArchetypeDistribution(i / len(hubCoords))
 		tone := contracts.PRAGMATIC_TONE_SINCERE
 		if role == contracts.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST {
 			tone = contracts.PRAGMATIC_TONE_PLAYFUL_IRONY
@@ -365,7 +391,7 @@ func RunMonteCarloCitySimulation(
 						VulnerabilityDepth: 0.35,
 					},
 					Prosody: &contracts.AcousticProsodyVector{
-						PitchVariance: 0.35 + rng.Float64()*0.25,
+						PitchVariance: 18.0 + rng.Float64()*20.0,
 						SpeechRateWps: 2.4 + rng.Float64()*0.9,
 						VocalWarmth:   0.68 + rng.Float64()*0.25,
 						EnergyDb:      -18.0 + rng.Float64()*6.0,
@@ -376,7 +402,18 @@ func RunMonteCarloCitySimulation(
 			},
 		})
 	}
+	return agents, badActorIDs
+}
 
+func runSimulationOverAgents(
+	simulationID string,
+	virtualAgentCount int,
+	weights contracts.HsgeOmegaWeights,
+	rng *mrand.Rand,
+	agents []CollisionCandidate,
+	badActorIDs map[string]struct{},
+	nowUnixMs int64,
+) contracts.MonteCarloSimulationSummary {
 	coord := NewHsgeOmegaCoordinator(nil)
 	authentic, quarantined := coord.RaidGuard.PartitionAuthenticVsMirror(agents, nowUnixMs)
 
@@ -528,13 +565,15 @@ func buildPhantomMirrorPods(
 	weights contracts.HsgeOmegaWeights,
 	nowUnixMs int64,
 ) []contracts.CollisionPodRoom {
-	if len(quarantined) == 0 {
+	if len(quarantined) < MinPodParticipants {
 		return nil
 	}
 	var out []contracts.CollisionPodRoom
-	for start := 0; start < len(quarantined); start += 5 {
-		end := minInt(len(quarantined), start+5)
-		slice := quarantined[start:end]
+	idx := 0
+	for len(quarantined)-idx >= MinPodParticipants {
+		sz := chooseRemainderSafePodSize(len(quarantined) - idx)
+		slice := quarantined[idx : idx+sz]
+		idx += sz
 		memberIDs := make([]string, 0, len(slice))
 		participants := make([]contracts.PodParticipant, 0, len(slice))
 		for _, c := range slice {

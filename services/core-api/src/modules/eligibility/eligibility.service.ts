@@ -52,20 +52,19 @@ function findForbiddenRawPiiKeyDeep(node: unknown, depth = 0): string | null {
 }
 
 const MAX_CAMPUS_OTP_FAILED_ATTEMPTS = 5;
-const MAX_TRACKED_CAMPUS_TICKETS = 10_000;
+const MAX_CAMPUS_CHALLENGES_PER_WINDOW = 6;
+const MAX_TRACKED_KEYS = 16_384;
 
-interface FailedOtpAttemptState {
+interface WindowCounterState {
   count: number;
   expiresAtUnixMs: number;
 }
 
 @Injectable()
 export class EligibilityService {
-  /**
-   * Bounded online brute-force limiter for 6-digit Campus OTPs.
-   * Keyed by SHA-256(challengeTicket) so raw tickets never sit in memory.
-   */
-  private readonly failedOtpAttempts = new Map<string, FailedOtpAttemptState>();
+  private readonly failedOtpAttempts = new Map<string, WindowCounterState>();
+  private readonly challengeIssueLimiter = new Map<string, WindowCounterState>();
+  private readonly consumedTickets = new Map<string, number>();
 
   constructor(
     @Inject(CORE_CONTROL_STORE) private readonly store: CoreControlStore,
@@ -74,10 +73,6 @@ export class EligibilityService {
     private readonly telemetry: TelemetryService,
   ) {}
 
-  /**
-   * Privacy-by-Design Zero-Knowledge 18+ Verification.
-   * Rejects any payload containing raw government ID fields or biometric templates.
-   */
   async verifyZeroKnowledgeAdultClaim(
     userId: string,
     rawBody: Record<string, unknown>,
@@ -97,7 +92,11 @@ export class EligibilityService {
     if (over18Claim !== true || livenessPassed !== true) {
       throw new ForbiddenException('STRICT_18_PLUS_ELIGIBILITY_REQUIRED');
     }
-    if (!Number.isFinite(issuedAtUnixMs) || Math.abs(nowUnixMs - issuedAtUnixMs) > 300_000) {
+    if (
+      !Number.isFinite(issuedAtUnixMs) ||
+      nowUnixMs - issuedAtUnixMs > 300_000 ||
+      issuedAtUnixMs - nowUnixMs > 30_000
+    ) {
       throw new UnauthorizedException('AGE_ATTESTATION_EXPIRED');
     }
 
@@ -116,6 +115,12 @@ export class EligibilityService {
       .update(`${userId}:${issuedAtUnixMs}:${providerAttestationSig}`, 'utf8')
       .digest('hex');
 
+    const replayKey = `age:${receiptHash}`;
+    if ((this.consumedTickets.get(replayKey) ?? 0) > nowUnixMs) {
+      throw new ConflictException('AGE_ATTESTATION_RECEIPT_REPLAYED');
+    }
+    this.recordConsumedKey(replayKey, nowUnixMs + 360_000, nowUnixMs);
+
     const updated = await this.store.markUserVerifiedAdult(userId, receiptHash);
     this.telemetry.increment('flare_adult_verifications_total');
 
@@ -126,15 +131,14 @@ export class EligibilityService {
     };
   }
 
-  /**
-   * Issues a stateless 10-minute 6-digit Magic OTP for accredited US (.edu) & Canadian (.ca) universities.
-   * Plaintext student email is NEVER persisted to disk.
-   */
   async issueCampusVerificationChallenge(
     userId: string,
     studentEmail: string,
     nowUnixMs = Date.now(),
   ) {
+    if (userId.includes(':') || userId.includes('|')) {
+      throw new BadRequestException('INVALID_USER_ID');
+    }
     const user = await this.store.getUserById(userId);
     if (!user || user.isCryptoShredded) {
       throw new UnauthorizedException('ACCOUNT_NOT_AVAILABLE');
@@ -150,6 +154,21 @@ export class EligibilityService {
 
     const normalizedEmail = studentEmail.trim().toLowerCase();
     const blindedUniquenessHash = this.computeBlindedEmailHash(normalizedEmail);
+
+    // Rate-limit challenge minting per user & email to defeat multi-ticket OTP brute-force!
+    const issueUserKey = `issue:u:${userId}`;
+    const issueMailKey = `issue:m:${blindedUniquenessHash}`;
+    if (
+      this.getWindowCount(this.challengeIssueLimiter, issueUserKey, nowUnixMs) >=
+        MAX_CAMPUS_CHALLENGES_PER_WINDOW ||
+      this.getWindowCount(this.challengeIssueLimiter, issueMailKey, nowUnixMs) >=
+        MAX_CAMPUS_CHALLENGES_PER_WINDOW
+    ) {
+      throw new HttpException('CAMPUS_CHALLENGE_RATE_LIMITED', 429);
+    }
+    this.incrementWindowCounter(this.challengeIssueLimiter, issueUserKey, nowUnixMs + 600_000, nowUnixMs);
+    this.incrementWindowCounter(this.challengeIssueLimiter, issueMailKey, nowUnixMs + 600_000, nowUnixMs);
+
     const existingClaim = await this.store.findCampusByEmailHash(blindedUniquenessHash);
     if (existingClaim && existingClaim.userId !== userId) {
       throw new ConflictException('CAMPUS_EMAIL_ALREADY_CLAIMED');
@@ -169,7 +188,6 @@ export class EligibilityService {
       campusDomain: check.campusDomain,
       expiresAtUnixMs,
       challengeTicket,
-      // Returned only in non-production environments for deterministic automated testing
       ...(this.config.NODE_ENV !== 'production' ? { devPreviewOtp: otpCode } : {}),
     };
   }
@@ -197,10 +215,17 @@ export class EligibilityService {
     }
 
     const ticketKey = createHash('sha256').update(params.challengeTicket, 'utf8').digest('hex');
-    const attemptState = this.failedOtpAttempts.get(ticketKey);
-    if (attemptState && attemptState.count >= MAX_CAMPUS_OTP_FAILED_ATTEMPTS) {
-      this.telemetry.increment('flare_campus_otp_bruteforce_blocked_total');
-      throw new HttpException('CAMPUS_OTP_ATTEMPTS_EXHAUSTED', 429);
+    if ((this.consumedTickets.get(`campus:${ticketKey}`) ?? 0) > nowUnixMs) {
+      throw new ConflictException('CAMPUS_TICKET_ALREADY_CONSUMED');
+    }
+
+    // Track failed OTP guesses across ticket, userId, AND target email hash simultaneously!
+    const failKeys = [`t:${ticketKey}`, `u:${userId}`, `e:${blindedEmailHash}`];
+    for (const fk of failKeys) {
+      if (this.getWindowCount(this.failedOtpAttempts, fk, nowUnixMs) >= MAX_CAMPUS_OTP_FAILED_ATTEMPTS) {
+        this.telemetry.increment('flare_campus_otp_bruteforce_blocked_total');
+        throw new HttpException('CAMPUS_OTP_ATTEMPTS_EXHAUSTED', 429);
+      }
     }
 
     const expectedSig = this.computeCampusTicketMac(
@@ -211,10 +236,16 @@ export class EligibilityService {
       expiresAtUnixMs,
     );
     if (!constantTimeTokenEqual(expectedSig, ticketSig)) {
-      this.recordFailedOtpAttempt(ticketKey, expiresAtUnixMs, nowUnixMs);
+      for (const fk of failKeys) {
+        this.incrementWindowCounter(this.failedOtpAttempts, fk, expiresAtUnixMs, nowUnixMs);
+      }
       throw new UnauthorizedException('CAMPUS_OTP_INVALID');
     }
-    this.failedOtpAttempts.delete(ticketKey);
+
+    this.recordConsumedKey(`campus:${ticketKey}`, expiresAtUnixMs + 60_000, nowUnixMs);
+    this.failedOtpAttempts.delete(`t:${ticketKey}`);
+    this.failedOtpAttempts.delete(`u:${userId}`);
+    this.failedOtpAttempts.delete(`e:${blindedEmailHash}`);
 
     const existingClaim = await this.store.findCampusByEmailHash(blindedEmailHash);
     if (existingClaim && existingClaim.userId !== userId) {
@@ -243,23 +274,44 @@ export class EligibilityService {
     };
   }
 
-  private recordFailedOtpAttempt(ticketKey: string, expiresAtUnixMs: number, nowUnixMs: number): void {
-    const existing = this.failedOtpAttempts.get(ticketKey);
-    if (existing) {
-      existing.count += 1;
+  private getWindowCount(map: Map<string, WindowCounterState>, key: string, nowUnixMs: number): number {
+    const st = map.get(key);
+    if (!st) return 0;
+    if (st.expiresAtUnixMs < nowUnixMs) {
+      map.delete(key);
+      return 0;
+    }
+    return st.count;
+  }
+
+  private incrementWindowCounter(
+    map: Map<string, WindowCounterState>,
+    key: string,
+    expiresAtUnixMs: number,
+    nowUnixMs: number,
+  ): void {
+    const cur = map.get(key);
+    if (cur && cur.expiresAtUnixMs >= nowUnixMs) {
+      cur.count += 1;
       return;
     }
-    if (this.failedOtpAttempts.size >= MAX_TRACKED_CAMPUS_TICKETS) {
-      for (const [key, state] of this.failedOtpAttempts) {
-        if (state.expiresAtUnixMs < nowUnixMs) this.failedOtpAttempts.delete(key);
-      }
-      while (this.failedOtpAttempts.size >= MAX_TRACKED_CAMPUS_TICKETS) {
-        const oldestKey = this.failedOtpAttempts.keys().next().value;
-        if (oldestKey === undefined) break;
-        this.failedOtpAttempts.delete(oldestKey);
+    if (map.size >= MAX_TRACKED_KEYS) {
+      for (const [k, st] of map) {
+        if (st.expiresAtUnixMs < nowUnixMs) map.delete(k);
       }
     }
-    this.failedOtpAttempts.set(ticketKey, { count: 1, expiresAtUnixMs });
+    if (map.size < MAX_TRACKED_KEYS * 2) {
+      map.set(key, { count: 1, expiresAtUnixMs });
+    }
+  }
+
+  private recordConsumedKey(key: string, expiresAtUnixMs: number, nowUnixMs: number): void {
+    if (this.consumedTickets.size >= MAX_TRACKED_KEYS) {
+      for (const [k, exp] of this.consumedTickets) {
+        if (exp < nowUnixMs) this.consumedTickets.delete(k);
+      }
+    }
+    this.consumedTickets.set(key, expiresAtUnixMs);
   }
 
   private computeBlindedEmailHash(normalizedEmail: string): string {

@@ -39,6 +39,7 @@ const PodEndgameCommitSchema = z
       .max(12)
       .default([]),
     destroyedAtUnixMs: z.number().int().positive().optional(),
+    remainingPodBytesRam: z.literal(0).optional(),
   })
   .strict();
 

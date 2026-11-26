@@ -186,9 +186,9 @@ function channelLuminance(channel8Bit: number): number {
 }
 
 export function relativeLuminanceHex(hexColor: string): number {
-  const clean = hexColor.replace('#', '');
-  if (clean.length !== 6) {
-    throw new Error(`Expected 6-char hex color, received ${hexColor}`);
+  const clean = hexColor.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+    throw new Error(`Expected 6-char hex color (#RRGGBB), received ${hexColor}`);
   }
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);

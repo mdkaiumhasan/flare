@@ -20,7 +20,9 @@ export async function createCoreApiFastifyApp(
     bodyLimit: 262_144, // 256 KB strict JSON control-plane limit
     genReqId: (req: IncomingMessage) => {
       const incoming = req.headers['x-request-id'];
-      return typeof incoming === 'string' && incoming.length > 0 ? incoming : randomUUID();
+      return typeof incoming === 'string' && /^[a-zA-Z0-9._-]{1,64}$/.test(incoming)
+        ? incoming
+        : randomUUID();
     },
   });
 

@@ -36,6 +36,7 @@ type PresignedUploadGrant struct {
 // presigned PUT URLs for Cloudflare R2 / MinIO 2-hour auto-deleting ephemeral media buckets.
 type R2Presigner struct {
 	endpointURL string
+	basePath    string
 	hostHeader  string
 	accessKey   string
 	secretKey   string
@@ -52,7 +53,8 @@ func NewR2Presigner(endpointURL, accessKey, secretKey, bucket, region string) (*
 		region = "auto"
 	}
 	return &R2Presigner{
-		endpointURL: strings.TrimRight(endpointURL, "/"),
+		endpointURL: strings.TrimRight(parsed.Scheme+"://"+parsed.Host+strings.TrimRight(parsed.Path, "/"), "/"),
+		basePath:    strings.TrimRight(parsed.Path, "/"),
 		hostHeader:  parsed.Host,
 		accessKey:   accessKey,
 		secretKey:   secretKey,
@@ -99,7 +101,8 @@ func (p *R2Presigner) IssueEphemeralPutURL(
 	query.Set("X-Amz-SignedHeaders", "content-length;content-type;host")
 	canonicalQueryString := strings.ReplaceAll(query.Encode(), "+", "%20")
 
-	canonicalURI := "/" + p.bucket + "/" + objectKey
+	// SigV4 canonical URI must include any reverse-proxy base path of the endpoint
+	canonicalURI := p.basePath + "/" + p.bucket + "/" + objectKey
 	canonicalHeaders := fmt.Sprintf(
 		"content-length:%d\ncontent-type:%s\nhost:%s\n",
 		contentLengthBytes,
@@ -128,7 +131,7 @@ func (p *R2Presigner) IssueEphemeralPutURL(
 	signingKey := deriveSigV4Key(p.secretKey, dateStamp, p.region, "s3")
 	sig := hex.EncodeToString(hmacSHA256(signingKey, []byte(stringToSign)))
 
-	finalURL := fmt.Sprintf("%s%s?%s&X-Amz-Signature=%s", p.endpointURL, canonicalURI, canonicalQueryString, sig)
+	finalURL := fmt.Sprintf("%s://%s%s?%s&X-Amz-Signature=%s", p.scheme(), p.hostHeader, canonicalURI, canonicalQueryString, sig)
 
 	return PresignedUploadGrant{
 		ObjectKey:          objectKey,
@@ -143,6 +146,13 @@ func (p *R2Presigner) IssueEphemeralPutURL(
 			"Content-Type":   cleanMime,
 		},
 	}, nil
+}
+
+func (p *R2Presigner) scheme() string {
+	if i := strings.Index(p.endpointURL, "://"); i > 0 {
+		return p.endpointURL[:i]
+	}
+	return "https"
 }
 
 func hmacSHA256(key, data []byte) []byte {

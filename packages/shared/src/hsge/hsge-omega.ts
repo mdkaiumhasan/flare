@@ -148,7 +148,7 @@ export function selectElasticLiquidityPool(
   }
 
   const waitMs = Math.max(0, nowUnixMs - anchor.enqueuedAtUnixMs);
-  const maxAllowedRing: SpatialRingCode =
+  const timeExpandedRing: SpatialRingCode =
     waitMs < 900
       ? SpatialRing.SPATIAL_RING_NEIGHBORHOOD
       : waitMs < 1800
@@ -156,6 +156,11 @@ export function selectElasticLiquidityPool(
         : waitMs < 2500
           ? SpatialRing.SPATIAL_RING_REGIONAL
           : SpatialRing.SPATIAL_RING_TIMEZONE;
+  const maxAllowedRing: SpatialRingCode =
+    anchor.requestedRing !== SpatialRing.SPATIAL_RING_UNSPECIFIED &&
+    anchor.requestedRing > timeExpandedRing
+      ? anchor.requestedRing
+      : timeExpandedRing;
 
   const neighborCells = new Set(
     hexKRing(parseHexCellId(anchor.cellIdR8), 1).map((c) => c.cellId),
@@ -175,8 +180,12 @@ export function selectElasticLiquidityPool(
     const candidates = waiting.filter((peer) => {
       if (peer.requestedRing === SpatialRing.SPATIAL_RING_CAMPUS_EDU) return false;
       if (tier === SpatialRing.SPATIAL_RING_NEIGHBORHOOD) return neighborCells.has(peer.cellIdR8);
-      if (tier === SpatialRing.SPATIAL_RING_METRO) return peer.metroCellR5 === anchor.metroCellR5;
-      if (tier === SpatialRing.SPATIAL_RING_REGIONAL) return peer.regionalCellR4 === anchor.regionalCellR4;
+      if (tier === SpatialRing.SPATIAL_RING_METRO) {
+        return Boolean(anchor.metroCellR5) && peer.metroCellR5 === anchor.metroCellR5;
+      }
+      if (tier === SpatialRing.SPATIAL_RING_REGIONAL) {
+        return Boolean(anchor.regionalCellR4) && peer.regionalCellR4 === anchor.regionalCellR4;
+      }
       return !anchor.timezoneBelt || !peer.timezoneBelt || peer.timezoneBelt === anchor.timezoneBelt;
     });
     if (candidates.length >= MIN_POD_PARTICIPANTS) {
@@ -302,7 +311,7 @@ function acousticProsodyCompatibility(
   const cadenceHarmony = Math.exp(-(rateGap * rateGap) / (2 * 1.6 * 1.6));
   const energyGap = Math.abs(a.energyDb - b.energyDb);
   const energyHarmony = Math.exp(-(energyGap * energyGap) / (2 * 14 * 14));
-  const expressiveness = clamp01(1 - Math.abs(a.pitchVariance - b.pitchVariance) * 0.5);
+  const expressiveness = clamp01(1 - Math.abs(a.pitchVariance - b.pitchVariance) / 60);
   return clamp01(0.38 * warmthMean + 0.32 * cadenceHarmony + 0.18 * energyHarmony + 0.12 * expressiveness);
 }
 
@@ -318,9 +327,15 @@ function pairSynchronicityBonus(a: HsgeCandidate, b: HsgeCandidate): number {
   return Math.min(0.16, bonus);
 }
 
+function axialHexDist(qA: number, rA: number, qB: number, rB: number): number {
+  const dq = qA - qB;
+  const dr = rA - rB;
+  return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
+}
+
 function spatialPairGravity(a: HsgeCandidate, b: HsgeCandidate): number {
   if (a.cellIdR8 === b.cellIdR8) return 1;
-  const hexDist = Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r));
+  const hexDist = axialHexDist(a.q, a.r, b.q, b.r);
   return clamp01(1 / (1 + 0.35 * hexDist));
 }
 
@@ -469,6 +484,8 @@ export function evaluatePodHypergraph(
   }
 
   const giniPenalty = 0.18 * computeGiniCoefficient(shares);
+  const catalystCount = roleCounts.get(SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST) ?? 0;
+  const crowdingPen = catalystCount > 1 ? 0.045 * (catalystCount - 1) : 0;
   const rawTotal =
     weights.weightSemantic * semAvg +
     weights.weightAffective * affAvg +
@@ -479,7 +496,8 @@ export function evaluatePodHypergraph(
     syncBonus -
     giniPenalty -
     outcastPenalty -
-    Math.min(0.06, clonePenalty);
+    Math.min(0.06, clonePenalty) -
+    crowdingPen;
 
   const total = clamp01(rawTotal * scarcityMultiplier);
 
@@ -694,6 +712,8 @@ export function solveOptimalHypergraphPod(
     const scarcMult = 0.76 + 0.24 * clamp01(avgScarc);
     const syncBonus = Math.min(0.08, syncSum * invPairs);
 
+    const catCount = roleCounts[SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST] ?? 0;
+    const crowdingPen = catCount > 1 ? 0.045 * (catCount - 1) : 0;
     const rawTotal =
       weights.weightSemantic * (semSum * invPairs) +
       weights.weightAffective * (affSum * invPairs) +
@@ -704,7 +724,8 @@ export function solveOptimalHypergraphPod(
       syncBonus -
       0.18 * gini -
       outcastPen -
-      Math.min(0.06, clonePen);
+      Math.min(0.06, clonePen) -
+      crowdingPen;
 
     return { score: round4(clamp01(rawTotal * scarcMult)), hasCat, hasLis };
   };
@@ -1002,20 +1023,58 @@ export function scoreGoldenSplitPrompt(
 export function partitionSpectralRaidCluster(
   candidates: readonly HsgeCandidate[],
 ): { authentic: HsgeCandidate[]; mirrorQuarantined: HsgeCandidate[] } {
-  const cellGroups = new Map<string, number[]>();
-  const flagged = new Array<boolean>(candidates.length).fill(false);
+  const n = candidates.length;
+  const byCoord = new Map<string, number[]>();
+  const flagged = new Array<boolean>(n).fill(false);
 
-  for (let idx = 0; idx < candidates.length; idx += 1) {
+  for (let idx = 0; idx < n; idx += 1) {
     const c = candidates[idx]!;
     if (c.trustAura < 25) {
       flagged[idx] = true;
     }
-    const bucket = cellGroups.get(c.cellIdR8) ?? [];
+    const key = `${c.q}:${c.r}`;
+    const bucket = byCoord.get(key) ?? [];
     bucket.push(idx);
-    cellGroups.set(c.cellIdR8, bucket);
+    byCoord.set(key, bucket);
   }
 
-  for (const indices of cellGroups.values()) {
+  // Spatial-hash kRing(2) neighbor graph: O(N) local inspection instead of O(N^2) metro-wide scan
+  const neighbors: number[][] = Array.from({ length: n }, () => []);
+  for (let i = 0; i < n; i += 1) {
+    const a = candidates[i]!;
+    for (let dq = -2; dq <= 2; dq += 1) {
+      for (let dr = Math.max(-2, -dq - 2); dr <= Math.min(2, -dq + 2); dr += 1) {
+        const list = byCoord.get(`${a.q + dq}:${a.r + dr}`);
+        if (!list) continue;
+        for (const j of list) {
+          if (j <= i) continue;
+          const b = candidates[j]!;
+          if (a.userId === b.userId) continue;
+          const dt = Math.abs(a.enqueuedAtUnixMs - b.enqueuedAtUnixMs);
+          if (dt > 15_000) continue;
+          const sim = cosineSim(a.semanticEmbedding, b.semanticEmbedding);
+          if (sim >= 0.985 || (sim >= 0.86 && dt <= 4_000 && Math.abs(a.arousal - b.arousal) <= 0.06)) {
+            neighbors[i]!.push(j);
+            neighbors[j]!.push(i);
+          }
+        }
+      }
+    }
+  }
+
+  const visited = new Uint8Array(n);
+  for (let start = 0; start < n; start += 1) {
+    if (visited[start] || neighbors[start]!.length === 0) continue;
+    const indices: number[] = [start];
+    visited[start] = 1;
+    for (let head = 0; head < indices.length; head += 1) {
+      for (const nxt of neighbors[indices[head]!]!) {
+        if (!visited[nxt]) {
+          visited[nxt] = 1;
+          indices.push(nxt);
+        }
+      }
+    }
     const m = indices.length;
     if (m < 3) continue;
 
@@ -1028,7 +1087,7 @@ export function partitionSpectralRaidCluster(
       const a = candidates[indices[i]!]!;
       for (let j = i + 1; j < m; j += 1) {
         const b = candidates[indices[j]!]!;
-        if (a.userId === b.userId) continue;
+        if (a.userId === b.userId || axialHexDist(a.q, a.r, b.q, b.r) > 2) continue;
         const dt = Math.abs(a.enqueuedAtUnixMs - b.enqueuedAtUnixMs);
         if (dt > 15_000) continue;
 
@@ -1166,7 +1225,7 @@ export class DisjointLinUcbBandit {
       covA: Array.from({ length: LINUCB_DIM }, (_, i) =>
         Array.from({ length: LINUCB_DIM }, (__, j) => (i === j ? 1 : 0)),
       ),
-      vecB: [prior, 0, 0, 0, 0, 0],
+      vecB: [prior * 0.65, 0, 0, 0, 0, 0],
     });
     this.arms = [
       mkArm('BALANCED_DEFAULT', [0.28, 0.16, 0.14, 0.1, 0.14, 0.18], 0.56),
@@ -1178,7 +1237,7 @@ export class DisjointLinUcbBandit {
   }
 
   private toVec(ctx: MetroBanditContext): number[] {
-    return [
+    const raw = [
       1,
       clamp01(ctx.liquidityDensity),
       clamp01(ctx.eveningPeakFlag),
@@ -1186,6 +1245,8 @@ export class DisjointLinUcbBandit {
       clamp01(ctx.weatherFriction),
       clamp01(ctx.silenceHazardStress),
     ];
+    const norm = Math.sqrt(Math.max(1e-9, raw.reduce((s, v) => s + v * v, 0)));
+    return raw.map((v) => v / norm);
   }
 
   recommend(
@@ -1348,7 +1409,7 @@ export function runMonteCarloCitySimulation(
       emb = raw.map((v) => v / norm);
     }
 
-    const roleSlot = i % 5;
+    const roleSlot = Math.floor(i / hubs.length) % 5;
     const role: SocialRoleArchetypeCode =
       roleSlot <= 1
         ? SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST
@@ -1376,7 +1437,7 @@ export function runMonteCarloCitySimulation(
       arousal,
       vulnerabilityDepth: 0.35,
       prosody: {
-        pitchVariance: 0.35 + nextRand() * 0.25,
+        pitchVariance: 18 + nextRand() * 20,
         speechRateWps: 2.4 + nextRand() * 0.9,
         vocalWarmth: 0.68 + nextRand() * 0.25,
         energyDb: -18 + nextRand() * 6,

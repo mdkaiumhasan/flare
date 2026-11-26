@@ -10,7 +10,17 @@ import {
  * Computes rotating 15-minute epoch slot from Unix timestamp (ms).
  */
 export function deriveEpochSlot(unixMs: number, windowSeconds = 900): number {
-  return Math.floor(unixMs / (windowSeconds * 1000));
+  const safeWindow = !Number.isFinite(windowSeconds) || windowSeconds <= 0 ? 900 : Math.trunc(windowSeconds);
+  const safeMs = Number.isFinite(unixMs) ? Math.trunc(unixMs) : 0;
+  return Math.trunc(safeMs / (safeWindow * 1000));
+}
+
+function decodeStrictHexKey(hexKey: string, minBytes: number): Buffer {
+  const trimmed = hexKey.trim();
+  if (trimmed.length < minBytes * 2 || trimmed.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(trimmed)) {
+    throw new Error(`Hex key must be valid hex of at least ${minBytes} bytes`);
+  }
+  return Buffer.from(trimmed, 'hex');
 }
 
 /**
@@ -24,10 +34,7 @@ export function computeBlindPairToken(
   spatialCellId: string,
   intentCode: string,
 ): string {
-  const masterKey = Buffer.from(masterKeyHex, 'hex');
-  if (masterKey.byteLength < 32) {
-    throw new Error('masterKeyHex must decode to at least 32 bytes');
-  }
+  const masterKey = decodeStrictHexKey(masterKeyHex, 32);
   if (
     userA.includes('|') ||
     userB.includes('|') ||

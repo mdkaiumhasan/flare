@@ -226,9 +226,20 @@ func evalIndexedSubset(indices []int, pc *precomputedWindowPairs, w contracts.Hs
 		syncBonus -
 		giniPen -
 		outcastPen -
-		math.Min(0.06, clonePen)
+		math.Min(0.06, clonePen) -
+		catalystCrowdingPenalty(roleCounts[contracts.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST])
 
 	return round4(clamp01(rawTotal * scarcMult)), hasCat, hasLis
+}
+
+// catalystCrowdingPenalty encodes submodular diminishing returns on Spark Catalysts:
+// the 1st catalyst unlocks early-pod flow, every extra one competes for airtime AND
+// starves later pods of a catalyst (population-level coverage collapse).
+func catalystCrowdingPenalty(catalystCount int) float64 {
+	if catalystCount <= 1 {
+		return 0
+	}
+	return 0.045 * float64(catalystCount-1)
 }
 
 func (s *SimplicialHypergraphSolver) SolveOptimalPod(
@@ -569,7 +580,8 @@ func EvaluatePodHypergraph(members []CollisionCandidate, w contracts.HsgeOmegaWe
 		syncBonus -
 		giniPenalty -
 		outcastPenalty -
-		math.Min(0.06, clonePenalty)
+		math.Min(0.06, clonePenalty) -
+		catalystCrowdingPenalty(roleCounts[contracts.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST])
 
 	total := rawTotal * scarcityMultiplier
 
@@ -840,7 +852,8 @@ func acousticProsodyCompatibility(a, b *contracts.AcousticProsodyVector) float64
 	energyGap := math.Abs(a.EnergyDb - b.EnergyDb)
 	energyHarmony := math.Exp(-(energyGap * energyGap) / (2.0 * 14.0 * 14.0))
 
-	expressiveness := clamp01(1.0 - math.Abs(a.PitchVariance-b.PitchVariance)*0.5)
+	// PitchVariance spans [1, 120] Hz (extractProsodyFromPcm16); normalize gap over 60 Hz scale
+	expressiveness := clamp01(1.0 - math.Abs(a.PitchVariance-b.PitchVariance)/60.0)
 	return clamp01(0.38*warmthMean + 0.32*cadenceHarmony + 0.18*energyHarmony + 0.12*expressiveness)
 }
 
@@ -869,17 +882,21 @@ func spatialPairGravity(a, b CollisionCandidate) float64 {
 	if a.CellR8.CellID == b.CellR8.CellID {
 		return 1.0
 	}
-	dq := math.Abs(float64(a.CellR8.Q - b.CellR8.Q))
-	dr := math.Abs(float64(a.CellR8.R - b.CellR8.R))
-	hexDist := math.Max(dq, dr)
+	dq := float64(a.CellR8.Q - b.CellR8.Q)
+	dr := float64(a.CellR8.R - b.CellR8.R)
+	hexDist := math.Max(math.Max(math.Abs(dq), math.Abs(dr)), math.Abs(dq+dr))
 	return clamp01(1.0 / (1.0 + 0.35*hexDist))
 }
 
 func orbitPairAffinity(a, b CollisionCandidate) float64 {
-	if a.Features.OrbitPeers == nil {
-		return 0.35
+	var tier contracts.OrbitTier
+	var ok bool
+	if a.Features.OrbitPeers != nil {
+		tier, ok = a.Features.OrbitPeers[b.UserID]
 	}
-	tier, ok := a.Features.OrbitPeers[b.UserID]
+	if !ok && b.Features.OrbitPeers != nil {
+		tier, ok = b.Features.OrbitPeers[a.UserID]
+	}
 	if !ok {
 		return 0.35 // Fresh serendipity baseline
 	}

@@ -27,7 +27,9 @@ export function computeMerkleAuditHash(
     rec.staffRole.includes('|') ||
     rec.actionCode.includes('|') ||
     rec.targetScope.includes('|') ||
-    rec.cosignerStaffId.includes('|')
+    rec.cosignerStaffId.includes('|') ||
+    rec.payloadSha256.includes('|') ||
+    rec.prevHash.includes('|')
   ) {
     throw new Error('Delimiter character "|" is forbidden in Merkle audit fields');
   }
@@ -45,8 +47,13 @@ export function verifyMerkleAuditChain(chain: readonly MerkleAuditRecord[]): {
     if (!rec) return { valid: false, tamperedIndex: idx };
     if (rec.sequence !== idx + 1) return { valid: false, tamperedIndex: idx };
     if (rec.prevHash !== expectedPrev) return { valid: false, tamperedIndex: idx };
-    const computed = computeMerkleAuditHash(rec);
-    if (!constantTimeTokenEqual(computed, rec.entryHash)) {
+    let computed: string;
+    try {
+      computed = computeMerkleAuditHash(rec);
+    } catch {
+      return { valid: false, tamperedIndex: idx };
+    }
+    if (!computed || !constantTimeTokenEqual(computed, rec.entryHash)) {
       return { valid: false, tamperedIndex: idx };
     }
     expectedPrev = rec.entryHash;
@@ -54,13 +61,10 @@ export function verifyMerkleAuditChain(chain: readonly MerkleAuditRecord[]): {
   return { valid: true, tamperedIndex: -1 };
 }
 
-const ACCREDITED_CANADIAN_CAMPUS_DOMAINS = new Set([
+const ACCREDITED_CANADIAN_CAMPUS_ROOTS = new Set([
   'utoronto.ca',
-  'mail.utoronto.ca',
   'mcgill.ca',
-  'mail.mcgill.ca',
   'ubc.ca',
-  'student.ubc.ca',
   'uwaterloo.ca',
   'ualberta.ca',
   'umontreal.ca',
@@ -73,10 +77,19 @@ const ACCREDITED_CANADIAN_CAMPUS_DOMAINS = new Set([
   'concordia.ca',
   'uottawa.ca',
   'dal.ca',
+  'uvic.ca',
+  'carleton.ca',
+  'ulaval.ca',
+  'umanitoba.ca',
+  'usask.ca',
 ]);
+
+const RFC1123_DOMAIN_REGEX =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
 /**
  * Validates accredited US (.edu) and Canadian university email domains for Campus Ring unlock.
+ * Identical logic to Go corecrypto.ValidateNorthAmericanCampusEmail.
  */
 export function validateNorthAmericanCampusEmail(email: string): {
   readonly eligible: boolean;
@@ -87,21 +100,24 @@ export function validateNorthAmericanCampusEmail(email: string): {
   if (atIdx <= 0 || atIdx === trimmed.length - 1) {
     return { eligible: false, campusDomain: null };
   }
+  const localPart = trimmed.slice(0, atIdx);
   const domain = trimmed.slice(atIdx + 1);
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
+  if (!localPart || localPart.includes('@') || !RFC1123_DOMAIN_REGEX.test(domain)) {
     return { eligible: false, campusDomain: null };
   }
 
-  if (domain.endsWith('.edu')) {
-    const parts = domain.split('.');
-    const rootEdu = parts.slice(-2).join('.');
-    return { eligible: true, campusDomain: rootEdu };
+  const parts = domain.split('.');
+  if (parts.length < 2) {
+    return { eligible: false, campusDomain: null };
+  }
+  const rootDomain = `${parts[parts.length - 2]!}.${parts[parts.length - 1]!}`;
+
+  if (parts[parts.length - 1] === 'edu' && parts[parts.length - 2]!.length >= 2) {
+    return { eligible: true, campusDomain: rootDomain };
   }
 
-  if (ACCREDITED_CANADIAN_CAMPUS_DOMAINS.has(domain)) {
-    const parts = domain.split('.');
-    const rootCa = parts.slice(-2).join('.');
-    return { eligible: true, campusDomain: rootCa };
+  if (ACCREDITED_CANADIAN_CAMPUS_ROOTS.has(rootDomain)) {
+    return { eligible: true, campusDomain: rootDomain };
   }
 
   return { eligible: false, campusDomain: null };

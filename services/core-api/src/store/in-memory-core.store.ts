@@ -117,9 +117,12 @@ export class InMemoryCoreStore implements CoreControlStore {
     credentialId: string,
     nextSignCount: number,
     usedAtUnixMs: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const existing = this.passkeys.get(credentialId);
     if (!existing) throw new Error('PASSKEY_NOT_FOUND');
+    if (nextSignCount <= existing.signCount) {
+      return false;
+    }
     this.passkeys.set(
       credentialId,
       Object.freeze({
@@ -128,6 +131,7 @@ export class InMemoryCoreStore implements CoreControlStore {
         lastUsedAtUnixMs: usedAtUnixMs,
       }),
     );
+    return true;
   }
 
   async revokeAllUserPasskeys(userId: string): Promise<void> {
@@ -142,6 +146,9 @@ export class InMemoryCoreStore implements CoreControlStore {
     const existing = this.devices.get(att.deviceEnclaveId);
     if (existing?.isHardwareBanned) {
       throw new Error('HARDWARE_ENCLAVE_BANNED');
+    }
+    if (existing?.userId && att.userId && existing.userId !== att.userId) {
+      throw new Error('DEVICE_ENCLAVE_ALREADY_BOUND');
     }
     this.devices.set(att.deviceEnclaveId, Object.freeze({ ...att }));
   }
@@ -203,12 +210,13 @@ export class InMemoryCoreStore implements CoreControlStore {
     return this.sessionsByHash.get(refreshTokenSha256) ?? null;
   }
 
-  async markSessionRotated(sessionId: string): Promise<void> {
+  async markSessionRotated(sessionId: string): Promise<boolean> {
     const existing = this.sessionsById.get(sessionId);
-    if (!existing) return;
+    if (!existing || existing.isRotated || existing.isRevoked) return false;
     const updated = Object.freeze({ ...existing, isRotated: true });
     this.sessionsById.set(sessionId, updated);
     this.sessionsByHash.set(existing.refreshTokenSha256, updated);
+    return true;
   }
 
   async revokeSessionFamily(familyId: string): Promise<readonly string[]> {
@@ -329,6 +337,7 @@ export class InMemoryCoreStore implements CoreControlStore {
   }): Promise<NuclearDirectiveEntity> {
     const cur = this.directives.get(params.directiveId);
     if (!cur) throw new Error('DIRECTIVE_NOT_FOUND');
+    if (cur.status !== 1) throw new Error('DIRECTIVE_ALREADY_RESOLVED');
     if (params.cosignerStaffId && params.cosignerStaffId === cur.initiatorStaffId) {
       throw new Error('SELF_COSIGN_FORBIDDEN');
     }
@@ -388,7 +397,16 @@ export class InMemoryCoreStore implements CoreControlStore {
       readonly routeToMirrorQuarantine: boolean;
     }[] = [];
 
-    for (const delta of input.participantDeltas) {
+    const seenParticipantIds = new Set<string>();
+    const sortedDeltas = [...input.participantDeltas]
+      .filter((d) => {
+        if (!d.userId || seenParticipantIds.has(d.userId)) return false;
+        seenParticipantIds.add(d.userId);
+        return true;
+      })
+      .sort((a, b) => a.userId.localeCompare(b.userId));
+
+    for (const delta of sortedDeltas) {
       const existing = this.users.get(delta.userId);
       if (!existing || existing.isCryptoShredded) continue;
 

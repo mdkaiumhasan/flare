@@ -1,22 +1,58 @@
 import { Injectable } from '@nestjs/common';
 
-const SENSITIVE_FIELD_PATTERNS = /password|secret|token|sig|signature|email|lat|lng|dek|key/i;
+const EXACT_OR_CAMEL_SENSITIVE_KEY =
+  /(?:^|(?:[_-]|(?=[A-Z])))(?:password|secret|token|sig|signature|email|lat|lng|latitude|longitude|dek|privatekey|authorization|cookie|otp|otpcode|nonce)(?:$|(?:[_-]|(?=[A-Z])))/i;
+
+function isSensitiveKeyName(key: string): boolean {
+  const lower = key.toLowerCase();
+  if (
+    lower.includes('password') ||
+    lower.includes('secret') ||
+    lower.includes('token') ||
+    lower.includes('signature') ||
+    lower.includes('email') ||
+    lower.includes('dek') ||
+    lower.includes('authorization') ||
+    lower.includes('cookie') ||
+    lower === 'lat' ||
+    lower === 'lng' ||
+    lower.endsWith('lat') ||
+    lower.endsWith('lng') ||
+    lower.endsWith('sig') ||
+    lower.includes('otp')
+  ) {
+    return true;
+  }
+  return EXACT_OR_CAMEL_SENSITIVE_KEY.test(key);
+}
 
 /**
- * Redacts PII, cryptographic secrets, and location fields before structured JSON logging.
+ * Cycle-safe PII, cryptographic secret, and location redactor for structured JSON logging.
+ * Avoids false-positive substring matches on words like `platform` or `matchLatencyMs`.
  */
-export function redactSensitiveFields(input: unknown): unknown {
+export function redactSensitiveFields(input: unknown, seen = new WeakSet<object>()): unknown {
   if (input === null || input === undefined) return input;
+  if (input instanceof Date) return input.toISOString();
+  if (input instanceof Error) {
+    return { name: input.name, message: input.message };
+  }
+  if (Buffer.isBuffer(input)) {
+    return `[Buffer:${input.byteLength}B]`;
+  }
   if (Array.isArray(input)) {
-    return input.map((item) => redactSensitiveFields(item));
+    if (seen.has(input)) return '[CIRCULAR]';
+    seen.add(input);
+    return input.map((item) => redactSensitiveFields(item, seen));
   }
   if (typeof input === 'object') {
+    if (seen.has(input)) return '[CIRCULAR]';
+    seen.add(input);
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
-      if (SENSITIVE_FIELD_PATTERNS.test(k)) {
+      if (isSensitiveKeyName(k)) {
         out[k] = '[REDACTED]';
       } else {
-        out[k] = redactSensitiveFields(v);
+        out[k] = redactSensitiveFields(v, seen);
       }
     }
     return out;

@@ -124,8 +124,11 @@ function wrapSsml(text: string, rate: string, pitch: string): string {
   const escaped = text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  return `<speak><prosody rate="${rate}" pitch="${pitch}">${escaped}</prosody></speak>`;
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+  const safeAttr = (v: string): string => v.replace(/[^a-zA-Z0-9.%+\-]/g, '');
+  return `<speak><prosody rate="${safeAttr(rate)}" pitch="${safeAttr(pitch)}">${escaped}</prosody></speak>`;
 }
 
 /**
@@ -140,7 +143,18 @@ export class AlibiConversationalVoiceEngine {
 
   startSession(req: AlibiVoiceSessionRequest, nowUnixMs = Date.now()): AlibiVoiceSessionBundle {
     const t0 = performance.now();
-    const sessionId = req.sessionId?.trim() || randomUUID();
+    if (typeof req.userId !== 'string' || req.userId.length === 0 || /[:|\s]/.test(req.userId)) {
+      throw new Error('ALIBI_USER_ID_MALFORMED');
+    }
+    let sessionId = req.sessionId?.trim() || randomUUID();
+    if (/[:|\s]/.test(sessionId) || sessionId.length > 128) {
+      sessionId = randomUUID();
+    }
+    // Never let a caller hijack (overwrite) another user's live rescue session
+    const existing = this.sessions.get(sessionId);
+    if (existing && existing.expiresAtUnixMs > nowUnixMs && existing.userId !== req.userId) {
+      sessionId = randomUUID();
+    }
     const persona: AlibiPersonaCode =
       PERSONA_TEMPLATES[req.persona] !== undefined
         ? req.persona

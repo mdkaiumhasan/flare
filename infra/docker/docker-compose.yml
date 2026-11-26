@@ -16,6 +16,8 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./init/01-postgres-init.sql:/docker-entrypoint-initdb.d/01-postgres-init.sql:ro
+      - ../../services/core-api/migrations/001_phase02_core_governance_privacy.sql:/docker-entrypoint-initdb.d/02-phase02-core.sql:ro
+      - ../../services/core-api/migrations/002_phase06_spark_ledger.sql:/docker-entrypoint-initdb.d/03-phase06-sparks.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-flare_admin} -d ${POSTGRES_DB:-flare_enterprise}"]
       interval: 5s

@@ -115,6 +115,9 @@ export function signOracleStaffRequestToken(
   queryId: string,
   timestampUnixMs: number,
 ): string {
+  if (/[:|]/.test(staffId) || /[:|]/.test(queryId) || !Number.isSafeInteger(timestampUnixMs)) {
+    throw new Error('ORACLE_TOKEN_FIELD_MALFORMED');
+  }
   return createHmac('sha256', Buffer.from(secretHex, 'hex'))
     .update(`oracle-auth:v1:${staffId}:${queryId}:${timestampUnixMs}`, 'utf8')
     .digest('hex');
@@ -135,6 +138,39 @@ export async function createAiWorkerServer(
 
   const consumedOracleQueries = new Map<string, number>();
 
+  const publishVerdictSideEffects = async (
+    parsed: { podId?: string; userId?: string; scanId: string },
+    verdict: ReturnType<MultimodalSafetyShieldEngine['scan']>,
+    correlationId?: string,
+  ): Promise<void> => {
+    if (verdict.muteLivekitTrack) {
+      telemetry.increment('flare_ai_livekit_auto_mutes_total');
+      await nats.publish(
+        'flare.livekit.track.mute',
+        {
+          podId: parsed.podId,
+          userId: parsed.userId,
+          scanId: parsed.scanId,
+          policyCode: verdict.triggeredPolicyCode,
+        },
+        correlationId,
+      );
+    }
+    if (verdict.provideCrisisHelpline) {
+      telemetry.increment('flare_ai_crisis_interventions_total');
+      await nats.publish(
+        'flare.safety.crisis.support',
+        {
+          podId: parsed.podId,
+          userId: parsed.userId,
+          scanId: parsed.scanId,
+          crisisSupport: verdict.crisisSupport,
+        },
+        correlationId,
+      );
+    }
+  };
+
   // Wire asynchronous NATS JetStream worker consumers
   nats.subscribe<ExtendedStateTensorRequest>('flare.ai.tensor.infer', async (env) => {
     const t0 = performance.now();
@@ -152,33 +188,7 @@ export async function createAiWorkerServer(
     telemetry.observeLatencyMs('moderation', performance.now() - t0);
     telemetry.increment('flare_ai_moderation_scans_total');
     await nats.publish('flare.ai.moderation.verdict', verdict, env.correlationId);
-
-    if (verdict.muteLivekitTrack) {
-      telemetry.increment('flare_ai_livekit_auto_mutes_total');
-      await nats.publish(
-        'flare.livekit.track.mute',
-        {
-          podId: parsed.podId,
-          userId: parsed.userId,
-          scanId: parsed.scanId,
-          policyCode: verdict.triggeredPolicyCode,
-        },
-        env.correlationId,
-      );
-    }
-    if (verdict.provideCrisisHelpline) {
-      telemetry.increment('flare_ai_crisis_interventions_total');
-      await nats.publish(
-        'flare.safety.crisis.support',
-        {
-          podId: parsed.podId,
-          userId: parsed.userId,
-          scanId: parsed.scanId,
-          crisisSupport: verdict.crisisSupport,
-        },
-        env.correlationId,
-      );
-    }
+    await publishVerdictSideEffects(parsed, verdict, env.correlationId);
   });
 
   nats.subscribe<{ userId: string }>('flare.privacy.user.shredded', async (env) => {
@@ -186,6 +196,7 @@ export async function createAiWorkerServer(
     if (typeof userId === 'string' && userId.length > 0) {
       tensorEngine.shredUserState(userId);
       alibiEngine.shredUserSessions(userId);
+      safetyEngine.shredUserFrames(userId);
       telemetry.increment('flare_ai_user_shred_purges_total');
     }
   });
@@ -286,12 +297,7 @@ export async function createAiWorkerServer(
     const verdict = safetyEngine.scan(parsed.data);
     telemetry.observeLatencyMs('moderation', performance.now() - t0);
     telemetry.increment('flare_ai_moderation_scans_total');
-    if (verdict.muteLivekitTrack) {
-      telemetry.increment('flare_ai_livekit_auto_mutes_total');
-    }
-    if (verdict.provideCrisisHelpline) {
-      telemetry.increment('flare_ai_crisis_interventions_total');
-    }
+    await publishVerdictSideEffects(parsed.data, verdict, request.id);
     if (isGrpc) reply.header('grpc-status', '0');
     return reply.code(200).send(verdict);
   };
@@ -367,11 +373,8 @@ export async function createAiWorkerServer(
     return reply.code(201).send(session);
   };
 
-  // HTTP/JSON Control & Data Routes
-  app.post('/v1/ai/tensor/infer', (req, reply) => handleInferTensor(req, reply, false));
-  app.post('/v1/ai/moderation/scan', (req, reply) => handleScanModeration(req, reply, false));
-  app.post('/v1/ai/nsfw-token/verify', async (req, reply) => {
-    const parsed = NsfwTokenVerifySchema.safeParse(req.body);
+  const handleVerifyNsfw = async (request: FastifyRequest, reply: FastifyReply, isGrpc = false) => {
+    const parsed = NsfwTokenVerifySchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'INVALID_NSFW_TOKEN_PAYLOAD', issues: parsed.error.issues });
     }
@@ -381,12 +384,12 @@ export async function createAiWorkerServer(
       return reply.code(403).send(res);
     }
     telemetry.increment('flare_ai_nsfw_tokens_verified_total');
+    if (isGrpc) reply.header('grpc-status', '0');
     return reply.code(200).send(res);
-  });
-  app.post('/v1/ai/oracle/query', (req, reply) => handleQueryOracle(req, reply, false));
-  app.post('/v1/ai/alibi/session', (req, reply) => handleStartAlibi(req, reply, false));
-  app.post('/v1/ai/alibi/turn', async (req, reply) => {
-    const parsed = AlibiTurnInputSchema.safeParse(req.body);
+  };
+
+  const handleAlibiTurn = async (request: FastifyRequest, reply: FastifyReply, isGrpc = false) => {
+    const parsed = AlibiTurnInputSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'INVALID_ALIBI_TURN_REQUEST', issues: parsed.error.issues });
     }
@@ -397,8 +400,17 @@ export async function createAiWorkerServer(
     }
     telemetry.observeLatencyMs('alibi_turn', performance.now() - t0);
     telemetry.increment('flare_ai_alibi_turns_generated_total');
+    if (isGrpc) reply.header('grpc-status', '0');
     return reply.code(200).send(turn);
-  });
+  };
+
+  // HTTP/JSON Control & Data Routes
+  app.post('/v1/ai/tensor/infer', (req, reply) => handleInferTensor(req, reply, false));
+  app.post('/v1/ai/moderation/scan', (req, reply) => handleScanModeration(req, reply, false));
+  app.post('/v1/ai/nsfw-token/verify', (req, reply) => handleVerifyNsfw(req, reply, false));
+  app.post('/v1/ai/oracle/query', (req, reply) => handleQueryOracle(req, reply, false));
+  app.post('/v1/ai/alibi/session', (req, reply) => handleStartAlibi(req, reply, false));
+  app.post('/v1/ai/alibi/turn', (req, reply) => handleAlibiTurn(req, reply, false));
 
   // Connect / gRPC JSON-Envelope Service Routes for `services/realtime-go` & `services/core-api`
   app.post('/flare.v1.FlareAiInferenceService/InferStateTensor', (req, reply) =>
@@ -412,6 +424,12 @@ export async function createAiWorkerServer(
   );
   app.post('/flare.v1.FlareAiInferenceService/StartAlibiSession', (req, reply) =>
     handleStartAlibi(req, reply, true),
+  );
+  app.post('/flare.v1.FlareAiInferenceService/VerifyNsfwToken', (req, reply) =>
+    handleVerifyNsfw(req, reply, true),
+  );
+  app.post('/flare.v1.FlareAiInferenceService/GenerateAlibiTurn', (req, reply) =>
+    handleAlibiTurn(req, reply, true),
   );
 
   await app.ready();

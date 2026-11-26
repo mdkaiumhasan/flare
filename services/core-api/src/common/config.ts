@@ -1,37 +1,31 @@
 import { z } from 'zod';
 
+const HexSecret64 = z.string().regex(/^[0-9a-fA-F]{64,}$/, 'Expected >=32-byte hex secret');
+const HexSecretExact64 = z.string().regex(/^[0-9a-fA-F]{64}$/, 'Expected exact 32-byte hex secret');
+
+const DEV_DEFAULTS = {
+  ATTESTATION_CHALLENGE_SECRET: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
+  BLIND_HMAC_EPOCH_MASTER_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+  CONSTELLATION_KMS_MASTER_KEY: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
+  JWT_ACCESS_SECRET: '11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff',
+  OIDC_PROVIDER_ATTESTATION_SECRET: '223344556677889900aabbccddeeff11223344556677889900aabbccddeeff11',
+  AGE_PROVIDER_SIGNING_SECRET: '99887766554433221100ffeeddccbbaa99887766554433221100ffeeddccbbaa',
+  SOVEREIGN_BOOTSTRAP_SECRET: 'aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55',
+  INTERNAL_SERVICE_AUTH_SECRET: '55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa',
+} as const;
+
 const CoreApiEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   CORE_API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   DATABASE_URL: z.string().optional(),
-  ATTESTATION_CHALLENGE_SECRET: z
-    .string()
-    .min(64)
-    .default('fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210'),
-  BLIND_HMAC_EPOCH_MASTER_KEY: z
-    .string()
-    .min(64)
-    .default('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'),
-  CONSTELLATION_KMS_MASTER_KEY: z
-    .string()
-    .length(64)
-    .default('abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789'),
-  JWT_ACCESS_SECRET: z
-    .string()
-    .min(64)
-    .default('11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff'),
-  AGE_PROVIDER_SIGNING_SECRET: z
-    .string()
-    .min(64)
-    .default('99887766554433221100ffeeddccbbaa99887766554433221100ffeeddccbbaa'),
-  SOVEREIGN_BOOTSTRAP_SECRET: z
-    .string()
-    .min(64)
-    .default('aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55'),
-  INTERNAL_SERVICE_AUTH_SECRET: z
-    .string()
-    .min(64)
-    .default('55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa'),
+  ATTESTATION_CHALLENGE_SECRET: HexSecret64.default(DEV_DEFAULTS.ATTESTATION_CHALLENGE_SECRET),
+  BLIND_HMAC_EPOCH_MASTER_KEY: HexSecret64.default(DEV_DEFAULTS.BLIND_HMAC_EPOCH_MASTER_KEY),
+  CONSTELLATION_KMS_MASTER_KEY: HexSecretExact64.default(DEV_DEFAULTS.CONSTELLATION_KMS_MASTER_KEY),
+  JWT_ACCESS_SECRET: HexSecret64.default(DEV_DEFAULTS.JWT_ACCESS_SECRET),
+  OIDC_PROVIDER_ATTESTATION_SECRET: HexSecret64.default(DEV_DEFAULTS.OIDC_PROVIDER_ATTESTATION_SECRET),
+  AGE_PROVIDER_SIGNING_SECRET: HexSecret64.default(DEV_DEFAULTS.AGE_PROVIDER_SIGNING_SECRET),
+  SOVEREIGN_BOOTSTRAP_SECRET: HexSecret64.default(DEV_DEFAULTS.SOVEREIGN_BOOTSTRAP_SECRET),
+  INTERNAL_SERVICE_AUTH_SECRET: HexSecret64.default(DEV_DEFAULTS.INTERNAL_SERVICE_AUTH_SECRET),
   WEBAUTHN_RP_ID: z.string().default('flare.app'),
   CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3001'),
 });
@@ -46,8 +40,16 @@ export function parseCorsAllowedOrigins(raw: string): string[] {
 export type CoreApiConfig = z.infer<typeof CoreApiEnvSchema>;
 
 export function loadCoreApiConfig(overrides: Partial<Record<string, string>> = {}): CoreApiConfig {
-  return CoreApiEnvSchema.parse({
+  const parsed = CoreApiEnvSchema.parse({
     ...process.env,
     ...overrides,
   });
+  if (parsed.NODE_ENV === 'production') {
+    for (const [key, devVal] of Object.entries(DEV_DEFAULTS)) {
+      if ((parsed as Record<string, unknown>)[key]?.toString().toLowerCase() === devVal) {
+        throw new Error(`FATAL_PRODUCTION_CONFIG: ${key} must not use development default secret`);
+      }
+    }
+  }
+  return parsed;
 }

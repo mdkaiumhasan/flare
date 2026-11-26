@@ -1,15 +1,17 @@
 package pod
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"math"
 	"sort"
 	"strings"
 	"sync"
+	"time"
+	"unicode/utf8"
 
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/cache"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/ingestion"
@@ -96,17 +98,18 @@ type PodEndgameSummary struct {
 }
 
 type podRoomRuntime struct {
-	room                   contracts.CollisionPodRoom
-	graceExpiresAtUnixMs   int64
-	quorumExtensionCount   int
-	quorumEverLocked       bool
-	allHoldStartedUnixMs   int64
-	holdersLastSeenMs      map[string]int64
-	lastHapticByUserMs     map[string]int64
-	mutedUntilUnixMs       map[string]int64
-	toxicityFlagsByUser    map[string]int
-	doubleBlindVotes       map[string]map[string]struct{} // voter -> set(targetUserID); NEVER exposed unilaterally!
-	messagesSentByUser     map[string]int
+	room                 contracts.CollisionPodRoom
+	graceExpiresAtUnixMs int64
+	quorumExtensionCount int
+	quorumEverLocked     bool
+	allHoldStartedUnixMs int64
+	holdersLastSeenMs    map[string]int64
+	lastHapticByUserMs   map[string]int64
+	mutedUntilUnixMs     map[string]int64
+	toxicityFlagsByUser  map[string]int
+	doubleBlindVotes     map[string]map[string]struct{} // voter -> monotonic set(targetUserID); NEVER exposed unilaterally!
+	notifiedMutualPairs  map[string]struct{}            // canonical "uA|uB" pairs already notified over WS/Hawkes
+	messagesSentByUser   map[string]int
 }
 
 // EphemeralPodEngine (Phase 06 Core):
@@ -175,12 +178,35 @@ func valkeyRoomKey(podID string) string   { return "pod:room:" + podID }
 func valkeyStreamKey(podID string) string { return "pod:stream:" + podID }
 func valkeyVotesKey(podID string) string  { return "pod:votes:" + podID }
 
-// CreatePodFromMatch registers a newly matched CollisionPodRoom in Valkey L2 with exact TTL = 2700s
-// (+ grace buffer for double-blind Resonate resolution before hard reaper zero-byte wipe).
+func clonePodRoom(room contracts.CollisionPodRoom) contracts.CollisionPodRoom {
+	cp := room
+	if len(room.MemberUserIds) > 0 {
+		cp.MemberUserIds = append([]string(nil), room.MemberUserIds...)
+	}
+	if len(room.Participants) > 0 {
+		cp.Participants = append([]contracts.PodParticipant(nil), room.Participants...)
+	}
+	return cp
+}
+
+func (e *EphemeralPodEngine) emitDestroyedSummaries(summaries []PodEndgameSummary, activeCount int64, nowUnixMs int64) {
+	e.metrics.ActivePods.Store(activeCount)
+	for _, sum := range summaries {
+		e.metrics.PodsReapedZeroBytes.Add(1)
+		e.metrics.MutualResonatesCount.Add(uint64(len(sum.MutualSparkPairs)))
+		if e.nats != nil {
+			e.nats.Publish("flare.pod.ended.summary", sum.PodID, sum, nowUnixMs)
+		}
+	}
+}
+
+// CreatePodFromMatch registers a newly matched CollisionPodRoom in Valkey L2 with TTL = 2700s
+// (+ 90s grace buffer for double-blind Resonate resolution before hard reaper zero-byte wipe).
 func (e *EphemeralPodEngine) CreatePodFromMatch(room contracts.CollisionPodRoom, nowUnixMs int64) contracts.CollisionPodRoom {
 	if room.PodId == "" || len(room.MemberUserIds) == 0 {
 		return room
 	}
+	room = clonePodRoom(room)
 	room.State = contracts.POD_LIFECYCLE_STATE_ACTIVE
 	if room.CreatedAtUnixMs <= 0 {
 		room.CreatedAtUnixMs = nowUnixMs
@@ -189,41 +215,42 @@ func (e *EphemeralPodEngine) CreatePodFromMatch(room contracts.CollisionPodRoom,
 		room.ExpiresAtUnixMs = nowUnixMs + e.baseTtlSec*1000
 	}
 
+	var evicted []PodEndgameSummary
 	e.mu.Lock()
 	if _, exists := e.pods[room.PodId]; !exists && len(e.pods) >= maxActivePodsInMemory {
-		e.evictOldestLocked(nowUnixMs)
+		if sum, ok := e.evictOldestLocked(nowUnixMs); ok {
+			evicted = append(evicted, sum)
+		}
 	}
+	graceExp := room.ExpiresAtUnixMs + e.graceResonateSec*1000
 	rt := &podRoomRuntime{
 		room:                 room,
-		graceExpiresAtUnixMs: room.ExpiresAtUnixMs + e.graceResonateSec*1000,
+		graceExpiresAtUnixMs: graceExp,
 		holdersLastSeenMs:    make(map[string]int64, len(room.MemberUserIds)),
 		lastHapticByUserMs:   make(map[string]int64, len(room.MemberUserIds)),
 		mutedUntilUnixMs:     make(map[string]int64),
 		toxicityFlagsByUser:  make(map[string]int),
 		doubleBlindVotes:     make(map[string]map[string]struct{}, len(room.MemberUserIds)),
+		notifiedMutualPairs:  make(map[string]struct{}),
 		messagesSentByUser:   make(map[string]int, len(room.MemberUserIds)),
 	}
 	e.pods[room.PodId] = rt
 	activeCount := int64(len(e.pods))
 	e.mu.Unlock()
 
-	ttlMs := (room.ExpiresAtUnixMs - nowUnixMs)
-	if ttlMs <= 0 {
-		ttlMs = e.baseTtlSec * 1000
-	}
-	e.l2.SetEx(valkeyRoomKey(room.PodId), room, ttlMs, nowUnixMs)
-	e.l2.SetEx(valkeyStreamKey(room.PodId), []EphemeralPodMessage{}, ttlMs, nowUnixMs)
-	e.metrics.ActivePods.Store(activeCount)
-	return room
+	valkeyTtlMs := maxInt64(1000, graceExp-nowUnixMs)
+	e.l2.SetEx(valkeyRoomKey(room.PodId), room, valkeyTtlMs, nowUnixMs)
+	e.l2.SetEx(valkeyStreamKey(room.PodId), []EphemeralPodMessage{}, valkeyTtlMs, nowUnixMs)
+	e.emitDestroyedSummaries(evicted, activeCount, nowUnixMs)
+	return clonePodRoom(room)
 }
 
-func (e *EphemeralPodEngine) evictOldestLocked(nowUnixMs int64) {
+func (e *EphemeralPodEngine) evictOldestLocked(nowUnixMs int64) (PodEndgameSummary, bool) {
 	var oldestID string
 	oldestExp := int64(1<<62 - 1)
 	for id, rt := range e.pods {
 		if rt.graceExpiresAtUnixMs <= nowUnixMs {
-			e.destroyPodLocked(id, nowUnixMs)
-			return
+			return e.destroyPodLocked(id, nowUnixMs)
 		}
 		if rt.room.ExpiresAtUnixMs < oldestExp {
 			oldestExp = rt.room.ExpiresAtUnixMs
@@ -231,8 +258,9 @@ func (e *EphemeralPodEngine) evictOldestLocked(nowUnixMs int64) {
 		}
 	}
 	if oldestID != "" {
-		e.destroyPodLocked(oldestID, nowUnixMs)
+		return e.destroyPodLocked(oldestID, nowUnixMs)
 	}
+	return PodEndgameSummary{}, false
 }
 
 // GetPodForParticipant returns the projected client view of the pod (masking IsPhantomMirrorPod)
@@ -250,8 +278,12 @@ func (e *EphemeralPodEngine) GetPodForParticipant(
 	}
 	e.advanceLifecycleIfDueLocked(rt, nowUnixMs)
 	if rt.room.State == contracts.POD_LIFECYCLE_STATE_DESTROYED {
-		e.destroyPodLocked(podID, nowUnixMs)
+		sum, destroyed := e.destroyPodLocked(podID, nowUnixMs)
+		activeCount := int64(len(e.pods))
 		e.mu.Unlock()
+		if destroyed {
+			e.emitDestroyedSummaries([]PodEndgameSummary{sum}, activeCount, nowUnixMs)
+		}
 		return contracts.CollisionPodRoom{}, nil, ErrPodNotFound
 	}
 	if !hasMember(rt.room.MemberUserIds, userID) {
@@ -261,7 +293,7 @@ func (e *EphemeralPodEngine) GetPodForParticipant(
 	projected := projectClientRoom(rt.room)
 	e.mu.Unlock()
 
-	var stream []EphemeralPodMessage
+	stream := make([]EphemeralPodMessage, 0)
 	if raw, exists := e.l2.Get(valkeyStreamKey(podID), nowUnixMs); exists {
 		if typed, ok := raw.([]EphemeralPodMessage); ok {
 			stream = make([]EphemeralPodMessage, len(typed))
@@ -269,6 +301,51 @@ func (e *EphemeralPodEngine) GetPodForParticipant(
 		}
 	}
 	return projected, stream, nil
+}
+
+// AdmitMidFlightCatalyst adds a centroid-matched Spark Catalyst into an active pod (up to 7 members)
+// when Cox Survival Autopilot triggers MID_FLIGHT_CATALYST_INJECTION.
+func (e *EphemeralPodEngine) AdmitMidFlightCatalyst(
+	podID string,
+	catalystUserID string,
+	displayName string,
+	nowUnixMs int64,
+) (contracts.CollisionPodRoom, []string, bool) {
+	if podID == "" || catalystUserID == "" {
+		return contracts.CollisionPodRoom{}, nil, false
+	}
+	e.mu.Lock()
+	rt, ok := e.pods[podID]
+	if !ok || rt.room.IsPhantomMirrorPod {
+		e.mu.Unlock()
+		return contracts.CollisionPodRoom{}, nil, false
+	}
+	e.advanceLifecycleIfDueLocked(rt, nowUnixMs)
+	if (rt.room.State != contracts.POD_LIFECYCLE_STATE_ACTIVE &&
+		rt.room.State != contracts.POD_LIFECYCLE_STATE_QUORUM_EXTENDED) ||
+		len(rt.room.MemberUserIds) >= 7 ||
+		hasMember(rt.room.MemberUserIds, catalystUserID) {
+		e.mu.Unlock()
+		return contracts.CollisionPodRoom{}, nil, false
+	}
+	if displayName == "" {
+		displayName = catalystUserID
+	}
+	rt.room.MemberUserIds = append(rt.room.MemberUserIds, catalystUserID)
+	rt.room.Participants = append(rt.room.Participants, contracts.PodParticipant{
+		UserId:        catalystUserID,
+		DisplayName:   displayName,
+		RoleArchetype: contracts.SOCIAL_ROLE_ARCHETYPE_SPARK_CATALYST,
+	})
+	rt.allHoldStartedUnixMs = 0
+	updated := clonePodRoom(rt.room)
+	projected := projectClientRoom(rt.room)
+	members := append([]string(nil), rt.room.MemberUserIds...)
+	ttlMs := maxInt64(1000, rt.graceExpiresAtUnixMs-nowUnixMs)
+	e.mu.Unlock()
+
+	e.l2.SetEx(valkeyRoomKey(podID), updated, ttlMs, nowUnixMs)
+	return projected, members, true
 }
 
 // IssueLivekitSession mints an authenticated LiveKit WebRTC token with deterministic Campfire Spatial Audio
@@ -384,38 +461,48 @@ func (e *EphemeralPodEngine) AppendEphemeralMessage(
 		e.mu.Unlock()
 		return EphemeralPodMessage{}, nil, ErrParticipantMuted
 	}
-	podExpiresMs := rt.room.ExpiresAtUnixMs
+	graceExpMs := rt.graceExpiresAtUnixMs
 	members := append([]string(nil), rt.room.MemberUserIds...)
 	e.mu.Unlock()
 
+	nowTime := time.UnixMilli(nowUnixMs).UTC()
 	cleanText := strings.TrimSpace(req.Text)
 	switch req.Kind {
 	case StreamEntryLiveText:
-		if len(cleanText) == 0 || len(cleanText) > 280 {
+		runeCount := utf8.RuneCountInString(cleanText)
+		if runeCount == 0 || runeCount > 280 {
 			return EphemeralPodMessage{}, nil, ErrPodInvalidMessagePayload
 		}
-		if len(req.Keystrokes) > 0 {
-			kin := corecrypto.VerifyKeystrokeKinematics(req.Keystrokes)
-			if !kin.IsAuthenticHuman {
-				return EphemeralPodMessage{}, nil, fmt.Errorf("%w:%s", ErrPodInvalidMessagePayload, kin.Reason)
-			}
+		// Mandatory keystroke kinematics + 60% typed coverage (closes omitted-keystrokes paste bypass!)
+		kin := corecrypto.VerifyKeystrokeKinematics(req.Keystrokes)
+		if !kin.IsAuthenticHuman {
+			return EphemeralPodMessage{}, nil, fmt.Errorf("%w:%s", ErrPodInvalidMessagePayload, kin.Reason)
 		}
+		if ingestion.TotalTypedChars(req.Keystrokes) < ingestion.MinTypedCharsForText(runeCount) {
+			return EphemeralPodMessage{}, nil, fmt.Errorf("%w:KEYSTROKES_DO_NOT_COVER_TEXT", ErrPodInvalidMessagePayload)
+		}
+
 	case StreamEntryVoiceNote:
-		if !isScopedEphemeralKey(req.EphemeralMediaKey) || req.DurationMs <= 0 || req.DurationMs > 30_000 {
+		if req.DurationMs <= 0 || req.DurationMs > 30_000 {
 			return EphemeralPodMessage{}, nil, ErrPodInvalidMessagePayload
 		}
+		if err := ingestion.ConsumeScopedEphemeralMediaKey(e.l2, senderUserID, req.EphemeralMediaKey, nowTime); err != nil {
+			return EphemeralPodMessage{}, nil, fmt.Errorf("%w:%s", ErrPodInvalidMessagePayload, err.Error())
+		}
+
 	case StreamEntryCameraGlimpse:
-		if !isScopedEphemeralKey(req.EphemeralMediaKey) {
-			return EphemeralPodMessage{}, nil, ErrPodInvalidMessagePayload
-		}
 		if req.DurationMs <= 0 || req.DurationMs > maxGlimpseDurationMs {
 			return EphemeralPodMessage{}, nil, ErrGlimpseExceedsSixSeconds
 		}
 		if !e.verifyOnDeviceNsfwProof(senderUserID, req.NsfwProof, nowUnixMs) {
 			// Auto-mute LiveKit camera/audio track when NSFW shield fails or triggers!
-			_, _ = e.MuteParticipantTrack(req.PodID, senderUserID, "ON_DEVICE_NSFW_GLIMPSE_TRIPWIRE", nowUnixMs)
-			return EphemeralPodMessage{}, nil, ErrGlimpseNsfwBlocked
+			mutedMembers, _ := e.MuteParticipantTrack(req.PodID, senderUserID, "ON_DEVICE_NSFW_GLIMPSE_TRIPWIRE", nowUnixMs)
+			return EphemeralPodMessage{}, mutedMembers, ErrGlimpseNsfwBlocked
 		}
+		if err := ingestion.ConsumeScopedEphemeralMediaKey(e.l2, senderUserID, req.EphemeralMediaKey, nowTime); err != nil {
+			return EphemeralPodMessage{}, nil, fmt.Errorf("%w:%s", ErrPodInvalidMessagePayload, err.Error())
+		}
+
 	default:
 		return EphemeralPodMessage{}, nil, ErrPodInvalidMessagePayload
 	}
@@ -432,9 +519,12 @@ func (e *EphemeralPodEngine) AppendEphemeralMessage(
 	}
 
 	e.mu.Lock()
-	if curRt, stillOk := e.pods[req.PodID]; stillOk {
-		curRt.messagesSentByUser[senderUserID]++
+	curRt, stillOk := e.pods[req.PodID]
+	if !stillOk {
+		e.mu.Unlock()
+		return EphemeralPodMessage{}, nil, ErrPodNotFound
 	}
+	curRt.messagesSentByUser[senderUserID]++
 	var currentStream []EphemeralPodMessage
 	if raw, exists := e.l2.Get(valkeyStreamKey(req.PodID), nowUnixMs); exists {
 		if typed, ok := raw.([]EphemeralPodMessage); ok {
@@ -447,19 +537,20 @@ func (e *EphemeralPodEngine) AppendEphemeralMessage(
 		currentStream = append([]EphemeralPodMessage(nil), currentStream...)
 	}
 	currentStream = append(currentStream, entry)
-	ttlMs := maxInt64(1000, podExpiresMs-nowUnixMs)
+	ttlMs := maxInt64(1000, graceExpMs-nowUnixMs)
 	e.l2.SetEx(valkeyStreamKey(req.PodID), currentStream, ttlMs, nowUnixMs)
 	e.mu.Unlock()
 
 	e.metrics.PodMessagesRelayed.Add(1)
 
-	// Trigger async Safety Shield scan on NATS (`flare.ai.moderation.scan` consumed by services/ai-worker)
-	if entry.Kind == StreamEntryLiveText && e.nats != nil {
+	// Trigger async Safety Shield scan on NATS for both live text and voice notes
+	if (entry.Kind == StreamEntryLiveText || entry.Kind == StreamEntryVoiceNote) && e.nats != nil {
 		e.nats.Publish("flare.ai.moderation.scan", entry.EntryID, contracts.ModerationScanRequest{
-			ScanId:      entry.EntryID,
-			PodId:       entry.PodID,
-			UserId:      senderUserID,
-			TextContent: entry.Text,
+			ScanId:          entry.EntryID,
+			PodId:           entry.PodID,
+			UserId:          senderUserID,
+			TextContent:     entry.Text,
+			AudioTranscript: entry.Text,
 		}, nowUnixMs)
 	}
 
@@ -496,7 +587,7 @@ func (e *EphemeralPodEngine) InjectSystemIcebreaker(
 		currentStream = currentStream[len(currentStream)-maxEphemeralStreamMessagesPerPod+1:]
 	}
 	currentStream = append(currentStream, entry)
-	ttlMs := maxInt64(1000, rt.room.ExpiresAtUnixMs-nowUnixMs)
+	ttlMs := maxInt64(1000, rt.graceExpiresAtUnixMs-nowUnixMs)
 	e.l2.SetEx(valkeyStreamKey(podID), currentStream, ttlMs, nowUnixMs)
 	members := append([]string(nil), rt.room.MemberUserIds...)
 	e.mu.Unlock()
@@ -518,7 +609,6 @@ func (e *EphemeralPodEngine) MuteParticipantTrack(
 	}
 	rt.mutedUntilUnixMs[offenderUserID] = rt.room.ExpiresAtUnixMs + 3600_000
 	rt.toxicityFlagsByUser[offenderUserID]++
-	// Also clear their quorum hold if muted
 	delete(rt.holdersLastSeenMs, offenderUserID)
 	rt.allHoldStartedUnixMs = 0
 	members := append([]string(nil), rt.room.MemberUserIds...)
@@ -537,12 +627,16 @@ func (e *EphemeralPodEngine) MuteParticipantTrack(
 }
 
 // ProcessBinaryHapticFrame processes a binary Quorum Heartbeat Orb frame in <200us, tracks continuous
-// unanimous pod holding, and triggers the +900s (+15m) Group Resonance Lock once 100% of members hold for >= 5000ms!
+// unanimous pod holding among eligible non-muted members, and triggers the +900s (+15m) Group Resonance Lock
+// once 100% of eligible members (>=2) hold continuously for >= 5000ms!
 func (e *EphemeralPodEngine) ProcessBinaryHapticFrame(
 	authenticatedSenderID string,
 	frame BinaryClientHapticFrame,
 	nowUnixMs int64,
 ) ([]byte, []string, bool, error) {
+	if math.IsNaN(frame.NormalizedPressure) || math.IsInf(frame.NormalizedPressure, 0) {
+		return nil, nil, false, ErrPodInvalidMessagePayload
+	}
 	e.mu.Lock()
 	rt, ok := e.pods[frame.PodID]
 	if !ok {
@@ -559,10 +653,17 @@ func (e *EphemeralPodEngine) ProcessBinaryHapticFrame(
 		e.mu.Unlock()
 		return nil, nil, false, ErrNotPodParticipant
 	}
+	if rt.mutedUntilUnixMs[authenticatedSenderID] > nowUnixMs {
+		e.mu.Unlock()
+		return nil, nil, false, ErrParticipantMuted
+	}
+	if frame.HoldingForQuorum && rt.quorumExtensionCount >= maxQuorumExtensionsPerPod {
+		e.mu.Unlock()
+		return nil, nil, false, ErrQuorumMaxExtensionsHit
+	}
 
 	// Anti-flood per-user rate guard (allows smooth 50Hz CoreHaptics while blocking binary flood DoS)
 	if lastSent, seen := rt.lastHapticByUserMs[authenticatedSenderID]; seen && nowUnixMs-lastSent < minHapticIntervalMs {
-		// Allow immediate state transition if HoldingForQuorum toggled to false (finger release must never be dropped!)
 		_, wasHolding := rt.holdersLastSeenMs[authenticatedSenderID]
 		if frame.HoldingForQuorum == wasHolding {
 			e.mu.Unlock()
@@ -573,20 +674,25 @@ func (e *EphemeralPodEngine) ProcessBinaryHapticFrame(
 
 	// Expire stale finger holds (>1500ms without heartbeat refresh)
 	for uid, seenMs := range rt.holdersLastSeenMs {
-		if nowUnixMs-seenMs > holderHeartbeatStaleMs {
+		if nowUnixMs-seenMs > holderHeartbeatStaleMs || rt.mutedUntilUnixMs[uid] > nowUnixMs {
 			delete(rt.holdersLastSeenMs, uid)
 		}
 	}
 
-	if frame.HoldingForQuorum && rt.mutedUntilUnixMs[authenticatedSenderID] <= nowUnixMs {
+	if frame.HoldingForQuorum {
 		rt.holdersLastSeenMs[authenticatedSenderID] = nowUnixMs
 	} else {
 		delete(rt.holdersLastSeenMs, authenticatedSenderID)
 	}
 
-	requiredHolders := len(rt.room.MemberUserIds)
+	// Compute quorum strictly over eligible (non-muted) members so 1 muted troll can never brick Quorum Lock!
+	requiredHolders := 0
 	activeHolders := 0
 	for _, uid := range rt.room.MemberUserIds {
+		if rt.mutedUntilUnixMs[uid] > nowUnixMs {
+			continue
+		}
+		requiredHolders++
 		if _, holding := rt.holdersLastSeenMs[uid]; holding {
 			activeHolders++
 		}
@@ -604,7 +710,6 @@ func (e *EphemeralPodEngine) ProcessBinaryHapticFrame(
 		}
 		continuousHoldMs = nowUnixMs - rt.allHoldStartedUnixMs
 		if continuousHoldMs >= e.quorumHoldMs && rt.quorumExtensionCount < maxQuorumExtensionsPerPod {
-			// UNANIMOUS 5-SECOND QUORUM LOCK ACHIEVED -> +900s (+15:00) EXTENSION!
 			quorumJustLocked = true
 			rt.quorumExtensionCount++
 			rt.quorumEverLocked = true
@@ -618,12 +723,13 @@ func (e *EphemeralPodEngine) ProcessBinaryHapticFrame(
 		}
 	}
 
-	updatedRoom := rt.room
+	updatedRoom := clonePodRoom(rt.room)
+	graceExpMs := rt.graceExpiresAtUnixMs
 	members := append([]string(nil), rt.room.MemberUserIds...)
 	e.mu.Unlock()
 
 	if quorumJustLocked {
-		newTtlMs := maxInt64(1000, updatedRoom.ExpiresAtUnixMs-nowUnixMs)
+		newTtlMs := maxInt64(1000, graceExpMs-nowUnixMs)
 		e.l2.SetEx(valkeyRoomKey(updatedRoom.PodId), updatedRoom, newTtlMs, nowUnixMs)
 		if rawStream, hasStream := e.l2.Get(valkeyStreamKey(updatedRoom.PodId), nowUnixMs); hasStream {
 			e.l2.SetEx(valkeyStreamKey(updatedRoom.PodId), rawStream, newTtlMs, nowUnixMs)
@@ -666,7 +772,8 @@ func (e *EphemeralPodEngine) ProcessBinaryHapticFrame(
 }
 
 // CastDoubleBlindResonate records a participant's private Resonate selections in ephemeral RAM/Valkey.
-// ZERO unilateral signal is ever revealed to targets unless the target ALSO resonates back!
+// Votes are monotonically append-only within a pod so an attacker can NEVER probe a peer's secret vote
+// and retract to evade Core 5 Scarcity accounting! Zero unilateral signal ever leaves RAM.
 func (e *EphemeralPodEngine) CastDoubleBlindResonate(
 	podID string,
 	voterUserID string,
@@ -681,8 +788,12 @@ func (e *EphemeralPodEngine) CastDoubleBlindResonate(
 	}
 	e.advanceLifecycleIfDueLocked(rt, nowUnixMs)
 	if rt.room.State == contracts.POD_LIFECYCLE_STATE_DESTROYED {
-		e.destroyPodLocked(podID, nowUnixMs)
+		sum, destroyed := e.destroyPodLocked(podID, nowUnixMs)
+		activeCount := int64(len(e.pods))
 		e.mu.Unlock()
+		if destroyed {
+			e.emitDestroyedSummaries([]PodEndgameSummary{sum}, activeCount, nowUnixMs)
+		}
 		return nil, false, ErrPodNotFound
 	}
 	if !hasMember(rt.room.MemberUserIds, voterUserID) {
@@ -690,7 +801,8 @@ func (e *EphemeralPodEngine) CastDoubleBlindResonate(
 		return nil, false, ErrNotPodParticipant
 	}
 
-	cleanTargets := make(map[string]struct{}, len(targetUserIDs))
+	// Validate all targets BEFORE mutating state
+	validatedTargets := make([]string, 0, len(targetUserIDs))
 	for _, tid := range targetUserIDs {
 		trimmed := strings.TrimSpace(tid)
 		if trimmed == "" || trimmed == voterUserID {
@@ -700,28 +812,67 @@ func (e *EphemeralPodEngine) CastDoubleBlindResonate(
 			e.mu.Unlock()
 			return nil, false, ErrInvalidResonateTargets
 		}
-		cleanTargets[trimmed] = struct{}{}
+		validatedTargets = append(validatedTargets, trimmed)
 	}
-	rt.doubleBlindVotes[voterUserID] = cleanTargets
 
-	// Compute ONLY mutual matches strictly involving `voterUserID` that are ALREADY reciprocated!
-	myMutual := make([]string, 0, len(cleanTargets))
-	for tid := range cleanTargets {
-		if peerVotes, peerVoted := rt.doubleBlindVotes[tid]; peerVoted {
-			if _, reciprocated := peerVotes[voterUserID]; reciprocated {
-				myMutual = append(myMutual, tid)
+	// Monotonic append-only ballot: prevents probe-and-retract vote-oracle & scarcity gaming
+	ballot := rt.doubleBlindVotes[voterUserID]
+	if ballot == nil {
+		ballot = make(map[string]struct{}, len(validatedTargets))
+	}
+	for _, tid := range validatedTargets {
+		ballot[tid] = struct{}{}
+	}
+	rt.doubleBlindVotes[voterUserID] = ballot
+
+	myMutual := make([]string, 0, len(ballot))
+	if !rt.room.IsPhantomMirrorPod {
+		for tid := range ballot {
+			if peerVotes, peerVoted := rt.doubleBlindVotes[tid]; peerVoted {
+				if _, reciprocated := peerVotes[voterUserID]; reciprocated {
+					myMutual = append(myMutual, tid)
+				}
 			}
 		}
+		sort.Strings(myMutual)
 	}
-	sort.Strings(myMutual)
 
 	allMembersSubmitted := len(rt.doubleBlindVotes) == len(rt.room.MemberUserIds)
 	graceRemainMs := maxInt64(1000, rt.graceExpiresAtUnixMs-nowUnixMs)
-	// Store opaque vote count snapshot in Valkey L2 (auto-deleted at pod reap)
 	e.l2.SetEx(valkeyVotesKey(podID), len(rt.doubleBlindVotes), graceRemainMs, nowUnixMs)
 	e.mu.Unlock()
 
 	return myMutual, allMembersSubmitted, nil
+}
+
+// ClaimNewlyNotifiedMutualPeers atomically marks symmetric mutual pairs involving voterUserID
+// and returns ONLY peers that have never been notified yet (strictly once-only WS/Hawkes emission).
+func (e *EphemeralPodEngine) ClaimNewlyNotifiedMutualPeers(podID, voterUserID string) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	rt, ok := e.pods[podID]
+	if !ok || rt.room.IsPhantomMirrorPod {
+		return nil
+	}
+	ballot := rt.doubleBlindVotes[voterUserID]
+	var fresh []string
+	for tid := range ballot {
+		peerVotes := rt.doubleBlindVotes[tid]
+		if peerVotes == nil {
+			continue
+		}
+		if _, reciprocated := peerVotes[voterUserID]; !reciprocated {
+			continue
+		}
+		pair := canonicalSparkPair(voterUserID, tid)
+		pKey := pair.UserAID + "|" + pair.UserBID
+		if _, already := rt.notifiedMutualPairs[pKey]; !already {
+			rt.notifiedMutualPairs[pKey] = struct{}{}
+			fresh = append(fresh, tid)
+		}
+	}
+	sort.Strings(fresh)
+	return fresh
 }
 
 // GetMyMutualResonates returns ONLY symmetric mutual matches for `userID` — never leaking unilateral votes!
@@ -729,11 +880,14 @@ func (e *EphemeralPodEngine) GetMyMutualResonates(podID, userID string, nowUnixM
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	rt, ok := e.pods[podID]
-	if !ok {
+	if !ok || nowUnixMs >= rt.graceExpiresAtUnixMs {
 		return nil, ErrPodNotFound
 	}
 	if !hasMember(rt.room.MemberUserIds, userID) {
 		return nil, ErrNotPodParticipant
+	}
+	if rt.room.IsPhantomMirrorPod {
+		return []string{}, nil
 	}
 	myTargets := rt.doubleBlindVotes[userID]
 	out := make([]string, 0, len(myTargets))
@@ -773,14 +927,7 @@ func (e *EphemeralPodEngine) ReapExpiredPods(nowUnixMs int64) (gracePods []contr
 	activeCount := int64(len(e.pods))
 	e.mu.Unlock()
 
-	e.metrics.ActivePods.Store(activeCount)
-	for _, sum := range summaries {
-		e.metrics.PodsReapedZeroBytes.Add(1)
-		e.metrics.MutualResonatesCount.Add(uint64(len(sum.MutualSparkPairs)))
-		if e.nats != nil {
-			e.nats.Publish("flare.pod.ended.summary", sum.PodID, sum, nowUnixMs)
-		}
-	}
+	e.emitDestroyedSummaries(summaries, activeCount, nowUnixMs)
 	return gracePods, summaries
 }
 
@@ -806,12 +953,7 @@ func (e *EphemeralPodEngine) FinalizeAndReapPodNow(podID string, nowUnixMs int64
 		perUserMutual[pair.UserBID] = append(perUserMutual[pair.UserBID], pair.UserAID)
 	}
 
-	e.metrics.ActivePods.Store(activeCount)
-	e.metrics.PodsReapedZeroBytes.Add(1)
-	e.metrics.MutualResonatesCount.Add(uint64(len(summary.MutualSparkPairs)))
-	if e.nats != nil {
-		e.nats.Publish("flare.pod.ended.summary", summary.PodID, summary, nowUnixMs)
-	}
+	e.emitDestroyedSummaries([]PodEndgameSummary{summary}, activeCount, nowUnixMs)
 	return summary, perUserMutual, members, nil
 }
 
@@ -835,11 +977,10 @@ func (e *EphemeralPodEngine) InspectZeroByteResidual(podID string, nowUnixMs int
 	return 0
 }
 
-// PurgeShreddedUser wipes a crypto-shredded user's ephemeral pod messages and votes in 0ms.
+// PurgeShreddedUser wipes a crypto-shredded user's membership, ephemeral pod messages, and votes in 0ms.
 func (e *EphemeralPodEngine) PurgeShreddedUser(userID string, nowUnixMs int64) {
+	var emptiedSummaries []PodEndgameSummary
 	e.mu.Lock()
-	defer e.mu.Unlock()
-
 	for podID, rt := range e.pods {
 		if !hasMember(rt.room.MemberUserIds, userID) {
 			continue
@@ -847,12 +988,40 @@ func (e *EphemeralPodEngine) PurgeShreddedUser(userID string, nowUnixMs int64) {
 		delete(rt.holdersLastSeenMs, userID)
 		delete(rt.lastHapticByUserMs, userID)
 		delete(rt.mutedUntilUnixMs, userID)
+		delete(rt.toxicityFlagsByUser, userID)
+		delete(rt.messagesSentByUser, userID)
 		delete(rt.doubleBlindVotes, userID)
 		for _, targets := range rt.doubleBlindVotes {
 			delete(targets, userID)
 		}
+		rt.allHoldStartedUnixMs = 0
 
-		// Scrub any ephemeral stream entries authored by shredded user in Valkey L2
+		keptMembers := make([]string, 0, len(rt.room.MemberUserIds))
+		for _, m := range rt.room.MemberUserIds {
+			if m != userID {
+				keptMembers = append(keptMembers, m)
+			}
+		}
+		rt.room.MemberUserIds = keptMembers
+
+		keptParticipants := make([]contracts.PodParticipant, 0, len(rt.room.Participants))
+		for _, p := range rt.room.Participants {
+			if p.UserId != userID {
+				keptParticipants = append(keptParticipants, p)
+			}
+		}
+		rt.room.Participants = keptParticipants
+
+		if len(rt.room.MemberUserIds) == 0 {
+			if sum, ok := e.destroyPodLocked(podID, nowUnixMs); ok {
+				emptiedSummaries = append(emptiedSummaries, sum)
+			}
+			continue
+		}
+
+		ttlMs := maxInt64(1000, rt.graceExpiresAtUnixMs-nowUnixMs)
+		e.l2.SetEx(valkeyRoomKey(podID), clonePodRoom(rt.room), ttlMs, nowUnixMs)
+
 		if raw, exists := e.l2.Get(valkeyStreamKey(podID), nowUnixMs); exists {
 			if entries, ok := raw.([]EphemeralPodMessage); ok {
 				kept := make([]EphemeralPodMessage, 0, len(entries))
@@ -861,10 +1030,17 @@ func (e *EphemeralPodEngine) PurgeShreddedUser(userID string, nowUnixMs int64) {
 						kept = append(kept, ent)
 					}
 				}
-				ttlMs := maxInt64(1000, rt.room.ExpiresAtUnixMs-nowUnixMs)
 				e.l2.SetEx(valkeyStreamKey(podID), kept, ttlMs, nowUnixMs)
 			}
 		}
+	}
+	activeCount := int64(len(e.pods))
+	e.mu.Unlock()
+
+	if len(emptiedSummaries) > 0 {
+		e.emitDestroyedSummaries(emptiedSummaries, activeCount, nowUnixMs)
+	} else {
+		e.metrics.ActivePods.Store(activeCount)
 	}
 }
 
@@ -887,7 +1063,7 @@ func (e *EphemeralPodEngine) destroyPodLocked(podID string, nowUnixMs int64) (Po
 	}
 
 	members := rt.room.MemberUserIds
-	var mutualPairs []MutualSparkPair
+	mutualPairs := make([]MutualSparkPair, 0)
 	mutualCountByUser := make(map[string]int, len(members))
 
 	// Resolve symmetric Double-Blind Resonates (suppressed if IsPhantomMirrorPod so troll rings don't mint authentic Sparks)
@@ -928,6 +1104,9 @@ func (e *EphemeralPodEngine) destroyPodLocked(podID string, nowUnixMs int64) (Po
 	for k := range rt.doubleBlindVotes {
 		delete(rt.doubleBlindVotes, k)
 	}
+	for k := range rt.notifiedMutualPairs {
+		delete(rt.notifiedMutualPairs, k)
+	}
 	delete(e.pods, podID)
 	e.l2.Delete(valkeyRoomKey(podID))
 	e.l2.Delete(valkeyStreamKey(podID))
@@ -950,37 +1129,7 @@ func (e *EphemeralPodEngine) verifyOnDeviceNsfwProof(
 	proof *ingestion.OnDeviceNsfwProof,
 	nowUnixMs int64,
 ) bool {
-	if proof == nil {
-		return false
-	}
-	if proof.NsfwProbability >= 0.50 || proof.InferenceLatencyMs > 50.0 {
-		return false
-	}
-	age := nowUnixMs - proof.CapturedAtUnixMs
-	if age < -2000 || age > 15000 {
-		return false
-	}
-	providedBytes, err := hex.DecodeString(strings.TrimSpace(proof.SignatureHmac))
-	if err != nil || len(providedBytes) != 32 {
-		return false
-	}
-	canonical := fmt.Sprintf(
-		"nsfw-shield:v1:%s:%s:%s:%.4f:%.2f:%d",
-		userID,
-		strings.ToLower(strings.TrimSpace(proof.FrameSha256)),
-		strings.TrimSpace(proof.ModelVersion),
-		proof.NsfwProbability,
-		proof.InferenceLatencyMs,
-		proof.CapturedAtUnixMs,
-	)
-	mac := hmac.New(sha256.New, e.nsfwSecret)
-	_, _ = mac.Write([]byte(canonical))
-	if !hmac.Equal(mac.Sum(nil), providedBytes) {
-		return false
-	}
-	// Single-use frame digest lock against replay
-	replayKey := "nsfw:podframe:" + strings.ToLower(strings.TrimSpace(proof.FrameSha256))
-	return e.l2.SetNX(replayKey, true, 120_000, nowUnixMs)
+	return ingestion.VerifyOnDeviceNsfwProof(e.nsfwSecret, e.l2, userID, proof, nowUnixMs) == nil
 }
 
 func canonicalSparkPair(a, b string) MutualSparkPair {
@@ -991,11 +1140,14 @@ func canonicalSparkPair(a, b string) MutualSparkPair {
 }
 
 func projectClientRoom(room contracts.CollisionPodRoom) contracts.CollisionPodRoom {
-	projected := room
+	projected := clonePodRoom(room)
 	if projected.IsPhantomMirrorPod {
 		projected.IsPhantomMirrorPod = false
 		if projected.HypergraphChemistryScore < 0.74 {
-			projected.HypergraphChemistryScore = 0.78
+			h := fnv.New32a()
+			_, _ = h.Write([]byte("mirror-chem:" + room.PodId))
+			jitter := float64(h.Sum32()%91) / 1000.0
+			projected.HypergraphChemistryScore = math.Round((0.758+jitter)*10000.0) / 10000.0
 		}
 	}
 	return projected
@@ -1008,11 +1160,6 @@ func hasMember(members []string, userID string) bool {
 		}
 	}
 	return false
-}
-
-func isScopedEphemeralKey(key string) bool {
-	k := strings.TrimSpace(key)
-	return strings.HasPrefix(k, "ephemeral/2h/") && !strings.Contains(k, "..") && len(k) <= 180
 }
 
 func newEntryID() string {

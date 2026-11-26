@@ -658,7 +658,7 @@ test('2.5 OIDC deduplication + 0ms instant Bearer token revocation on Enclave Ba
     // 1. OIDC repeat login returns identical userId & blocks nonce replay
     const ts1 = Date.now();
     const oidcNonce1 = freshNonce();
-    const mac1 = createHmac('sha256', Buffer.from(TEST_CFG.JWT_ACCESS_SECRET, 'hex'))
+    const mac1 = createHmac('sha256', Buffer.from(TEST_CFG.OIDC_PROVIDER_ATTESTATION_SECRET, 'hex'))
       .update(`oidc:v1:apple:apple_sub_777:enclave_apple_1:${oidcNonce1}:${ts1}`, 'utf8')
       .digest('hex');
 
@@ -700,7 +700,7 @@ test('2.5 OIDC deduplication + 0ms instant Bearer token revocation on Enclave Ba
 
     // Fresh OIDC login for same Apple user -> returns identical userId (zero duplicate account!)
     const oidcNonce2 = freshNonce();
-    const mac2 = createHmac('sha256', Buffer.from(TEST_CFG.JWT_ACCESS_SECRET, 'hex'))
+    const mac2 = createHmac('sha256', Buffer.from(TEST_CFG.OIDC_PROVIDER_ATTESTATION_SECRET, 'hex'))
       .update(`oidc:v1:apple:apple_sub_777:enclave_apple_1:${oidcNonce2}:${ts1}`, 'utf8')
       .digest('hex');
     const oidcLogin2 = await app.inject({
@@ -750,7 +750,7 @@ test('2.5 OIDC deduplication + 0ms instant Bearer token revocation on Enclave Ba
     await bootstrapGenesisFounder(app, 'stf_founder_ban', 'founder.sec', founderKey);
 
     const trollNonce = freshNonce();
-    const trollMac = createHmac('sha256', Buffer.from(TEST_CFG.JWT_ACCESS_SECRET, 'hex'))
+    const trollMac = createHmac('sha256', Buffer.from(TEST_CFG.OIDC_PROVIDER_ATTESTATION_SECRET, 'hex'))
       .update(`oidc:v1:google:google_troll_9:enclave_bad_9:${trollNonce}:${ts1}`, 'utf8')
       .digest('hex');
     const trollLogin = (
@@ -804,7 +804,7 @@ test('6.4 Double-Blind Pod Endgame Spark Ledger: zero-chat/zero-unilateral firew
     const ts = Date.now();
     const loginOidc = async (sub: string, name: string, enclave: string) => {
       const nce = freshNonce();
-      const mac = createHmac('sha256', Buffer.from(TEST_CFG.JWT_ACCESS_SECRET, 'hex'))
+      const mac = createHmac('sha256', Buffer.from(TEST_CFG.OIDC_PROVIDER_ATTESTATION_SECRET, 'hex'))
         .update(`oidc:v1:apple:${sub}:${enclave}:${nce}:${ts}`, 'utf8')
         .digest('hex');
       const res = await app.inject({
@@ -931,6 +931,110 @@ test('6.4 Double-Blind Pod Endgame Spark Ledger: zero-chat/zero-unilateral firew
       headers: { authorization: `Bearer ${alice.accessToken}` },
     });
     assert.equal(aliceSparksAfterShred.json().connections.length, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('2.X Subatomic Audit: enclave hijacking 409 block, multi-ticket Campus OTP brute-force 429 block & production default-secret guard', async () => {
+  assert.throws(() => loadCoreApiConfig({ NODE_ENV: 'production' }), /FATAL_PRODUCTION_CONFIG/);
+  assert.throws(() => loadCoreApiConfig({ NODE_ENV: 'test', JWT_ACCESS_SECRET: 'g'.repeat(64) }));
+
+  const app = await createCoreApiFastifyApp({ config: TEST_CFG });
+  try {
+    const ownerKey = createEs256Identity();
+    const attackerKey = createEs256Identity();
+    const sharedEnclaveKey = createEs256Identity();
+    const sharedEnclaveId = 'enc_bound_unique_hw_01';
+
+    const chOwner = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
+    const ownerReg = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/passkey/register',
+      payload: {
+        displayName: 'EnclaveOwner',
+        approxLat: 30.2672,
+        approxLng: -97.7431,
+        challenge: chOwner.challenge,
+        credentialId: 'cred_enclave_owner_01',
+        publicKeyPem: ownerKey.publicKeyPem,
+        algorithm: 'ES256',
+        signatureBase64Url: ownerKey.sign(`passkey-reg:v1:${chOwner.challenge}:${TEST_CFG.WEBAUTHN_RP_ID}:cred_enclave_owner_01`),
+        deviceLabel: 'iPhone 16 Pro',
+        attestation: {
+          deviceEnclaveId: sharedEnclaveId,
+          platform: 'ios_app_attest',
+          enclavePublicKeyPem: sharedEnclaveKey.publicKeyPem,
+          enclaveSignatureBase64Url: sharedEnclaveKey.sign(`enclave:v1:${chOwner.challenge}:${sharedEnclaveId}:ios_app_attest`),
+        },
+      },
+    });
+    assert.equal(ownerReg.statusCode, 201);
+
+    // Second user attempting to bind the SAME hardware enclave ID -> 409 CONFLICT!
+    const chThief = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
+    const hijackAttempt = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/passkey/register',
+      payload: {
+        displayName: 'EnclaveThief',
+        approxLat: 30.2672,
+        approxLng: -97.7431,
+        challenge: chThief.challenge,
+        credentialId: 'cred_enclave_thief_01',
+        publicKeyPem: attackerKey.publicKeyPem,
+        algorithm: 'ES256',
+        signatureBase64Url: attackerKey.sign(`passkey-reg:v1:${chThief.challenge}:${TEST_CFG.WEBAUTHN_RP_ID}:cred_enclave_thief_01`),
+        deviceLabel: 'Cloned Enclave',
+        attestation: {
+          deviceEnclaveId: sharedEnclaveId,
+          platform: 'ios_app_attest',
+          enclavePublicKeyPem: sharedEnclaveKey.publicKeyPem,
+          enclaveSignatureBase64Url: sharedEnclaveKey.sign(`enclave:v1:${chThief.challenge}:${sharedEnclaveId}:ios_app_attest`),
+        },
+      },
+    });
+    assert.equal(hijackAttempt.statusCode, 409);
+
+    // Multi-ticket Campus OTP brute-force across fresh tickets for the same user/email -> 429 BLOCKED!
+    const ownerTok = ownerReg.json().accessToken as string;
+    const nowMs = Date.now();
+    const zkSig = createHmac('sha256', Buffer.from(TEST_CFG.AGE_PROVIDER_SIGNING_SECRET, 'hex'))
+      .update(`zk-age:v1:${ownerReg.json().user.userId}:over18=true:liveness=true:${nowMs}`, 'utf8')
+      .digest('hex');
+    await app.inject({
+      method: 'POST',
+      url: '/v1/eligibility/age-assurance',
+      headers: { authorization: `Bearer ${ownerTok}` },
+      payload: { over18Claim: true, livenessPassed: true, issuedAtUnixMs: nowMs, providerAttestationSig: zkSig },
+    });
+
+    let saw429 = false;
+    for (let attempt = 0; attempt < 9; attempt += 1) {
+      const startRes = await app.inject({
+        method: 'POST',
+        url: '/v1/eligibility/campus/challenge',
+        headers: { authorization: `Bearer ${ownerTok}` },
+        payload: { studentEmail: 'maya@utexas.edu' },
+      });
+      if (startRes.statusCode === 429) {
+        saw429 = true;
+        break;
+      }
+      const cBody = startRes.json();
+      const wrongCode = cBody.devPreviewOtp === '000000' ? '111111' : '000000';
+      const verifyRes = await app.inject({
+        method: 'POST',
+        url: '/v1/eligibility/campus/verify',
+        headers: { authorization: `Bearer ${ownerTok}` },
+        payload: { challengeTicket: cBody.challengeTicket, otpCode: wrongCode },
+      });
+      if (verifyRes.statusCode === 429) {
+        saw429 = true;
+        break;
+      }
+    }
+    assert.equal(saw429, true, 'Expected multi-ticket Campus OTP brute-force to trigger 429 rate limit');
   } finally {
     await app.close();
   }

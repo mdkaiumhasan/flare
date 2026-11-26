@@ -18,6 +18,15 @@ const SafeTokenField = (minLen: number, maxLen: number) =>
     .string()
     .min(minLen)
     .max(maxLen)
+    .refine((val) => !val.includes('|') && !val.includes(':'), {
+      message: 'Pipe and colon delimiters are forbidden in identifier fields',
+    });
+
+const SafeScopeField = (minLen: number, maxLen: number) =>
+  z
+    .string()
+    .min(minLen)
+    .max(maxLen)
     .refine((val) => !val.includes('|'), { message: 'Pipe delimiter is forbidden' });
 
 const RegisterStaffSchema = z.object({
@@ -27,24 +36,24 @@ const RegisterStaffSchema = z.object({
   passkeyPublicKeyPem: z.string().min(32),
   bootstrapTokenHmac: z.string().length(64).optional(),
   authorizerStaffId: SafeTokenField(3, 64).optional(),
-  nonce: z.string().min(12).max(128).optional(),
+  nonce: SafeTokenField(12, 128).optional(),
   signedAtUnixMs: z.number().int().positive().optional(),
   authorizerPasskeySig: z.string().min(16).optional(),
 });
 
 const ProposeNuclearSchema = z.object({
   actionCode: SafeTokenField(3, 80),
-  targetScope: SafeTokenField(2, 120),
+  targetScope: SafeScopeField(2, 120),
   payload: z.record(z.string(), z.unknown()),
   initiatorStaffId: SafeTokenField(3, 64),
-  nonce: z.string().min(12).max(128),
+  nonce: SafeTokenField(12, 128),
   signedAtUnixMs: z.number().int().positive(),
   initiatorPasskeySig: z.string().min(16),
 });
 
 const CosignNuclearSchema = z.object({
   cosignerStaffId: SafeTokenField(3, 64),
-  nonce: z.string().min(12).max(128),
+  nonce: SafeTokenField(12, 128),
   signedAtUnixMs: z.number().int().positive(),
   cosignerPasskeySig: z.string().min(16),
 });
@@ -52,7 +61,7 @@ const CosignNuclearSchema = z.object({
 const RejectNuclearSchema = z.object({
   reviewerStaffId: SafeTokenField(3, 64),
   reason: SafeTokenField(4, 160),
-  nonce: z.string().min(12).max(128),
+  nonce: SafeTokenField(12, 128),
   signedAtUnixMs: z.number().int().positive(),
   reviewerPasskeySig: z.string().min(16),
 });
@@ -61,7 +70,7 @@ const EnclaveBanSchema = z.object({
   actorStaffId: SafeTokenField(3, 64),
   deviceEnclaveId: SafeTokenField(8, 128),
   reason: SafeTokenField(4, 120),
-  nonce: z.string().min(12).max(128),
+  nonce: SafeTokenField(12, 128),
   signedAtUnixMs: z.number().int().positive(),
   staffPasskeySig: z.string().min(16),
 });

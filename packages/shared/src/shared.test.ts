@@ -530,3 +530,65 @@ test('Gate 06 Binary Quorum Heartbeat Wire Codec & Campfire Spatial Audio Seatin
   assert.equal(centerSeat.stereoPan, 0);
   assert.ok(rightSeat.stereoPan > 0.9);
 });
+
+test('Subatomic Audit: NaN spatial/kinematics guards, non-hex HMAC rejection, Canadian campus subdomains & multi-hex spectral raids', () => {
+  assert.throws(() => latLngToHexCell(Number.NaN, -97.74, 8));
+  assert.throws(() => fuzzCoordinates(Number.POSITIVE_INFINITY, -97.74, 250));
+  assert.throws(() =>
+    computeBlindPairToken('z'.repeat(64), 100, 'usr_a', 'usr_b', GOLDEN_AUSTIN_CELL_R9, 'cosmic-glitch'),
+  );
+  assert.throws(() => issueAttestationChallenge(MASTER_KEY, 'usr:colon', 1_764_100_000_000));
+
+  const nanKin = verifyKeystrokeKinematics([
+    { deltaMs: Number.NaN, charsInserted: 1 },
+    { deltaMs: 90, charsInserted: 1 },
+    { deltaMs: 120, charsInserted: 1 },
+    { deltaMs: 80, charsInserted: 1 },
+  ]);
+  assert.equal(nanKin.isAuthenticHuman, false);
+
+  // Valid Canadian faculty subdomain vs invalid empty-label domain smuggling
+  assert.equal(validateNorthAmericanCampusEmail('student@mail.utoronto.ca').eligible, true);
+  assert.equal(validateNorthAmericanCampusEmail('student@cs.utexas.edu').eligible, true);
+  assert.equal(validateNorthAmericanCampusEmail('attacker@..edu').eligible, false);
+  assert.equal(validateNorthAmericanCampusEmail('attacker@-bad.edu').eligible, false);
+
+  // Merkle audit hash rejects pipe delimiter injection in payloadSha256 / prevHash
+  assert.throws(() =>
+    computeMerkleAuditHash({
+      sequence: 1,
+      timestampUnixMs: 1_764_100_000_000,
+      actorStaffId: 'stf_1',
+      staffRole: 'FOUNDER',
+      actionCode: 'TEST',
+      targetScope: 'global',
+      cosignerStaffId: 'stf_2',
+      payloadSha256: 'abc|injected',
+      prevHash: GENESIS_AUDIT_HASH,
+    }),
+  );
+
+  // Spectral Raid Detector catches raiders scattered across adjacent kRing(1) hexes (axial dist <= 2)
+  const scatterRaiders = [0, 1, 2, 3].map((i) => ({
+    userId: `scatter_raid_${i}`,
+    cellIdR8: `fh3:r8:${-3005 + (i % 2)}:${719 + Math.floor(i / 2)}`,
+    q: -3005 + (i % 2),
+    r: 719 + Math.floor(i / 2),
+    metroCellR5: 'fh3:r5:-262:90',
+    regionalCellR4: 'fh3:r4:-131:45',
+    timezoneBelt: 'NA_CENTRAL',
+    requestedRing: SpatialRing.SPATIAL_RING_NEIGHBORHOOD,
+    campusDomain: '',
+    enqueuedAtUnixMs: 1_764_100_000_000 + i * 300,
+    trustAura: 62,
+    recentAirtimeShare: 0.2,
+    semanticEmbedding: [0.97, 0.24, 0, 0],
+    valence: 0.1,
+    arousal: 0.22,
+    vulnerabilityDepth: 0.2,
+    pragmaticTone: PragmaticTone.PRAGMATIC_TONE_SINCERE,
+    roleArchetype: SocialRoleArchetype.SOCIAL_ROLE_ARCHETYPE_BALANCED_PEER,
+  }));
+  const partScatter = partitionSpectralRaidCluster(scatterRaiders);
+  assert.equal(partScatter.mirrorQuarantined.length, 4);
+});

@@ -7,9 +7,11 @@ export interface DomainEventEnvelope<TPayload = Record<string, unknown>> {
   readonly payload: TPayload;
 }
 
+const MAX_OUTBOX_EVENTS = 4096;
+
 /**
  * Publishes Control-Plane domain events (Two-Key directives, Enclave bans, Crypto-Shredding,
- * Campus ring unlocks) onto the NATS JetStream bus for sub-millisecond Go Data-Plane sync.
+ * Campus ring unlocks) onto a bounded ring buffer / NATS JetStream bridge.
  */
 @Injectable()
 export class NatsEventBusService {
@@ -27,11 +29,18 @@ export class NatsEventBusService {
       occurredAtUnixMs: nowUnixMs,
       payload,
     };
+    if (this.outbox.length >= MAX_OUTBOX_EVENTS) {
+      this.outbox.shift();
+    }
     this.outbox.push(envelope);
     return envelope;
   }
 
-  drainOutboxSnapshot(): readonly DomainEventEnvelope[] {
-    return [...this.outbox];
+  drainOutboxSnapshot(clear = false): readonly DomainEventEnvelope[] {
+    const snapshot = [...this.outbox];
+    if (clear) {
+      this.outbox.length = 0;
+    }
+    return snapshot;
   }
 }

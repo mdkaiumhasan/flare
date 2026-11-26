@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS flare_telemetry.showdown_vote_events (
     choice_code LowCardinality(String),
     choice_index UInt8,
     vote_count UInt32
-) ENGINE = SummingMergeTree()
+) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(voted_at)
 ORDER BY (showdown_id, metro_code, district_cell_id, choice_code, voted_at);
 
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS flare_telemetry.hsge_bandit_rewards (
     composite_reward Float32
 ) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(recorded_at)
-ORDER BY (metro_code, config_version, recorded_at);
+ORDER BY (metro_code, config_version, recorded_at, pod_id);
 
 CREATE TABLE IF NOT EXISTS flare_telemetry.finops_unit_ledger (
     recorded_at DateTime64(3, 'UTC'),
@@ -55,9 +55,9 @@ CREATE TABLE IF NOT EXISTS flare_telemetry.finops_unit_ledger (
     compute_cost_microcents Int64,
     livekit_cost_microcents Int64,
     ai_inference_cost_microcents Int64
-) ENGINE = SummingMergeTree()
+) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(recorded_at)
-ORDER BY (metro_code, recorded_at, revenue_source);
+ORDER BY (metro_code, recorded_at, pod_id, revenue_source);
 
 CREATE TABLE IF NOT EXISTS flare_telemetry.safety_mirror_events (
     detected_at DateTime64(3, 'UTC'),
@@ -74,6 +74,6 @@ CREATE TABLE IF NOT EXISTS flare_telemetry.venue_cpa_conversions (
     metro_code LowCardinality(String),
     venue_id LowCardinality(String),
     cpa_payout_cents Int64
-) ENGINE = SummingMergeTree()
+) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(checked_in_at)
 ORDER BY (metro_code, venue_id, checked_in_at);

@@ -36,18 +36,18 @@ export function verifyKeystrokeKinematics(
 
   let sum = 0;
   for (const s of samples) {
-    if (s.charsInserted > 2) {
+    if (!Number.isFinite(s.charsInserted) || !Number.isFinite(s.deltaMs) || s.charsInserted <= 0 || s.deltaMs < 0) {
       return {
         isAuthenticHuman: false,
-        reason: 'CLIPBOARD_PASTE_DETECTED',
+        reason: 'INVALID_NEGATIVE_DELTA',
         stdDevMs: 0,
         arousalScore: 0,
       };
     }
-    if (s.deltaMs < 0) {
+    if (s.charsInserted > 2) {
       return {
         isAuthenticHuman: false,
-        reason: 'INVALID_NEGATIVE_DELTA',
+        reason: 'CLIPBOARD_PASTE_DETECTED',
         stdDevMs: 0,
         arousalScore: 0,
       };
@@ -97,9 +97,16 @@ export function issueAttestationChallenge(
   userId: string,
   nowUnixMs = Date.now(),
 ): string {
+  const cleanSecret = secretHex.trim();
+  if (cleanSecret.length < 32 || cleanSecret.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(cleanSecret)) {
+    throw new Error('Invalid attestation secretHex');
+  }
+  if (!userId || userId.includes(':') || userId.includes('|')) {
+    throw new Error('Invalid userId for attestation challenge');
+  }
   const nonce = randomBytes(12).toString('hex');
-  const payload = `${userId}:${nowUnixMs}:${nonce}`;
-  const sig = createHmac('sha256', Buffer.from(secretHex, 'hex'))
+  const payload = `${userId}:${Math.trunc(nowUnixMs)}:${nonce}`;
+  const sig = createHmac('sha256', Buffer.from(cleanSecret, 'hex'))
     .update(payload, 'utf8')
     .digest('hex');
   return `${payload}:${sig}`;
@@ -112,6 +119,13 @@ export function verifyAttestationChallenge(
   maxAgeMs = 15000,
   nowUnixMs = Date.now(),
 ): boolean {
+  const cleanSecret = secretHex.trim();
+  if (cleanSecret.length < 32 || cleanSecret.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(cleanSecret)) {
+    return false;
+  }
+  if (!expectedUserId || expectedUserId.includes(':') || expectedUserId.includes('|')) {
+    return false;
+  }
   const parts = token.split(':');
   if (parts.length !== 4) return false;
   const [userId, tsRaw, nonce, providedSig] = parts;
@@ -122,7 +136,7 @@ export function verifyAttestationChallenge(
   if (!Number.isFinite(issuedAt)) return false;
   if (nowUnixMs - issuedAt > maxAgeMs || issuedAt - nowUnixMs > 2000) return false;
 
-  const expectedSig = createHmac('sha256', Buffer.from(secretHex, 'hex'))
+  const expectedSig = createHmac('sha256', Buffer.from(cleanSecret, 'hex'))
     .update(`${userId}:${tsRaw}:${nonce}`, 'utf8')
     .digest('hex');
 

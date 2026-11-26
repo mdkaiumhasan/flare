@@ -89,6 +89,12 @@ func (e *SpatialRadarEngine) UpsertFlareIntoCapsule(sub contracts.FlareDropSubmi
 				delete(e.byCell, cid)
 			}
 		}
+		if _, exists := e.byCell[sub.SpatialCellId]; !exists && len(e.byCell) >= maxTrackedCells {
+			for cid := range e.byCell {
+				delete(e.byCell, cid)
+				break
+			}
+		}
 	}
 
 	cellBucket := e.byCell[sub.SpatialCellId]
@@ -123,6 +129,7 @@ func (e *SpatialRadarEngine) UpsertFlareIntoCapsule(sub contracts.FlareDropSubmi
 		cellBucket[capsuleKey] = cur
 	} else {
 		cur.memberIDs[sub.UserId] = struct{}{}
+		cur.expiresUnixMs = nowUnixMs + capsuleTTLMs
 		if sub.LiveText != "" && cur.fullTopic == defaultModalityHeadline(cur.modality) {
 			cur.fullTopic = sub.LiveText
 		}
@@ -149,14 +156,15 @@ func (e *SpatialRadarEngine) QueryKRingCapsules(
 		kRingRadius = 3
 	}
 	neighbors := corecrypto.HexKRing(center, kRingRadius)
-	unlocked := e.HasActiveUnlockLease(viewerUserID, center.CellID, nowUnixMs)
 
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 
 	out := make([]contracts.CuriosityCapsuleSummary, 0, len(neighbors))
 	for _, cell := range neighbors {
-		cellUnlocked := unlocked || e.HasActiveUnlockLease(viewerUserID, cell.CellID, nowUnixMs)
+		// Non-transitive per-cell lease check: CompleteCuriosityUnlock explicitly writes kRing(1)
+		// around the checked-in cell, so querying k=3 on a border cell never leaks kRing(4) topics!
+		cellUnlocked := e.HasActiveUnlockLease(viewerUserID, cell.CellID, nowUnixMs)
 		bucket := e.byCell[cell.CellID]
 		for _, capItem := range bucket {
 			if capItem.expiresUnixMs <= nowUnixMs || len(capItem.memberIDs) == 0 {
@@ -181,6 +189,9 @@ func (e *SpatialRadarEngine) BeginCuriosityCheckin(
 	capturedAtUnixMs, nowUnixMs int64,
 	attestationSecretHex string,
 ) (CuriosityCheckinChallenge, error) {
+	if userID == "" || strings.ContainsAny(userID, "|:") {
+		return CuriosityCheckinChallenge{}, errors.New("RADAR_CHECKIN_USER_ID_INVALID")
+	}
 	parsedTarget, err := corecrypto.ParseHexCellID(targetCellID)
 	if err != nil {
 		return CuriosityCheckinChallenge{}, err

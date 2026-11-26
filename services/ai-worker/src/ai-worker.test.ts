@@ -518,3 +518,161 @@ test('3.4b <300ms Alibi Rescue Call conversational voice engine + NATS bus & 0ms
     await runtime.app.close();
   }
 });
+
+test('3.X Subatomic Audit: stretched 988 crisis, silent-PCM non-sarcasm, short-keyword word boundary, ORACLE smuggling, shred & prod secrets', async () => {
+  const runtime = await createAiWorkerServer({ config: TEST_CFG });
+  try {
+    const scan = (scanId: string, textContent: string) =>
+      runtime.safetyEngine.scan({
+        scanId,
+        podId: 'pod_x',
+        userId: 'usr_x',
+        textContent,
+        audioTranscript: '',
+        onDeviceNsfwFlag: false,
+      } as Parameters<typeof runtime.safetyEngine.scan>[0]);
+
+    // Double-letter stretching must never corrupt "kill" into "kil" and bypass the 988 guardrail
+    for (const stretched of ['i want to killll myself', 'kiiiiill myself', 'k*i*l*l myself', 'k/i/l/l myself']) {
+      assert.equal(
+        scan(`s_${stretched}`, stretched).riskLevel,
+        ModerationRiskLevel.MODERATION_RISK_LEVEL_SELF_HARM_CRISIS_SUPPORT,
+        stretched,
+      );
+    }
+    assert.equal(
+      scan('s_kys_slash', 'just k/y/s already').riskLevel,
+      ModerationRiskLevel.MODERATION_RISK_LEVEL_CRITICAL_BLOCK,
+    );
+    assert.equal(
+      scan('s_wj', 'kill\u2060 yourself').riskLevel,
+      ModerationRiskLevel.MODERATION_RISK_LEVEL_CRITICAL_BLOCK,
+    );
+    assert.equal(
+      scan('s_benign', 'We totally killed that exam, dying of laughter, dead tired').riskLevel,
+      ModerationRiskLevel.MODERATION_RISK_LEVEL_CLEAN,
+    );
+
+    // Moderation HTTP route must publish LiveKit mute + crisis side-effects on NATS
+    runtime.nats.clearOutbox();
+    await runtime.app.inject({
+      method: 'POST',
+      url: '/v1/ai/moderation/scan',
+      headers: SVC_AUTH_HEADERS,
+      payload: { scanId: 'scan_http_crisis', podId: 'pod_9', userId: 'usr_9', textContent: 'i want to end my life', audioTranscript: '', onDeviceNsfwFlag: false },
+    });
+    assert.ok(runtime.nats.drainOutboxSnapshot().some((e) => e.subject === 'flare.safety.crisis.support'));
+
+    // Silent all-zero PCM16 buffer (-60 dB) must never flip a sincere message into irony
+    const silent = runtime.tensorEngine.infer({
+      requestId: 'req_silent',
+      userId: 'usr_silent',
+      rawText: 'I really love this, thank you so much',
+      audioEphemeralKey: '',
+      keystrokeArousalHint: 0,
+      localWeatherCode: 'clear',
+      localHour24: 20,
+      pcm16Samples: new Array(2048).fill(0),
+    } as Parameters<typeof runtime.tensorEngine.infer>[0]);
+    assert.notEqual(silent.pragmaticTone, PragmaticTone.PRAGMATIC_TONE_PLAYFUL_IRONY);
+
+    // Short keyword 'ai' must not fire on "rain"/"wait"/"pain"
+    const embed = (text: string) =>
+      runtime.tensorEngine.infer({
+        requestId: `req_${text}`,
+        userId: 'usr_emb',
+        rawText: text,
+        audioEphemeralKey: '',
+        keystrokeArousalHint: 0,
+        localWeatherCode: 'clear',
+        localHour24: 14,
+      } as Parameters<typeof runtime.tensorEngine.infer>[0]).semanticEmbedding;
+    const aiVec = embed('ai');
+    const rainVec = embed('rain wait pain');
+    assert.ok(cosineSimilarity768(aiVec, rainVec) < 0.5);
+
+    // ORACLE read-only sandbox: quoted identifiers, UNION, `#` comments, subqueries, table functions
+    const smuggles = [
+      'SELECT a FROM flare_telemetry.pod_lifecycle_events UNION ALL SELECT b FROM flare_telemetry.pod_lifecycle_events LIMIT 10',
+      'SELECT a FROM "core"."users" LIMIT 10',
+      'SELECT a FROM flare_telemetry.pod_lifecycle_events # comment\n LIMIT 10',
+      'SELECT a FROM (SELECT * FROM flare_telemetry.pod_lifecycle_events) LIMIT 10',
+      'SELECT a FROM flare_telemetry.pod_lifecycle_events CROSS JOIN flare_telemetry.finops_unit_ledger LIMIT 10',
+      'SELECT dictGet(x, y, z) FROM flare_telemetry.pod_lifecycle_events LIMIT 10',
+      'SELECT a FROM flare_telemetry.pod_lifecycle_events WHERE x IN (SELECT y FROM merge(currentDatabase(), x)) LIMIT 10',
+    ];
+    for (const sql of smuggles) {
+      assert.equal(validateReadOnlyAnalyticsSql(sql).safe, false, sql);
+    }
+
+    // NSFW token: ':'-delimiter forgery, out-of-range latency, and erasure of consumed frames
+    const frameHash = createHash('sha256').update('frame-shred').digest('hex');
+    assert.throws(() =>
+      issueOnDeviceNsfwClearanceToken(TEST_CFG.ON_DEVICE_NSFW_HMAC_SECRET, {
+        userId: 'usr:forge',
+        frameSha256: frameHash,
+        modelVersion: 'v2',
+        nsfwProbability: 0.01,
+        inferenceLatencyMs: 3,
+        capturedAtUnixMs: Date.now(),
+      }),
+    );
+    assert.throws(() =>
+      issueOnDeviceNsfwClearanceToken(TEST_CFG.ON_DEVICE_NSFW_HMAC_SECRET, {
+        userId: 'usr_ok',
+        frameSha256: frameHash,
+        modelVersion: 'v2',
+        nsfwProbability: 0.01,
+        inferenceLatencyMs: 9_999,
+        capturedAtUnixMs: Date.now(),
+      }),
+    );
+    const tok = issueOnDeviceNsfwClearanceToken(TEST_CFG.ON_DEVICE_NSFW_HMAC_SECRET, {
+      userId: 'usr_shred',
+      frameSha256: frameHash,
+      modelVersion: 'v2',
+      nsfwProbability: 0.01,
+      inferenceLatencyMs: 3,
+      capturedAtUnixMs: Date.now(),
+    });
+    assert.equal(runtime.safetyEngine.verifyOnDeviceNsfwClearanceToken(tok).valid, true);
+    await runtime.nats.dispatchInbound('flare.privacy.user.shredded', { userId: 'usr_shred' });
+    assert.equal(runtime.safetyEngine.shredUserFrames('usr_shred'), 0);
+
+    // Alibi: cross-user session id hijack produces a fresh session id
+    const victim = runtime.alibiEngine.startSession({
+      sessionId: 'sess_shared',
+      userId: 'usr_victim',
+      persona: AlibiPersona.ALIBI_PERSONA_LOCKED_OUT_ROOMMATE,
+      callerDisplayLabel: 'Roomie',
+      delaySeconds: 5,
+    } as Parameters<typeof runtime.alibiEngine.startSession>[0]);
+    const attacker = runtime.alibiEngine.startSession({
+      sessionId: 'sess_shared',
+      userId: 'usr_attacker',
+      persona: AlibiPersona.ALIBI_PERSONA_LOCKED_OUT_ROOMMATE,
+      callerDisplayLabel: 'Roomie',
+      delaySeconds: 5,
+    } as Parameters<typeof runtime.alibiEngine.startSession>[0]);
+    assert.equal(victim.sessionId, 'sess_shared');
+    assert.notEqual(attacker.sessionId, 'sess_shared');
+
+    // Oracle staff token forbids ':' delimiter smuggling
+    assert.throws(() => signOracleStaffRequestToken(TEST_CFG.ORACLE_STAFF_VERIFY_SECRET, 'staff:x', 'q', Date.now()));
+
+    // New Connect routes are registered
+    const grpcVerify = await runtime.app.inject({
+      method: 'POST',
+      url: '/flare.v1.FlareAiInferenceService/VerifyNsfwToken',
+      headers: SVC_AUTH_HEADERS,
+      payload: {},
+    });
+    assert.equal(grpcVerify.statusCode, 400);
+  } finally {
+    await runtime.app.close();
+  }
+
+  // Production must refuse dev-default secrets and non-hex secrets
+  assert.throws(() => loadAiWorkerConfig({ NODE_ENV: 'production' }), /PRODUCTION_DEFAULT_SECRET_FORBIDDEN/);
+  assert.throws(() => loadAiWorkerConfig({ NODE_ENV: 'test', INTERNAL_SERVICE_AUTH_SECRET: 'z'.repeat(64) }));
+});

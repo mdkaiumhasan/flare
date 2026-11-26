@@ -82,20 +82,35 @@ export class PostgresCoreStore implements CoreControlStore {
   }
 
   async markUserVerifiedAdult(userId: string, receiptHash: string): Promise<UserEntity> {
-    await this.pool.query(
+    const res = await this.pool.query(
       `UPDATE core.users SET is_verified_adult = TRUE, age_assurance_receipt_hash = $2
-       WHERE user_id = $1 AND is_crypto_shredded = FALSE`,
+       WHERE user_id = $1 AND is_crypto_shredded = FALSE
+       RETURNING user_id`,
       [userId, receiptHash],
     );
+    if (res.rowCount === 0) throw new Error('USER_NOT_FOUND_OR_SHREDDED');
     const updated = await this.getUserById(userId);
     if (!updated) throw new Error('USER_NOT_FOUND_OR_SHREDDED');
     return updated;
   }
 
   async assignUserCampusDomain(membership: CampusMembershipEntity): Promise<UserEntity> {
+    const existingClaim = await this.findCampusByEmailHash(membership.blindedEmailUniquenessHash);
+    if (existingClaim && existingClaim.userId !== membership.userId) {
+      throw new Error('CAMPUS_EMAIL_ALREADY_CLAIMED');
+    }
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      const uCheck = await client.query(
+        `UPDATE core.users SET campus_domain = $2
+         WHERE user_id = $1 AND is_crypto_shredded = FALSE
+         RETURNING user_id`,
+        [membership.userId, membership.campusDomain],
+      );
+      if (uCheck.rowCount === 0) {
+        throw new Error('USER_NOT_FOUND_OR_SHREDDED');
+      }
       await client.query(
         `INSERT INTO core.campus_memberships (user_id, campus_domain, blinded_email_uniqueness_hash, verified_at)
          VALUES ($1, $2, $3, to_timestamp($4 / 1000.0))
@@ -108,10 +123,6 @@ export class PostgresCoreStore implements CoreControlStore {
           membership.verifiedAtUnixMs,
         ],
       );
-      await client.query(`UPDATE core.users SET campus_domain = $2 WHERE user_id = $1`, [
-        membership.userId,
-        membership.campusDomain,
-      ]);
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');
@@ -215,12 +226,14 @@ export class PostgresCoreStore implements CoreControlStore {
     credentialId: string,
     nextSignCount: number,
     usedAtUnixMs: number,
-  ): Promise<void> {
-    await this.pool.query(
+  ): Promise<boolean> {
+    const res = await this.pool.query(
       `UPDATE core.webauthn_passkeys SET sign_count = $2, last_used_at = to_timestamp($3 / 1000.0)
-       WHERE credential_id = $1`,
+       WHERE credential_id = $1 AND sign_count < $2
+       RETURNING credential_id`,
       [credentialId, nextSignCount, usedAtUnixMs],
     );
+    return (res.rowCount ?? 0) > 0;
   }
 
   async revokeAllUserPasskeys(userId: string): Promise<void> {
@@ -234,13 +247,19 @@ export class PostgresCoreStore implements CoreControlStore {
     if (existing?.isHardwareBanned) {
       throw new Error('HARDWARE_ENCLAVE_BANNED');
     }
+    if (existing?.userId && att.userId && existing.userId !== att.userId) {
+      throw new Error('DEVICE_ENCLAVE_ALREADY_BOUND');
+    }
     await this.pool.query(
       `INSERT INTO core.device_attestations
        (device_enclave_id, user_id, platform, enclave_public_key_pem, assertion_counter, is_hardware_banned, ban_reason, verified_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,to_timestamp($8 / 1000.0))
        ON CONFLICT (device_enclave_id) DO UPDATE SET
-         user_id = COALESCE(EXCLUDED.user_id, core.device_attestations.user_id),
-         assertion_counter = EXCLUDED.assertion_counter`,
+         user_id = COALESCE(core.device_attestations.user_id, EXCLUDED.user_id),
+         platform = EXCLUDED.platform,
+         enclave_public_key_pem = CASE WHEN core.device_attestations.enclave_public_key_pem = '' THEN EXCLUDED.enclave_public_key_pem ELSE core.device_attestations.enclave_public_key_pem END,
+         assertion_counter = EXCLUDED.assertion_counter,
+         verified_at = EXCLUDED.verified_at`,
       [
         att.deviceEnclaveId,
         att.userId,
@@ -279,17 +298,20 @@ export class PostgresCoreStore implements CoreControlStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(
+      const devRes = await client.query(
         `INSERT INTO core.device_attestations
          (device_enclave_id, user_id, platform, enclave_public_key_pem, assertion_counter, is_hardware_banned, ban_reason)
          VALUES ($1, NULL, 'ios_app_attest', '', 0, TRUE, $2)
          ON CONFLICT (device_enclave_id) DO UPDATE
-         SET is_hardware_banned = TRUE, ban_reason = EXCLUDED.ban_reason`,
+         SET is_hardware_banned = TRUE, ban_reason = EXCLUDED.ban_reason
+         RETURNING user_id`,
         [deviceEnclaveId, reason],
       );
+      const boundUserId = devRes.rows[0]?.user_id ? String(devRes.rows[0].user_id) : null;
       await client.query(
-        `UPDATE core.auth_sessions SET is_revoked = TRUE WHERE device_enclave_id = $1`,
-        [deviceEnclaveId],
+        `UPDATE core.auth_sessions SET is_revoked = TRUE
+         WHERE device_enclave_id = $1 OR ($2::uuid IS NOT NULL AND user_id = $2::uuid)`,
+        [deviceEnclaveId, boundUserId],
       );
       await client.query('COMMIT');
     } catch (err) {
@@ -367,10 +389,15 @@ export class PostgresCoreStore implements CoreControlStore {
     };
   }
 
-  async markSessionRotated(sessionId: string): Promise<void> {
-    await this.pool.query(`UPDATE core.auth_sessions SET is_rotated = TRUE WHERE session_id = $1`, [
-      sessionId,
-    ]);
+  async markSessionRotated(sessionId: string): Promise<boolean> {
+    const res = await this.pool.query(
+      `UPDATE core.auth_sessions
+       SET is_rotated = TRUE
+       WHERE session_id = $1 AND is_rotated = FALSE AND is_revoked = FALSE
+       RETURNING session_id`,
+      [sessionId],
+    );
+    return (res.rowCount ?? 0) > 0;
   }
 
   async revokeSessionFamily(familyId: string): Promise<readonly string[]> {
@@ -595,12 +622,13 @@ export class PostgresCoreStore implements CoreControlStore {
     cosignerSig?: string;
     resolvedAtUnixMs: number;
   }): Promise<NuclearDirectiveEntity> {
-    await this.pool.query(
+    const res = await this.pool.query(
       `UPDATE governance.nuclear_directives
        SET status = $2, cosigner_staff_id = COALESCE($3, cosigner_staff_id),
            cosigner_role = COALESCE($4, cosigner_role), cosigner_sig = COALESCE($5, cosigner_sig),
            resolved_at = to_timestamp($6 / 1000.0)
-       WHERE directive_id = $1`,
+       WHERE directive_id = $1 AND status = 1
+       RETURNING directive_id`,
       [
         params.directiveId,
         params.status,
@@ -610,6 +638,9 @@ export class PostgresCoreStore implements CoreControlStore {
         params.resolvedAtUnixMs,
       ],
     );
+    if (res.rowCount === 0) {
+      throw new Error('DIRECTIVE_ALREADY_RESOLVED');
+    }
     const updated = await this.getNuclearDirective(params.directiveId);
     if (!updated) throw new Error('DIRECTIVE_NOT_FOUND');
     return updated;
@@ -714,7 +745,17 @@ export class PostgresCoreStore implements CoreControlStore {
         readonly routeToMirrorQuarantine: boolean;
       }[] = [];
 
-      for (const delta of input.participantDeltas) {
+      // Deduplicate and sort by userId ascending to guarantee 0% AB-BA row-lock deadlocks!
+      const seenIds = new Set<string>();
+      const sortedDeltas = [...input.participantDeltas]
+        .filter((d) => {
+          if (!d.userId || seenIds.has(d.userId)) return false;
+          seenIds.add(d.userId);
+          return true;
+        })
+        .sort((a, b) => a.userId.localeCompare(b.userId));
+
+      for (const delta of sortedDeltas) {
         const uRes = await client.query(
           `SELECT trust_aura FROM core.users WHERE user_id = $1 AND is_crypto_shredded = FALSE FOR UPDATE`,
           [delta.userId],
@@ -757,6 +798,14 @@ export class PostgresCoreStore implements CoreControlStore {
             pair.userAId < pair.userBId
               ? [pair.userAId, pair.userBId]
               : [pair.userBId, pair.userAId];
+          const activeCheck = await client.query(
+            `SELECT COUNT(*)::int AS cnt FROM core.users
+             WHERE user_id IN ($1, $2) AND is_crypto_shredded = FALSE`,
+            [uA, uB],
+          );
+          if (Number(activeCheck.rows[0]?.cnt ?? 0) !== 2) {
+            continue;
+          }
           const sparkRes = await client.query(
             `INSERT INTO core.orbit_connections
              (connection_id, user_a_id, user_b_id, orbit_tier, origin_pod_id, mutual_resonate_count, created_at, updated_at)

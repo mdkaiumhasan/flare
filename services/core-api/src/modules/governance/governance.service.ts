@@ -111,7 +111,7 @@ export class GovernanceService {
       if (keyType === 'ed25519') {
         return cryptoVerify(null, data, pubKey, sig);
       }
-      if (keyType === 'ec') {
+      if (keyType === 'ec' && pubKey.asymmetricKeyDetails?.namedCurve === 'prime256v1') {
         return cryptoVerify('sha256', data, pubKey, sig);
       }
       return false;
@@ -172,6 +172,19 @@ export class GovernanceService {
   ) {
     if (!ROLE_NAME_BY_CODE[params.role]) {
       throw new BadRequestException('INVALID_STAFF_ROLE');
+    }
+    try {
+      const parsedStaffKey = createPublicKey(params.passkeyPublicKeyPem);
+      const validEd = parsedStaffKey.asymmetricKeyType === 'ed25519';
+      const validP256 =
+        parsedStaffKey.asymmetricKeyType === 'ec' &&
+        parsedStaffKey.asymmetricKeyDetails?.namedCurve === 'prime256v1';
+      if (!validEd && !validP256) {
+        throw new BadRequestException('UNSUPPORTED_STAFF_PASSKEY_CURVE');
+      }
+    } catch (err) {
+      if (err instanceof BadRequestException) throw err;
+      throw new BadRequestException('INVALID_STAFF_PASSKEY_PUBLIC_KEY_PEM');
     }
 
     const pubKeyHash = createHash('sha256')
@@ -423,6 +436,14 @@ export class GovernanceService {
     if (directive.status !== NuclearApprovalStatus.NUCLEAR_APPROVAL_STATUS_PENDING_SECOND_KEY) {
       throw new ConflictException('NUCLEAR_DIRECTIVE_ALREADY_RESOLVED');
     }
+    if (nowUnixMs > directive.expiresAtUnixMs) {
+      await this.store.finalizeNuclearDirective({
+        directiveId: directive.directiveId,
+        status: NuclearApprovalStatus.NUCLEAR_APPROVAL_STATUS_EXPIRED,
+        resolvedAtUnixMs: nowUnixMs,
+      });
+      throw new GoneException('NUCLEAR_DIRECTIVE_WINDOW_EXPIRED');
+    }
 
     const reviewer = await this.store.getStaffPrincipal(params.reviewerStaffId);
     if (!reviewer || !reviewer.isActive) {
@@ -439,12 +460,13 @@ export class GovernanceService {
     }
     this.assertFreshStaffNonce(reviewer.staffId, params.nonce, params.signedAtUnixMs, nowUnixMs);
 
+    const isDistinctReviewer = reviewer.staffId !== directive.initiatorStaffId;
     const rejected = await this.store.finalizeNuclearDirective({
       directiveId: directive.directiveId,
       status: NuclearApprovalStatus.NUCLEAR_APPROVAL_STATUS_REJECTED,
-      cosignerStaffId: reviewer.staffId !== directive.initiatorStaffId ? reviewer.staffId : undefined,
-      cosignerRole: reviewer.role,
-      cosignerSig: params.reviewerPasskeySig,
+      cosignerStaffId: isDistinctReviewer ? reviewer.staffId : undefined,
+      cosignerRole: isDistinctReviewer ? reviewer.role : undefined,
+      cosignerSig: isDistinctReviewer ? params.reviewerPasskeySig : undefined,
       resolvedAtUnixMs: nowUnixMs,
     });
 

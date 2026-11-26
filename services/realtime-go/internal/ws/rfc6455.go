@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 const (
@@ -69,6 +70,11 @@ func UpgradeHTTP(w http.ResponseWriter, r *http.Request, selectedSubprotocol str
 	if wsKey == "" {
 		http.Error(w, "missing Sec-WebSocket-Key", http.StatusBadRequest)
 		return nil, nil, errors.New("missing Sec-WebSocket-Key")
+	}
+	// RFC 6455 Section 4.1: the key MUST be a base64-encoded 16-byte nonce
+	if decoded, decErr := base64.StdEncoding.DecodeString(wsKey); decErr != nil || len(decoded) != 16 {
+		http.Error(w, "invalid Sec-WebSocket-Key", http.StatusBadRequest)
+		return nil, nil, errors.New("invalid Sec-WebSocket-Key")
 	}
 
 	hj, ok := w.(http.Hijacker)
@@ -175,6 +181,12 @@ func ReadClientFrame(r io.Reader) (opcode byte, payload []byte, err error) {
 		return 0, nil, ErrProtocolViolation
 	}
 	opcode = hdr[0] & 0x0F
+	switch opcode {
+	case OpcodeText, OpcodeBinary, OpcodeClose, OpcodePing, OpcodePong:
+	default:
+		// Reserved opcodes (0x3-0x7, 0xB-0xF) and continuation frames (fragmentation is unsupported)
+		return 0, nil, ErrProtocolViolation
+	}
 	masked := (hdr[1] & 0x80) != 0
 	if !masked {
 		return 0, nil, ErrProtocolViolation
@@ -188,18 +200,27 @@ func ReadClientFrame(r io.Reader) (opcode byte, payload []byte, err error) {
 			return 0, nil, err
 		}
 		payloadLen = uint64(binary.BigEndian.Uint16(ext[:]))
+		if payloadLen < 126 {
+			return 0, nil, ErrProtocolViolation // non-minimal length encoding
+		}
 	case 127:
 		var ext [8]byte
 		if _, err := io.ReadFull(r, ext[:]); err != nil {
 			return 0, nil, err
 		}
 		payloadLen = binary.BigEndian.Uint64(ext[:])
+		if payloadLen&(1<<63) != 0 || payloadLen <= 65535 {
+			return 0, nil, ErrProtocolViolation // MSB set or non-minimal length encoding
+		}
 	}
 
 	if payloadLen > maxClientFrameLen {
 		return 0, nil, ErrFrameTooLarge
 	}
 	if opcode >= 0x8 && payloadLen > 125 {
+		return 0, nil, ErrProtocolViolation
+	}
+	if opcode == OpcodeClose && payloadLen == 1 {
 		return 0, nil, ErrProtocolViolation
 	}
 
@@ -216,6 +237,9 @@ func ReadClientFrame(r io.Reader) (opcode byte, payload []byte, err error) {
 		for i := range payload {
 			payload[i] ^= maskKey[i&3]
 		}
+	}
+	if opcode == OpcodeText && !utf8.Valid(payload) {
+		return 0, nil, ErrProtocolViolation
 	}
 	return opcode, payload, nil
 }

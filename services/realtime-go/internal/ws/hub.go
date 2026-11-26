@@ -25,8 +25,8 @@ type ClientSession struct {
 }
 
 func NewClientSession(connID, userID, sessionID, enclaveID, campusDomain, cellID string, sendBuf int, onClose func()) *ClientSession {
-	if sendBuf < 8 {
-		sendBuf = 64
+	if sendBuf < 128 {
+		sendBuf = 128
 	}
 	return &ClientSession{
 		ConnID:          connID,
@@ -116,13 +116,21 @@ func (h *ShardedHub) shardIndex(connID string) int {
 }
 
 func (h *ShardedHub) Register(client *ClientSession) bool {
-	if h.metrics.ActiveWsConnections.Load() >= h.maxConnections {
-		return false
+	// Atomic CAS slot reservation so N concurrent upgrades can never overshoot maxConnections
+	for {
+		cur := h.metrics.ActiveWsConnections.Load()
+		if cur >= h.maxConnections {
+			return false
+		}
+		if h.metrics.ActiveWsConnections.CompareAndSwap(cur, cur+1) {
+			break
+		}
 	}
 	sh := &h.shards[h.shardIndex(client.ConnID)]
 	sh.mu.Lock()
 	if _, exists := sh.byConnID[client.ConnID]; exists {
 		sh.mu.Unlock()
+		h.metrics.ActiveWsConnections.Add(-1)
 		return true
 	}
 	sh.byConnID[client.ConnID] = client
@@ -155,7 +163,6 @@ func (h *ShardedHub) Register(client *ClientSession) bool {
 	}
 	sh.mu.Unlock()
 
-	h.metrics.ActiveWsConnections.Add(1)
 	h.metrics.TotalWsAccepted.Add(1)
 	return true
 }
@@ -354,4 +361,28 @@ func (h *ShardedHub) DisconnectByUser(userID string) int {
 		h.Unregister(c.ConnID)
 	}
 	return len(targets)
+}
+
+// DisconnectWhere terminates every session matching the predicate (e.g. metro kill-switch scope).
+func (h *ShardedHub) DisconnectWhere(match func(c *ClientSession) bool) int {
+	var targets []*ClientSession
+	for i := 0; i < hubShardCount; i++ {
+		sh := &h.shards[i]
+		sh.mu.RLock()
+		for _, c := range sh.byConnID {
+			if match(c) {
+				targets = append(targets, c)
+			}
+		}
+		sh.mu.RUnlock()
+	}
+	for _, c := range targets {
+		h.Unregister(c.ConnID)
+	}
+	return len(targets)
+}
+
+// CloseAll gracefully terminates every session (SIGTERM drain).
+func (h *ShardedHub) CloseAll() int {
+	return h.DisconnectWhere(func(*ClientSession) bool { return true })
 }

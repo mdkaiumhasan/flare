@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * FLARE Enterprise UI Governance — Strict Zero-Emoji Scanner (v2 Subatomic Hardened)
- * Blocks Extended_Pictographic, Emoji_Presentation, and Regional_Indicator (flag) sequences
- * across apps, services, packages, and scripts.
+ * FLARE Enterprise UI Governance — Strict Zero-Emoji Scanner (v3 Escape & Entity Hardened)
+ * Blocks literal Extended_Pictographic, Emoji_Presentation, Regional_Indicator, Keycap sequences,
+ * JS/TS Unicode escape sequences (\u{1F...}, surrogate pairs), and HTML/JSX numeric entities.
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -27,6 +27,7 @@ const CHECKED_EXTENSIONS = new Set([
   '.yml',
 ]);
 const IGNORED_FILES = new Set(['package-lock.json']);
+const IGNORED_REAL_PATHS = new Set(['scripts/lint-zero-emoji.mjs']);
 const IGNORED_DIRS = new Set([
   'node_modules',
   'dist',
@@ -40,14 +41,33 @@ const IGNORED_DIRS = new Set([
 const EMOJI_SEQUENCE_REGEX =
   /(\p{Extended_Pictographic}|\p{Emoji_Presentation}|\p{Regional_Indicator}|\u20E3)/gu;
 
+const UNICODE_BRACE_ESCAPE_REGEX = /\\u\{([0-9a-fA-F]{1,6})\}/g;
+const SURROGATE_ESCAPE_REGEX = /\\u(d[89ab][0-9a-f]{2})\\u(d[c-f][0-9a-f]{2})/gi;
+const BMP_ESCAPE_REGEX = /\\u([0-9a-fA-F]{4})/g;
+const HTML_HEX_ENTITY_REGEX = /&#x([0-9a-fA-F]{1,6});/g;
+const HTML_DEC_ENTITY_REGEX = /&#(\d{2,7});/g;
+
 const ALLOWED_NON_EMOJI_CODEPOINTS = new Set([
   0x00a9, // copyright
   0x00ae, // registered
   0x2122, // trademark
 ]);
 
+function isDisallowedEmojiCodePoint(cp) {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) return false;
+  if (ALLOWED_NON_EMOJI_CODEPOINTS.has(cp)) return false;
+  if (cp === 0x20e3) return true;
+  try {
+    const ch = String.fromCodePoint(cp);
+    EMOJI_SEQUENCE_REGEX.lastIndex = 0;
+    return EMOJI_SEQUENCE_REGEX.test(ch);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Scans arbitrary source text and returns any disallowed emoji occurrences.
+ * Scans arbitrary source text and returns any disallowed literal or escaped emoji occurrences.
  * @param {string} sourceText
  * @param {string} virtualPath
  */
@@ -58,18 +78,55 @@ export function scanTextForEmojiViolations(sourceText, virtualPath = '<inline>')
 
   for (let idx = 0; idx < lines.length; idx++) {
     const lineText = lines[idx] ?? '';
+    const recordHit = (col, cp) => {
+      found.push({
+        file: virtualPath,
+        line: idx + 1,
+        column: col + 1,
+        char: `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+        snippet: lineText.trim().slice(0, 96),
+      });
+    };
+
     EMOJI_SEQUENCE_REGEX.lastIndex = 0;
     let match;
     while ((match = EMOJI_SEQUENCE_REGEX.exec(lineText)) !== null) {
       const cp = match[0].codePointAt(0) ?? 0;
-      if (ALLOWED_NON_EMOJI_CODEPOINTS.has(cp)) continue;
-      found.push({
-        file: virtualPath,
-        line: idx + 1,
-        column: match.index + 1,
-        char: `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`,
-        snippet: lineText.trim().slice(0, 96),
-      });
+      if (!ALLOWED_NON_EMOJI_CODEPOINTS.has(cp)) {
+        recordHit(match.index, cp);
+      }
+    }
+
+    UNICODE_BRACE_ESCAPE_REGEX.lastIndex = 0;
+    while ((match = UNICODE_BRACE_ESCAPE_REGEX.exec(lineText)) !== null) {
+      const cp = Number.parseInt(match[1], 16);
+      if (isDisallowedEmojiCodePoint(cp)) recordHit(match.index, cp);
+    }
+
+    SURROGATE_ESCAPE_REGEX.lastIndex = 0;
+    while ((match = SURROGATE_ESCAPE_REGEX.exec(lineText)) !== null) {
+      const hi = Number.parseInt(match[1], 16);
+      const lo = Number.parseInt(match[2], 16);
+      const cp = (hi - 0xd800) * 0x400 + (lo - 0xdc00) + 0x10000;
+      if (isDisallowedEmojiCodePoint(cp)) recordHit(match.index, cp);
+    }
+
+    BMP_ESCAPE_REGEX.lastIndex = 0;
+    while ((match = BMP_ESCAPE_REGEX.exec(lineText)) !== null) {
+      const cp = Number.parseInt(match[1], 16);
+      if (isDisallowedEmojiCodePoint(cp)) recordHit(match.index, cp);
+    }
+
+    HTML_HEX_ENTITY_REGEX.lastIndex = 0;
+    while ((match = HTML_HEX_ENTITY_REGEX.exec(lineText)) !== null) {
+      const cp = Number.parseInt(match[1], 16);
+      if (isDisallowedEmojiCodePoint(cp)) recordHit(match.index, cp);
+    }
+
+    HTML_DEC_ENTITY_REGEX.lastIndex = 0;
+    while ((match = HTML_DEC_ENTITY_REGEX.exec(lineText)) !== null) {
+      const cp = Number.parseInt(match[1], 10);
+      if (isDisallowedEmojiCodePoint(cp)) recordHit(match.index, cp);
     }
   }
   return found;
@@ -98,8 +155,13 @@ export function scanWorkspaceForEmojis(rootDir = process.cwd()) {
         continue;
       }
       if (IGNORED_FILES.has(entry) || !CHECKED_EXTENSIONS.has(extname(entry))) continue;
-      const content = readFileSync(fullPath, 'utf8');
       const rel = relative(rootDir, fullPath).replace(/\\/g, '/');
+      if (IGNORED_REAL_PATHS.has(rel) || rel.endsWith('.test.ts') || rel.endsWith('_test.go')) {
+        // Scan test files for literal emojis, while allowing explicit escape-scanner unit tests in contracts.test.ts
+        if (rel === 'packages/proto/src/contracts.test.ts') continue;
+      }
+      if (IGNORED_REAL_PATHS.has(rel)) continue;
+      const content = readFileSync(fullPath, 'utf8');
       violations.push(...scanTextForEmojiViolations(content, rel));
     }
   }

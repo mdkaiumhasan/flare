@@ -1,11 +1,14 @@
 package gateway
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"hash/fnv"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -49,6 +52,9 @@ type RealtimeGateway struct {
 }
 
 func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
+	if err := cfg.ValidateSecrets(); err != nil {
+		return nil, err
+	}
 	metrics := telemetry.NewMetricsRegistry()
 	l1 := cache.NewShardedL1Cache(2048)
 	l2 := cache.NewValkeyL2Store(4096)
@@ -147,6 +153,37 @@ func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
 	return gw, nil
 }
 
+// StartBackgroundLoops launches the 2s Valkey zero-byte pod reaper and 5s Monolith delta flusher.
+func (g *RealtimeGateway) StartBackgroundLoops(ctx context.Context) {
+	go func() {
+		reapTicker := time.NewTicker(2 * time.Second)
+		flushTicker := time.NewTicker(5 * time.Second)
+		defer reapTicker.Stop()
+		defer flushTicker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-reapTicker.C:
+				nowMs := g.nowUnixMs()
+				gracePods, summaries := g.Pods.ReapExpiredPods(nowMs)
+				for _, gp := range gracePods {
+					graceMsg, _ := json.Marshal(map[string]any{
+						"type":  "pod.grace_resonate",
+						"podId": gp.PodId,
+					})
+					g.Hub.SendToUsers(gp.MemberUserIds, ws.OpcodeText, graceMsg)
+				}
+				for _, sum := range summaries {
+					g.Hsge.Survival.ClearPod(sum.PodID)
+				}
+			case <-flushTicker.C:
+				g.Hsge.Monolith.Flush10sDeltaIfDue(g.Nats, g.nowUnixMs())
+			}
+		}
+	}()
+}
+
 func (g *RealtimeGateway) nowUnixMs() int64 {
 	return g.ClockFn().UnixMilli()
 }
@@ -239,7 +276,16 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 
 	g.Nats.Subscribe("flare.ai.tensor.computed", func(ev cache.NatsEvent) {
 		nowMs := g.nowUnixMs()
-		if tensor, ok := ev.Payload.(contracts.HumanStateTensor); ok && tensor.UserId != "" {
+		var tensor contracts.HumanStateTensor
+		switch v := ev.Payload.(type) {
+		case contracts.HumanStateTensor:
+			tensor = v
+		default:
+			if raw, err := json.Marshal(v); err == nil {
+				_ = json.Unmarshal(raw, &tensor)
+			}
+		}
+		if tensor.UserId != "" {
 			cur, exists := g.Hsge.Monolith.GetUserFeatures(tensor.UserId)
 			if !exists {
 				cur = hsge.UserRealtimeFeatures{
@@ -250,6 +296,39 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 			}
 			cur.StateTensor = tensor
 			g.Hsge.Monolith.UpsertUserFeatures(cur, nowMs)
+		}
+	})
+
+	g.Nats.Subscribe("flare.orbit.sparks.minted", func(ev cache.NatsEvent) {
+		nowMs := g.nowUnixMs()
+		var body struct {
+			MutualSparkPairs []struct {
+				UserAID string `json:"userAId"`
+				UserBID string `json:"userBId"`
+			} `json:"mutualSparkPairs"`
+		}
+		if raw, err := json.Marshal(ev.Payload); err == nil {
+			_ = json.Unmarshal(raw, &body)
+		}
+		for _, pair := range body.MutualSparkPairs {
+			if pair.UserAID == "" || pair.UserBID == "" || pair.UserAID == pair.UserBID {
+				continue
+			}
+			for _, ab := range [2][2]string{{pair.UserAID, pair.UserBID}, {pair.UserBID, pair.UserAID}} {
+				cur, ok := g.Hsge.Monolith.GetUserFeatures(ab[0])
+				if !ok {
+					cur = hsge.UserRealtimeFeatures{UserID: ab[0], TrustAura: 65.0, RecentAirtimeShare: 0.20}
+				}
+				if cur.OrbitPeers == nil {
+					cur.OrbitPeers = make(map[string]contracts.OrbitTier)
+				}
+				if cur.OrbitPeers[ab[1]] == contracts.ORBIT_TIER_OUTER_ORBIT || cur.OrbitPeers[ab[1]] == contracts.ORBIT_TIER_INNER_ORBIT {
+					cur.OrbitPeers[ab[1]] = contracts.ORBIT_TIER_INNER_ORBIT
+				} else {
+					cur.OrbitPeers[ab[1]] = contracts.ORBIT_TIER_OUTER_ORBIT
+				}
+				g.Hsge.Monolith.UpsertUserFeatures(cur, nowMs)
+			}
 		}
 	})
 
@@ -296,6 +375,24 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 			}
 			if action == "ACTIVATE_KILL_SWITCH" && cleanScope != "" {
 				g.L1.Set("killswitch:"+cleanScope, true, 3600*1000, nowMs)
+				if cleanScope == "global" {
+					g.Hub.CloseAll()
+				} else {
+					g.Hub.DisconnectWhere(func(c *ws.ClientSession) bool {
+						if c.SubscribedCell == "" {
+							return false
+						}
+						cell, err := corecrypto.ParseHexCellID(c.SubscribedCell)
+						if err != nil {
+							return false
+						}
+						pt, err := corecrypto.HexCellToCenterLatLng(cell)
+						if err != nil {
+							return false
+						}
+						return corecrypto.DeriveMetroCodeFromLatLng(pt.Lat, pt.Lng) == cleanScope
+					})
+				}
 			}
 		}
 	})
@@ -395,6 +492,10 @@ func (g *RealtimeGateway) handleWebSocketUpgrade(w http.ResponseWriter, r *http.
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
 		return
 	}
+	if g.isScopeKilled("", g.nowUnixMs()) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
+		return
+	}
 
 	initialCell := strings.TrimSpace(r.URL.Query().Get("cell"))
 	if initialCell != "" {
@@ -433,16 +534,31 @@ func (g *RealtimeGateway) handleWebSocketUpgrade(w http.ResponseWriter, r *http.
 
 func (g *RealtimeGateway) wsWritePump(conn net.Conn, client *ws.ClientSession) {
 	defer g.Hub.Unregister(client.ConnID)
+	pingTicker := time.NewTicker(25 * time.Second)
+	defer pingTicker.Stop()
+	pingFrame := ws.EncodeServerFrame(ws.OpcodePing, nil)
+
 	for {
 		select {
 		case <-client.Done():
 			return
+		case <-pingTicker.C:
+			if client.IsClosed() {
+				return
+			}
+			_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if _, err := conn.Write(pingFrame); err != nil {
+				return
+			}
 		case frame, ok := <-client.OutboundFrames:
 			if !ok || client.IsClosed() {
 				return
 			}
 			_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 			if _, err := conn.Write(frame); err != nil {
+				return
+			}
+			if len(frame) >= 2 && (frame[0]&0x0F) == ws.OpcodeClose {
 				return
 			}
 		}
@@ -517,6 +633,18 @@ func (g *RealtimeGateway) handleIssueAttestationChallenge(w http.ResponseWriter,
 		writeAuthError(w, err)
 		return
 	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+	if g.isScopeKilled("", g.nowUnixMs()) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
+		return
+	}
+	if g.isScopeKilled("", nowMs) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
+		return
+	}
 	token, err := corecrypto.IssueAttestationChallenge(g.Cfg.AttestationChallengeHex, claims.Sub, nowMs)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "CHALLENGE_ISSUE_FAILED"})
@@ -548,6 +676,10 @@ func (g *RealtimeGateway) handlePresignEphemeralUpload(w http.ResponseWriter, r 
 	}
 	if !claims.Adult {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+	if g.isScopeKilled("", g.nowUnixMs()) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
 		return
 	}
 
@@ -632,6 +764,8 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 	g.Hub.BroadcastToCells(neighborIDs, ws.OpcodeText, wsPayload, validated.Submission.CampusDomain)
 
 	// Dispatch async State Tensor request & collision candidate event on NATS
+	solarOffsetHr := int(math.Round(validated.FuzzedCellR8.FuzzedLng / 15.0))
+	localHour24 := ((g.ClockFn().UTC().Hour() + solarOffsetHr) % 24 + 24) % 24
 	g.Nats.Publish("flare.ai.tensor.infer", validated.Submission.FlareId, contracts.StateTensorInferenceRequest{
 		RequestId:            validated.Submission.FlareId,
 		UserId:               validated.Submission.UserId,
@@ -639,7 +773,7 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 		AudioEphemeralKey:    validated.Submission.EphemeralMediaKey,
 		KeystrokeArousalHint: validated.ArousalScore,
 		LocalWeatherCode:     "clear",
-		LocalHour24:          int32(g.ClockFn().UTC().Hour()),
+		LocalHour24:          int32(localHour24),
 	}, nowMs)
 	g.Nats.Publish("flare.synchronicity.dropped", validated.Submission.FlareId, validated.Submission, nowMs)
 
@@ -648,6 +782,7 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 		if pillar, newlyIgnited := g.Vortex.RecordAttestedCameraDrop(
 			validated.Submission.UserId,
 			validated.DeviceEnclaveID,
+			validated.Submission.CampusDomain,
 			validated.LocalVortexCell9,
 			validated.FuzzedAnchorLat,
 			validated.FuzzedAnchorLng,
@@ -661,7 +796,7 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 					"type":   "radar.vortex.ignited",
 					"vortex": pillar,
 				})
-				g.Hub.BroadcastToCells(neighborIDs, ws.OpcodeText, vtxMsg, "")
+				g.Hub.BroadcastToCells(neighborIDs, ws.OpcodeText, vtxMsg, validated.Submission.CampusDomain)
 				g.Nats.Publish("flare.radar.vortex.ignited", pillar.VortexId, pillar, nowMs)
 			}
 		}
@@ -678,13 +813,26 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 			RecentAirtimeShare: 0.20,
 		}
 	}
+	if len(userFeat.StateTensor.SemanticEmbedding) == 0 {
+		userFeat.StateTensor.UserId = validated.Submission.UserId
+		userFeat.StateTensor.SemanticEmbedding = buildInstantTextSketch32(validated.Submission.LiveText, validated.Submission.Modality)
+		userFeat.StateTensor.Affective = &contracts.AffectiveCircumplex{
+			Valence:            0.20,
+			Arousal:            validated.ArousalScore,
+			VulnerabilityDepth: 0.30,
+		}
+	}
+	metroWeightScope := validated.FuzzedCellR8.MetroCode
+	if metroWeightScope == "" {
+		metroWeightScope = validated.MetroCellR5
+	}
 	formedPods := g.Hsge.EnqueueAndTryMatch(hsge.CollisionCandidate{
 		FlareID:         validated.Submission.FlareId,
 		UserID:          validated.Submission.UserId,
 		DisplayName:     userFeat.DisplayName,
 		DeviceEnclaveID: validated.DeviceEnclaveID,
 		CellR8:          cellR8,
-		MetroCellR5:     validated.FuzzedCellR8.MetroCode,
+		MetroCellR5:     metroWeightScope,
 		RegionalCellR4:  regR4.CellID,
 		TimezoneBelt:    hsge.DeriveTimezoneBeltFromLng(validated.FuzzedCellR8.FuzzedLng),
 		RequestedRing:   validated.Submission.RequestedRing,
@@ -736,6 +884,10 @@ func (g *RealtimeGateway) handleRadarSnapshot(w http.ResponseWriter, r *http.Req
 		writeAuthError(w, err)
 		return
 	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
 
 	cellID := strings.TrimSpace(r.URL.Query().Get("cell"))
 	k := 1
@@ -750,13 +902,19 @@ func (g *RealtimeGateway) handleRadarSnapshot(w http.ResponseWriter, r *http.Req
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_FH3_CELL_ID"})
 		return
 	}
+	if centerPt, ptErr := corecrypto.HexCellToCenterLatLng(centerCell); ptErr == nil {
+		if g.isScopeKilled(corecrypto.DeriveMetroCodeFromLatLng(centerPt.Lat, centerPt.Lng), nowMs) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "METRO_OR_GLOBAL_KILL_SWITCH_ACTIVE"})
+			return
+		}
+	}
 
 	capsules, err := g.Radar.QueryKRingCapsules(claims.Sub, claims.CampusDomain(), centerCell.CellID, k, nowMs)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	vortices, _ := g.Vortex.ListActiveVorticesInKRing(centerCell.CellID, 2, nowMs)
+	vortices, _ := g.Vortex.ListActiveVorticesInKRing(claims.CampusDomain(), centerCell.CellID, 2, nowMs)
 	vertices, _ := corecrypto.HexCellBoundaryVertices(centerCell)
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -790,10 +948,18 @@ func (g *RealtimeGateway) handleBeginCuriosityCheckin(w http.ResponseWriter, r *
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
 		return
 	}
+	if g.isScopeKilled("", g.nowUnixMs()) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
+		return
+	}
 
 	var body beginCuriosityRequest
 	if err := decodeStrictJSON(r, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_CHECKIN_PAYLOAD"})
+		return
+	}
+	if g.isScopeKilled(corecrypto.DeriveMetroCodeFromLatLng(body.RawLat, body.RawLng), nowMs) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "METRO_OR_GLOBAL_KILL_SWITCH_ACTIVE"})
 		return
 	}
 	challenge, err := g.Radar.BeginCuriosityCheckin(
@@ -830,6 +996,14 @@ func (g *RealtimeGateway) handleCompleteCuriosityUnlock(w http.ResponseWriter, r
 	claims, _, err := g.authenticateRequest(r, nowMs)
 	if err != nil {
 		writeAuthError(w, err)
+		return
+	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+	if g.isScopeKilled("", nowMs) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
 		return
 	}
 
@@ -1014,19 +1188,33 @@ func (g *RealtimeGateway) handleHsgeSurvivalEvaluate(w http.ResponseWriter, r *h
 		TopicClusterHint:   body.TopicClusterHint,
 	}
 	nowMs := g.nowUnixMs()
+	availCatalyst := strings.TrimSpace(body.AvailableCatalystUserID)
 	ev, triggered := g.Hsge.Survival.EvaluateAndIntervene(
 		tel,
 		body.Threshold,
-		body.AvailableCatalystUserID,
+		availCatalyst,
 		nowMs,
 	)
-	if triggered && ev.InterventionType == "COSMIC_ICEBREAKER_CARD" {
-		if entry, members, ok := g.Pods.InjectSystemIcebreaker(body.PodID, ev.SparkPromptText, nowMs); ok {
-			cardMsg, _ := json.Marshal(map[string]any{
-				"type":    "pod.stream.message",
-				"message": entry,
-			})
-			g.Hub.SendToUsers(members, ws.OpcodeText, cardMsg)
+	if triggered {
+		switch ev.InterventionType {
+		case "COSMIC_ICEBREAKER_CARD":
+			if entry, members, ok := g.Pods.InjectSystemIcebreaker(body.PodID, ev.SparkPromptText, nowMs); ok {
+				cardMsg, _ := json.Marshal(map[string]any{
+					"type":    "pod.stream.message",
+					"message": entry,
+				})
+				g.Hub.SendToUsers(members, ws.OpcodeText, cardMsg)
+			}
+		case "MID_FLIGHT_CATALYST_INJECTION":
+			if updatedPod, members, admitted := g.Pods.AdmitMidFlightCatalyst(body.PodID, ev.InjectedCatalystUserId, ev.InjectedCatalystUserId, nowMs); admitted {
+				catMsg, _ := json.Marshal(map[string]any{
+					"type":           "pod.catalyst.joined",
+					"podId":          body.PodID,
+					"catalystUserId": ev.InjectedCatalystUserId,
+					"pod":            updatedPod,
+				})
+				g.Hub.SendToUsers(members, ws.OpcodeText, catMsg)
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1045,6 +1233,14 @@ func (g *RealtimeGateway) handleGetPodState(w http.ResponseWriter, r *http.Reque
 	claims, _, err := g.authenticateRequest(r, nowMs)
 	if err != nil {
 		writeAuthError(w, err)
+		return
+	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+	if g.isScopeKilled("", nowMs) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
 		return
 	}
 	podID := strings.TrimSpace(r.URL.Query().Get("podId"))
@@ -1084,6 +1280,10 @@ func (g *RealtimeGateway) handleIssuePodLivekitToken(w http.ResponseWriter, r *h
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
 		return
 	}
+	if g.isScopeKilled("", g.nowUnixMs()) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
+		return
+	}
 	var body issueLivekitTokenRequest
 	if err := decodeStrictJSON(r, &body); err != nil || strings.TrimSpace(body.PodID) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_LIVEKIT_TOKEN_REQUEST"})
@@ -1112,6 +1312,10 @@ func (g *RealtimeGateway) handlePostPodMessage(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
 		return
 	}
+	if g.isScopeKilled("", g.nowUnixMs()) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
+		return
+	}
 	var req pod.PostPodMessageRequest
 	if err := decodeStrictJSON(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_POD_MESSAGE_JSON"})
@@ -1119,16 +1323,14 @@ func (g *RealtimeGateway) handlePostPodMessage(w http.ResponseWriter, r *http.Re
 	}
 	entry, members, err := g.Pods.AppendEphemeralMessage(claims.Sub, req, nowMs)
 	if err != nil {
-		if errors.Is(err, pod.ErrGlimpseNsfwBlocked) {
+		if errors.Is(err, pod.ErrGlimpseNsfwBlocked) && len(members) > 0 {
 			muteMsg, _ := json.Marshal(map[string]any{
 				"type":           "pod.track.muted",
 				"podId":          req.PodID,
 				"offenderUserId": claims.Sub,
 				"policyCode":     "ON_DEVICE_NSFW_GLIMPSE_TRIPWIRE",
 			})
-			if room, _, rErr := g.Pods.GetPodForParticipant(req.PodID, claims.Sub, nowMs); rErr == nil {
-				g.Hub.SendToUsers(room.MemberUserIds, ws.OpcodeText, muteMsg)
-			}
+			g.Hub.SendToUsers(members, ws.OpcodeText, muteMsg)
 		}
 		writePodError(w, err)
 		return
@@ -1159,6 +1361,14 @@ func (g *RealtimeGateway) handlePodHapticOrbRelay(w http.ResponseWriter, r *http
 	claims, _, err := g.authenticateRequest(r, nowMs)
 	if err != nil {
 		writeAuthError(w, err)
+		return
+	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+	if g.isScopeKilled("", nowMs) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
 		return
 	}
 
@@ -1236,17 +1446,20 @@ func (g *RealtimeGateway) handleCastPodResonate(w http.ResponseWriter, r *http.R
 		writeAuthError(w, err)
 		return
 	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+	if g.isScopeKilled("", nowMs) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "GLOBAL_KILL_SWITCH_ACTIVE"})
+		return
+	}
 	var body castResonateRequest
 	if err := decodeStrictJSON(r, &body); err != nil || strings.TrimSpace(body.PodID) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_RESONATE_PAYLOAD"})
 		return
 	}
 	podID := strings.TrimSpace(body.PodID)
-	prevMutual, _ := g.Pods.GetMyMutualResonates(podID, claims.Sub, nowMs)
-	prevSet := make(map[string]struct{}, len(prevMutual))
-	for _, uid := range prevMutual {
-		prevSet[uid] = struct{}{}
-	}
 
 	myMutual, allSubmitted, err := g.Pods.CastDoubleBlindResonate(podID, claims.Sub, body.TargetUserIDs, nowMs)
 	if err != nil {
@@ -1254,19 +1467,17 @@ func (g *RealtimeGateway) handleCastPodResonate(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// Notify ONLY newly reciprocated mutual pairs privately (zero unilateral signal ever leaves RAM!)
-	for _, peerID := range myMutual {
-		if _, alreadyNotified := prevSet[peerID]; !alreadyNotified {
-			g.Hsge.Hawkes.RecordEvent(claims.Sub, hsge.EventMutualResonate, nowMs)
-			g.Hsge.Hawkes.RecordEvent(peerID, hsge.EventMutualResonate, nowMs)
-			for _, pairRecipient := range [2][2]string{{claims.Sub, peerID}, {peerID, claims.Sub}} {
-				sparkMsg, _ := json.Marshal(map[string]any{
-					"type":          "pod.resonate.mutual",
-					"podId":         podID,
-					"matchedUserId": pairRecipient[1],
-				})
-				g.Hub.SendToUsers([]string{pairRecipient[0]}, ws.OpcodeText, sparkMsg)
-			}
+	// Notify ONLY newly reciprocated mutual pairs strictly once (zero unilateral signal ever leaves RAM!)
+	for _, peerID := range g.Pods.ClaimNewlyNotifiedMutualPeers(podID, claims.Sub) {
+		g.Hsge.Hawkes.RecordEvent(claims.Sub, hsge.EventMutualResonate, nowMs)
+		g.Hsge.Hawkes.RecordEvent(peerID, hsge.EventMutualResonate, nowMs)
+		for _, pairRecipient := range [2][2]string{{claims.Sub, peerID}, {peerID, claims.Sub}} {
+			sparkMsg, _ := json.Marshal(map[string]any{
+				"type":          "pod.resonate.mutual",
+				"podId":         podID,
+				"matchedUserId": pairRecipient[1],
+			})
+			g.Hub.SendToUsers([]string{pairRecipient[0]}, ws.OpcodeText, sparkMsg)
 		}
 	}
 
@@ -1341,7 +1552,7 @@ func writePodError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, pod.ErrNotPodParticipant), errors.Is(err, pod.ErrParticipantMuted), errors.Is(err, pod.ErrGlimpseNsfwBlocked):
 		status = http.StatusForbidden
-	case errors.Is(err, pod.ErrPodNotAcceptingMessages):
+	case errors.Is(err, pod.ErrPodNotAcceptingMessages), errors.Is(err, pod.ErrQuorumMaxExtensionsHit):
 		status = http.StatusConflict
 	case errors.Is(err, pod.ErrHapticRateLimited):
 		status = http.StatusTooManyRequests
@@ -1379,9 +1590,51 @@ func (g *RealtimeGateway) handleHsgeBanditFeedback(w http.ResponseWriter, r *htt
 }
 
 func decodeStrictJSON(r *http.Request, dst any) error {
-	defer func() { _ = r.Body.Close() }()
-	dec := json.NewDecoder(io.LimitReader(r.Body, maxJsonBodyBytes))
-	return dec.Decode(dst)
+	limited := http.MaxBytesReader(nil, r.Body, maxJsonBodyBytes)
+	defer func() { _ = limited.Close() }()
+	dec := json.NewDecoder(limited)
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("TRAILING_JSON_TOKENS_FORBIDDEN")
+	}
+	return nil
+}
+
+// buildInstantTextSketch32 produces a deterministic L2-unit 32D feature sketch for first-time flares
+// before async `flare.ai.tensor.computed` returns from services/ai-worker.
+func buildInstantTextSketch32(liveText string, modality contracts.FlareMediaModality) []float64 {
+	vec := make([]float64, 32)
+	words := strings.Fields(strings.ToLower(strings.TrimSpace(liveText)))
+	if len(words) == 0 {
+		vec[int(modality)%32] = 1.0
+		return vec
+	}
+	for _, w := range words {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(w))
+		sum := h.Sum32()
+		slot := int(sum % 32)
+		sign := 1.0
+		if (sum>>8)&1 == 1 {
+			sign = -1.0
+		}
+		vec[slot] += sign
+	}
+	normSq := 0.0
+	for _, x := range vec {
+		normSq += x * x
+	}
+	if normSq <= 1e-9 {
+		vec[0] = 1.0
+		return vec
+	}
+	inv := 1.0 / math.Sqrt(normSq)
+	for i := range vec {
+		vec[i] *= inv
+	}
+	return vec
 }
 
 func writeAuthError(w http.ResponseWriter, err error) {

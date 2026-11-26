@@ -128,6 +128,9 @@ export class AuthService {
       const keyType = pubKey.asymmetricKeyType;
       if (params.expectedAlgorithm === 'Ed25519' && keyType !== 'ed25519') return false;
       if (params.expectedAlgorithm === 'ES256' && keyType !== 'ec') return false;
+      if (keyType === 'ec' && pubKey.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
+        return false;
+      }
 
       const data = Buffer.from(params.message, 'utf8');
       const sig = Buffer.from(params.signatureBase64Url, 'base64url');
@@ -171,6 +174,9 @@ export class AuthService {
     if (existingEnclave?.isHardwareBanned) {
       this.telemetry.increment('flare_blocked_enclave_attempts_total');
       throw new ForbiddenException('HARDWARE_ENCLAVE_BANNED');
+    }
+    if (existingEnclave?.userId) {
+      throw new ConflictException('DEVICE_ENCLAVE_ALREADY_BOUND');
     }
 
     const existingCred = await this.store.getPasskeyById(params.credentialId);
@@ -308,7 +314,21 @@ export class AuthService {
       throw new UnauthorizedException('CLONED_AUTHENTICATOR_DETECTED');
     }
 
-    await this.store.updatePasskeySignCount(cred.credentialId, params.signCount, nowUnixMs);
+    const advanced = await this.store.updatePasskeySignCount(cred.credentialId, params.signCount, nowUnixMs);
+    if (!advanced) {
+      await this.store.revokeAllUserPasskeys(user.userId);
+      const revokedSids = await this.store.revokeAllUserSessions(user.userId);
+      if (revokedSids.length > 0) {
+        await this.nats.publish(
+          'flare.auth.session.revoked',
+          randomUUID(),
+          { userId: user.userId, sessionIds: revokedSids, reason: 'CLONED_AUTHENTICATOR_DETECTED' },
+          nowUnixMs,
+        );
+      }
+      this.telemetry.increment('flare_cloned_authenticator_traps_total');
+      throw new UnauthorizedException('CLONED_AUTHENTICATOR_DETECTED');
+    }
     this.telemetry.increment('flare_passkey_logins_total');
     return this.mintSessionBundle(user, params.deviceEnclaveId, randomUUID(), nowUnixMs);
   }
@@ -352,7 +372,20 @@ export class AuthService {
       throw new UnauthorizedException('ACCOUNT_NOT_AVAILABLE');
     }
 
-    await this.store.markSessionRotated(session.sessionId);
+    const rotated = await this.store.markSessionRotated(session.sessionId);
+    if (!rotated) {
+      const revokedSids = await this.store.revokeSessionFamily(session.familyId);
+      if (revokedSids.length > 0) {
+        await this.nats.publish(
+          'flare.auth.session.revoked',
+          randomUUID(),
+          { userId: session.userId, sessionIds: revokedSids, reason: 'REFRESH_TOKEN_REUSE_COMPROMISE' },
+          nowUnixMs,
+        );
+      }
+      this.telemetry.increment('flare_refresh_token_reuse_compromises_total');
+      throw new UnauthorizedException('REFRESH_TOKEN_REUSE_COMPROMISE');
+    }
     return this.mintSessionBundle(user, session.deviceEnclaveId, session.familyId, nowUnixMs);
   }
 
@@ -378,7 +411,10 @@ export class AuthService {
       throw new UnauthorizedException('OIDC_NONCE_REPLAY_DETECTED');
     }
 
-    const expectedHmac = createHmac('sha256', Buffer.from(this.config.JWT_ACCESS_SECRET, 'hex'))
+    const expectedHmac = createHmac(
+      'sha256',
+      Buffer.from(this.config.OIDC_PROVIDER_ATTESTATION_SECRET, 'hex'),
+    )
       .update(
         `oidc:v1:${params.provider}:${params.oidcSubject}:${params.deviceEnclaveId}:${params.nonce}:${params.issuedAtUnixMs}`,
         'utf8',
@@ -403,11 +439,18 @@ export class AuthService {
 
     const existingIdentity = await this.store.findOidcIdentity(providerSubjectHash);
     if (existingIdentity) {
+      if (enclave?.userId && enclave.userId !== existingIdentity.userId) {
+        throw new UnauthorizedException('UNATTESTED_OR_MISMATCHED_DEVICE_ENCLAVE');
+      }
       const existingUser = await this.store.getUserById(existingIdentity.userId);
       if (!existingUser || existingUser.isCryptoShredded) {
         throw new UnauthorizedException('ACCOUNT_NOT_AVAILABLE');
       }
       return this.mintSessionBundle(existingUser, params.deviceEnclaveId, randomUUID(), nowUnixMs);
+    }
+
+    if (enclave?.userId) {
+      throw new ConflictException('DEVICE_ENCLAVE_ALREADY_BOUND');
     }
 
     const metroCell = latLngToHexCell(params.approxLat, params.approxLng, 5);
@@ -438,6 +481,16 @@ export class AuthService {
       provider: params.provider,
       userId,
       linkedAtUnixMs: nowUnixMs,
+    });
+    await this.store.upsertDeviceAttestation({
+      deviceEnclaveId: params.deviceEnclaveId,
+      userId,
+      platform: params.provider === 'apple' ? 'ios_app_attest' : 'android_play_integrity',
+      enclavePublicKeyPem: '',
+      assertionCounter: 1,
+      isHardwareBanned: false,
+      banReason: null,
+      verifiedAtUnixMs: nowUnixMs,
     });
 
     return this.mintSessionBundle(user, params.deviceEnclaveId, randomUUID(), nowUnixMs);
@@ -531,14 +584,24 @@ export class AuthService {
       throw new ForbiddenException('HARDWARE_ENCLAVE_BANNED');
     }
     const session = await this.store.getSessionById(claims.sid);
-    if (!session || session.isRevoked || nowUnixMs > session.expiresAtUnixMs) {
+    if (
+      !session ||
+      session.isRevoked ||
+      nowUnixMs > session.expiresAtUnixMs ||
+      session.userId !== claims.sub ||
+      session.deviceEnclaveId !== claims.deviceEnclaveId
+    ) {
       throw new UnauthorizedException('SESSION_REVOKED_OR_COMPROMISED');
     }
     const user = await this.store.getUserById(claims.sub);
     if (!user || user.isCryptoShredded) {
       throw new UnauthorizedException('ACCOUNT_REVOKED_OR_SHREDDED');
     }
-    return claims;
+    return {
+      ...claims,
+      adult: user.isVerifiedAdult,
+      campus: user.campusDomain,
+    };
   }
 
   private async mintSessionBundle(

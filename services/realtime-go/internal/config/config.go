@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -57,7 +58,7 @@ func LoadFromEnv() GatewayConfig {
 		ValkeyAddr:                envOrDefault("VALKEY_ADDR", "localhost:6379"),
 		NatsURL:                   envOrDefault("NATS_URL", "nats://localhost:4222"),
 		MaxWebSocketConnections:   envIntOrDefault("MAX_WS_CONNECTIONS", 100000),
-		WsSendBufferSize:          envIntOrDefault("WS_SEND_BUFFER_SIZE", 64),
+		WsSendBufferSize:          envIntOrDefault("WS_SEND_BUFFER_SIZE", 128),
 		MaxCaptureFreshnessMs:     int64(envIntOrDefault("FLARE_CAPTURE_MAX_AGE_MS", 10000)),
 		MutualCuriosityHoldMs:     3000,
 		RealityVortexRadiusMeters: 500.0,
@@ -68,6 +69,64 @@ func LoadFromEnv() GatewayConfig {
 		PodQuorumExtensionSec:     int64(envIntOrDefault("POD_QUORUM_EXTENSION_SECONDS", 900)),
 		PodGraceResonateSec:       int64(envIntOrDefault("POD_GRACE_RESONATE_SECONDS", 90)),
 	}
+}
+
+// devDefaultSecrets enumerates local-only fallbacks that must never reach production.
+var devDefaultSecrets = map[string]string{
+	"JWT_ACCESS_SECRET":            "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff",
+	"ATTESTATION_CHALLENGE_SECRET": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+	"INTERNAL_SERVICE_AUTH_SECRET": "55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa55aa",
+	"ON_DEVICE_NSFW_HMAC_SECRET":   "445566778899aabbccddeeff00112233445566778899aabbccddeeff00112233",
+	"S3_SECRET_KEY":                "flare_minio_secret_change_me",
+	"LIVEKIT_API_SECRET":           "secret_flare_local_livekit_min_32_chars_long",
+}
+
+func isHex64(s string) bool {
+	if len(s) < 64 {
+		return false
+	}
+	for _, c := range s {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidateSecrets enforces >=64-char hex HMAC secrets in every environment, and in
+// production (NODE_ENV=production) fails fast on any dev-default secret.
+func (c GatewayConfig) ValidateSecrets() error {
+	hexSecrets := map[string]string{
+		"JWT_ACCESS_SECRET":            c.JwtAccessSecretHex,
+		"ATTESTATION_CHALLENGE_SECRET": c.AttestationChallengeHex,
+		"INTERNAL_SERVICE_AUTH_SECRET": c.InternalServiceSecretHex,
+		"ON_DEVICE_NSFW_HMAC_SECRET":   c.OnDeviceNsfwSecretHex,
+	}
+	for name, v := range hexSecrets {
+		if !isHex64(v) {
+			return fmt.Errorf("SECRET_MUST_BE_HEX_64:%s", name)
+		}
+	}
+	if c.Env != "production" {
+		return nil
+	}
+	live := map[string]string{
+		"JWT_ACCESS_SECRET":            c.JwtAccessSecretHex,
+		"ATTESTATION_CHALLENGE_SECRET": c.AttestationChallengeHex,
+		"INTERNAL_SERVICE_AUTH_SECRET": c.InternalServiceSecretHex,
+		"ON_DEVICE_NSFW_HMAC_SECRET":   c.OnDeviceNsfwSecretHex,
+		"S3_SECRET_KEY":                c.S3SecretKey,
+		"LIVEKIT_API_SECRET":           c.LivekitAPISecret,
+	}
+	for name, devVal := range devDefaultSecrets {
+		if strings.EqualFold(live[name], devVal) {
+			return fmt.Errorf("PRODUCTION_DEFAULT_SECRET_FORBIDDEN:%s", name)
+		}
+	}
+	if len(c.LivekitAPISecret) < 32 {
+		return fmt.Errorf("LIVEKIT_API_SECRET_TOO_SHORT")
+	}
+	return nil
 }
 
 func envOrDefault(key, fallback string) string {

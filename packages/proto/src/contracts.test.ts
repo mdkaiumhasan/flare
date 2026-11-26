@@ -45,3 +45,19 @@ test('zero-emoji scanner catches pictographs, dingbats, and regional flag indica
   assert.ok(scanTextForEmojiViolations(`const flag = "${usFlag}";`).length >= 1);
   assert.ok(scanTextForEmojiViolations(`const keycap = "${keycapOne}";`).length >= 1);
 });
+
+test('zero-emoji scanner v3 catches JS unicode escapes, UTF-16 surrogate pairs, and HTML numeric entities', async () => {
+  const scannerUrl = new URL('../../../scripts/lint-zero-emoji.mjs', import.meta.url).href;
+  const { scanTextForEmojiViolations } = (await import(scannerUrl)) as ZeroEmojiModule;
+  const braceEscape = '\\' + 'u{1F525}';
+  const surrogateEscape = '\\' + 'uD83D' + '\\' + 'uDD25';
+  const bmpEscape = '\\' + 'u26A1';
+  const hexEntity = '&#x' + '1F525;';
+  const decEntity = '&#' + '128293;';
+
+  assert.ok(scanTextForEmojiViolations(`const a = "${braceEscape}";`).length >= 1);
+  assert.ok(scanTextForEmojiViolations(`const b = "${surrogateEscape}";`).length >= 1);
+  assert.ok(scanTextForEmojiViolations(`const c = "${bmpEscape}";`).length >= 1);
+  assert.ok(scanTextForEmojiViolations(`<span>${hexEntity}</span>`).length >= 1);
+  assert.ok(scanTextForEmojiViolations(`<span>${decEntity}</span>`).length >= 1);
+});

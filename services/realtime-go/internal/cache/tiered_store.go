@@ -2,21 +2,52 @@ package cache
 
 import (
 	"hash/fnv"
+	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 const l1ShardCount = 64
 
+// l2EvictionSampleSize bounds the eviction scan to O(1) per insert (Redis-style approximate LRU/TTL sampling).
+const l2EvictionSampleSize = 8
+
+// sweepIntervalMs amortizes the full expired-entry sweep so a shard saturated with
+// unexpired keys never degrades into an O(N^2) insert loop.
+const sweepIntervalMs = 1000
+
 type l1Entry struct {
 	value           any
 	expiresAtUnixMs int64
-	hits            uint32
+	hits            atomic.Uint32
 }
 
 type l1Shard struct {
-	mu       sync.RWMutex
-	maxItems int
-	items    map[string]l1Entry
+	mu              sync.RWMutex
+	maxItems        int
+	items           map[string]*l1Entry
+	lastSweepUnixMs int64
+}
+
+// isProtectedSecurityKey reports keys that must never be evicted while unexpired:
+// bans, crypto-shred tombstones, session revocations and metro kill-switches.
+func isProtectedSecurityKey(k string) bool {
+	return strings.HasPrefix(k, "ban:") ||
+		strings.HasPrefix(k, "shred:") ||
+		strings.HasPrefix(k, "revoke:") ||
+		strings.HasPrefix(k, "killswitch:")
+}
+
+func (sh *l1Shard) sweepExpiredLocked(nowUnixMs int64, force bool) {
+	if !force && nowUnixMs-sh.lastSweepUnixMs < sweepIntervalMs {
+		return
+	}
+	sh.lastSweepUnixMs = nowUnixMs
+	for k, ent := range sh.items {
+		if ent.expiresAtUnixMs <= nowUnixMs {
+			delete(sh.items, k)
+		}
+	}
 }
 
 // ShardedL1Cache provides a Ristretto-inspired 64-shard concurrent in-process L1 cache
@@ -33,7 +64,7 @@ func NewShardedL1Cache(maxItemsPerShard int) *ShardedL1Cache {
 	for i := 0; i < l1ShardCount; i++ {
 		c.shards[i] = l1Shard{
 			maxItems: maxItemsPerShard,
-			items:    make(map[string]l1Entry, 128),
+			items:    make(map[string]*l1Entry, 128),
 		}
 	}
 	return c
@@ -56,28 +87,28 @@ func (c *ShardedL1Cache) Set(key string, value any, ttlMs, nowUnixMs int64) {
 	defer sh.mu.Unlock()
 
 	if _, exists := sh.items[key]; !exists && len(sh.items) >= sh.maxItems {
-		var victimKey string
-		var minHits uint32 = ^uint32(0)
-		swept := false
-		for k, ent := range sh.items {
-			if ent.expiresAtUnixMs <= nowUnixMs {
-				delete(sh.items, k)
-				swept = true
-			} else if ent.hits < minHits {
-				minHits = ent.hits
-				victimKey = k
+		sh.sweepExpiredLocked(nowUnixMs, true)
+		if len(sh.items) >= sh.maxItems {
+			var victimKey string
+			var minHits uint32 = ^uint32(0)
+			for k, ent := range sh.items {
+				if isProtectedSecurityKey(k) {
+					continue
+				}
+				if h := ent.hits.Load(); h < minHits {
+					minHits = h
+					victimKey = k
+				}
 			}
-		}
-		if !swept && victimKey != "" {
-			delete(sh.items, victimKey)
+			if victimKey != "" {
+				delete(sh.items, victimKey)
+			}
 		}
 	}
 
-	sh.items[key] = l1Entry{
-		value:           value,
-		expiresAtUnixMs: exp,
-		hits:            1,
-	}
+	ent := &l1Entry{value: value, expiresAtUnixMs: exp}
+	ent.hits.Store(1)
+	sh.items[key] = ent
 }
 
 func (c *ShardedL1Cache) Get(key string, nowUnixMs int64) (any, bool) {
@@ -88,6 +119,7 @@ func (c *ShardedL1Cache) Get(key string, nowUnixMs int64) (any, bool) {
 	if !ok || ent.expiresAtUnixMs <= nowUnixMs {
 		return nil, false
 	}
+	ent.hits.Add(1)
 	return ent.value, true
 }
 
@@ -111,7 +143,7 @@ func NewValkeyL2Store(maxItemsPerShard int) *ValkeyL2Store {
 	for i := 0; i < l1ShardCount; i++ {
 		s.shards[i] = l1Shard{
 			maxItems: maxItemsPerShard,
-			items:    make(map[string]l1Entry, 256),
+			items:    make(map[string]*l1Entry, 256),
 		}
 	}
 	return s
@@ -121,6 +153,52 @@ func (s *ValkeyL2Store) shardFor(key string) *l1Shard {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(key))
 	return &s.shards[h.Sum32()%l1ShardCount]
+}
+
+// ensureCapacityLocked guarantees the shard never exceeds maxItems (no OOM) using an
+// amortized expired sweep plus bounded 8-key sampling. Eviction preference:
+// soonest-expiring ordinary key, then pod key; protected security keys are never evicted.
+func (sh *l1Shard) ensureCapacityLocked(nowUnixMs int64) {
+	if len(sh.items) < sh.maxItems {
+		return
+	}
+	sh.sweepExpiredLocked(nowUnixMs, false)
+	for len(sh.items) >= sh.maxItems {
+		var plainKey, podKey string
+		plainExp, podExp := int64(1<<62), int64(1<<62)
+		sampled := 0
+		for k, ent := range sh.items {
+			if ent.expiresAtUnixMs <= nowUnixMs {
+				plainKey = k
+				plainExp = -1
+				break
+			}
+			if isProtectedSecurityKey(k) {
+				continue
+			}
+			if strings.HasPrefix(k, "pod:") {
+				if ent.expiresAtUnixMs < podExp {
+					podExp, podKey = ent.expiresAtUnixMs, k
+				}
+			} else if ent.expiresAtUnixMs < plainExp {
+				plainExp, plainKey = ent.expiresAtUnixMs, k
+			}
+			sampled++
+			if sampled >= l2EvictionSampleSize && plainKey != "" {
+				break
+			}
+		}
+		switch {
+		case plainKey != "":
+			delete(sh.items, plainKey)
+		case podKey != "":
+			delete(sh.items, podKey)
+		default:
+			// Shard is saturated purely by protected security keys; allow the write
+			// rather than dropping a ban or shred tombstone.
+			return
+		}
+	}
 }
 
 // SetNX sets key only if it does not currently exist (unexpired), returning true when acquired.
@@ -133,37 +211,37 @@ func (s *ValkeyL2Store) SetNX(key string, value any, ttlMs, nowUnixMs int64) boo
 	if cur, ok := sh.items[key]; ok && cur.expiresAtUnixMs > nowUnixMs {
 		return false
 	}
-	if len(sh.items) >= sh.maxItems {
-		for k, ent := range sh.items {
-			if ent.expiresAtUnixMs <= nowUnixMs {
-				delete(sh.items, k)
-			}
-		}
+	if _, exists := sh.items[key]; !exists {
+		sh.ensureCapacityLocked(nowUnixMs)
 	}
-	sh.items[key] = l1Entry{
-		value:           value,
-		expiresAtUnixMs: nowUnixMs + ttlMs,
-		hits:            1,
-	}
+	ent := &l1Entry{value: value, expiresAtUnixMs: nowUnixMs + ttlMs}
+	ent.hits.Store(1)
+	sh.items[key] = ent
 	return true
 }
 
 func (s *ValkeyL2Store) SetEx(key string, value any, ttlMs, nowUnixMs int64) {
 	sh := s.shardFor(key)
 	sh.mu.Lock()
-	if len(sh.items) >= sh.maxItems {
-		for k, ent := range sh.items {
-			if ent.expiresAtUnixMs <= nowUnixMs {
-				delete(sh.items, k)
-			}
-		}
+	if _, exists := sh.items[key]; !exists {
+		sh.ensureCapacityLocked(nowUnixMs)
 	}
-	sh.items[key] = l1Entry{
-		value:           value,
-		expiresAtUnixMs: nowUnixMs + ttlMs,
-		hits:            1,
-	}
+	ent := &l1Entry{value: value, expiresAtUnixMs: nowUnixMs + ttlMs}
+	ent.hits.Store(1)
+	sh.items[key] = ent
 	sh.mu.Unlock()
+}
+
+// Len returns the total number of entries (expired or not) across all shards.
+func (s *ValkeyL2Store) Len() int {
+	n := 0
+	for i := 0; i < l1ShardCount; i++ {
+		sh := &s.shards[i]
+		sh.mu.RLock()
+		n += len(sh.items)
+		sh.mu.RUnlock()
+	}
+	return n
 }
 
 func (s *ValkeyL2Store) Get(key string, nowUnixMs int64) (any, bool) {

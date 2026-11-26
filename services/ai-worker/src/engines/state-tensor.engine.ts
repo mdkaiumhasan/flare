@@ -276,7 +276,7 @@ export class HumanStateTensorEngine {
   private readonly latestUserTensors = new Map<string, HumanStateTensor>();
 
   infer(req: ExtendedStateTensorRequest, nowUnixMs = Date.now()): HumanStateTensor {
-    const rawText = (req.rawText ?? '').slice(0, 1_200);
+    const rawText = (req.rawText ?? '').slice(0, 2_000);
     const lowerText = rawText.toLowerCase();
     const words = tokenizeWords(rawText);
 
@@ -337,7 +337,15 @@ export class HumanStateTensorEngine {
 
   private resolveProsody(req: ExtendedStateTensorRequest, rawText: string): AcousticProsodyVector {
     if (req.pcm16Samples && req.pcm16Samples.length >= 64) {
-      return extractProsodyFromPcm16(req.pcm16Samples);
+      const extracted = extractProsodyFromPcm16(req.pcm16Samples);
+      const ov = req.acousticOverride;
+      if (!ov) return extracted;
+      return {
+        pitchVariance: Number(clamp(ov.pitchVariance ?? extracted.pitchVariance, 1, 120).toFixed(2)),
+        speechRateWps: Number(clamp(ov.speechRateWps ?? extracted.speechRateWps, 0.5, 6.0).toFixed(2)),
+        vocalWarmth: Number(clamp(ov.vocalWarmth ?? extracted.vocalWarmth, 0.05, 1.0).toFixed(3)),
+        energyDb: Number(clamp(ov.energyDb ?? extracted.energyDb, -60, 0).toFixed(2)),
+      };
     }
     const exclamations = (rawText.match(/!/g) ?? []).length;
     const baseArousal = clamp(req.keystrokeArousalHint ?? 0, -1, 1);
@@ -362,10 +370,14 @@ export class HumanStateTensorEngine {
     const vec = new Float64Array(SEMANTIC_EMBEDDING_DIM);
 
     // 1. Structured 128-dim Semantic Concept Subspace for high semantic recall across synonyms
+    const wordSet = new Set(words);
     for (const cluster of SEMANTIC_CONCEPT_CLUSTERS) {
       let hits = 0;
       for (const kw of cluster.keywords) {
-        if (lowerText.includes(kw)) {
+        // Short ASCII keywords ('ai', 'art', 'tea', 'gym') must match whole tokens so
+        // "rain"/"wait" never fire 'ai' and "heart"/"start" never fire 'art'.
+        const isShortAscii = kw.length <= 3 && /^[a-z0-9]+$/.test(kw);
+        if (isShortAscii ? wordSet.has(kw) : lowerText.includes(kw)) {
           hits += 1;
         }
       }
@@ -478,9 +490,13 @@ export class HumanStateTensorEngine {
       lowerText.includes('lol sure') ||
       /"(great|amazing|fun|wonderful|love|fantastic)"/i.test(rawText);
 
-    // Acoustic-lexical incongruence: positive words spoken in a flat, deadpan monotone
+    // Acoustic-lexical incongruence: positive words spoken in a flat, deadpan monotone.
+    // Requires audible energy so silent / all-zero PCM16 buffers (-60 dB) never fake sarcasm.
     const hasDeadpanProsodyContrast =
-      posHits >= 1 && prosody.pitchVariance < 13.5 && prosody.vocalWarmth < 0.36;
+      posHits >= 1 &&
+      prosody.energyDb > -45 &&
+      prosody.pitchVariance < 13.5 &&
+      prosody.vocalWarmth < 0.36;
 
     const isSarcasticOrIronic =
       hasExplicitIronyTag ||

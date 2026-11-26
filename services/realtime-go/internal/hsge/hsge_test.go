@@ -270,3 +270,53 @@ func TestTenThousandAgentMonteCarloCitySimulationAndParaphrasedRaidIsolation(t *
 		t.Fatal("ProjectPodForClient leaked IsPhantomMirrorPod=true to troll client!")
 	}
 }
+
+func TestSubatomicAuditMultiHexSpectralRaidAndMonolithDeepClone(t *testing.T) {
+	nowMs := int64(1764100000000)
+	coord := hsge.NewHsgeOmegaCoordinator(nil)
+
+	// 1. Raiders scattering bots across adjacent kRing(1) hexes (instead of a single hex) are still 100% caught!
+	center, _ := corecrypto.LatLngToHexCell(30.2672, -97.7431, 8)
+	ring := corecrypto.HexKRing(center, 1)
+	var scattered []hsge.CollisionCandidate
+	for i := 0; i < 4; i++ {
+		scattered = append(scattered, hsge.CollisionCandidate{
+			FlareID:        fmt.Sprintf("sc_flr_%d", i),
+			UserID:         fmt.Sprintf("sc_bot_%d", i),
+			CellR8:         ring[i%len(ring)],
+			MetroCellR5:    "us-atx",
+			EnqueuedUnixMs: nowMs + int64(i*250),
+			Features: hsge.UserRealtimeFeatures{
+				UserID:    fmt.Sprintf("sc_bot_%d", i),
+				TrustAura: 62.0,
+				StateTensor: contracts.HumanStateTensor{
+					SemanticEmbedding: []float64{0.98, 0.20, 0, 0},
+					Affective:         &contracts.AffectiveCircumplex{Arousal: 0.22},
+				},
+			},
+		})
+	}
+	auth, quar := coord.RaidGuard.PartitionAuthenticVsMirror(scattered, nowMs+1000)
+	if len(auth) != 0 || len(quar) != 4 {
+		t.Fatalf("expected all 4 multi-hex scattered raiders quarantined, got auth=%d quar=%d", len(auth), len(quar))
+	}
+
+	// 2. Monolith deep-clone isolation: mutating returned OrbitPeers/SemanticEmbedding never corrupts shard state
+	orig := hsge.UserRealtimeFeatures{
+		UserID:     "usr_clone_guard",
+		TrustAura:  80,
+		OrbitPeers: map[string]contracts.OrbitTier{"usr_friend": contracts.ORBIT_TIER_OUTER_ORBIT},
+		StateTensor: contracts.HumanStateTensor{
+			SemanticEmbedding: []float64{0.6, 0.8},
+		},
+	}
+	coord.Monolith.UpsertUserFeatures(orig, nowMs)
+	fetched, _ := coord.Monolith.GetUserFeatures("usr_clone_guard")
+	fetched.OrbitPeers["usr_friend"] = contracts.ORBIT_TIER_UNSPECIFIED
+	fetched.StateTensor.SemanticEmbedding[0] = -999.0
+
+	reFetched, _ := coord.Monolith.GetUserFeatures("usr_clone_guard")
+	if reFetched.OrbitPeers["usr_friend"] != contracts.ORBIT_TIER_OUTER_ORBIT || reFetched.StateTensor.SemanticEmbedding[0] != 0.6 {
+		t.Fatalf("Monolith leaked shared mutable map/slice reference: %+v", reFetched)
+	}
+}

@@ -129,7 +129,7 @@ export interface CoreControlStore {
 
   savePasskey(cred: PasskeyCredentialEntity): Promise<void>;
   getPasskeyById(credentialId: string): Promise<PasskeyCredentialEntity | null>;
-  updatePasskeySignCount(credentialId: string, nextSignCount: number, usedAtUnixMs: number): Promise<void>;
+  updatePasskeySignCount(credentialId: string, nextSignCount: number, usedAtUnixMs: number): Promise<boolean>;
   revokeAllUserPasskeys(userId: string): Promise<void>;
 
   upsertDeviceAttestation(att: DeviceAttestationEntity): Promise<void>;
@@ -139,7 +139,7 @@ export interface CoreControlStore {
   createSession(session: AuthSessionEntity): Promise<void>;
   getSessionById(sessionId: string): Promise<AuthSessionEntity | null>;
   getSessionByRefreshHash(refreshTokenSha256: string): Promise<AuthSessionEntity | null>;
-  markSessionRotated(sessionId: string): Promise<void>;
+  markSessionRotated(sessionId: string): Promise<boolean>;
   revokeSessionFamily(familyId: string): Promise<readonly string[]>;
   revokeAllUserSessions(userId: string): Promise<readonly string[]>;
 

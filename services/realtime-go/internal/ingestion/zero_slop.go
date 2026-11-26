@@ -1,12 +1,11 @@
 package ingestion
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/auth"
@@ -40,6 +39,7 @@ type LiveFlareDropRequest struct {
 type ValidatedFlareDrop struct {
 	Submission       contracts.FlareDropSubmission
 	FuzzedCellR8     contracts.FuzzedSpatialCell
+	MetroCellR5      string
 	LocalVortexCell9 corecrypto.HexCell
 	FuzzedAnchorLat  float64
 	FuzzedAnchorLng  float64
@@ -134,26 +134,34 @@ func (v *ZeroSlopValidator) ValidateLiveFlareDrop(
 
 	switch req.Modality {
 	case contracts.FLARE_MEDIA_MODALITY_LIVE_TEXT:
-		if utf8.RuneCountInString(cleanText) < 3 {
+		runeCount := utf8.RuneCountInString(cleanText)
+		if runeCount < 3 {
 			return ValidatedFlareDrop{}, errors.New("LIVE_TEXT_TOO_SHORT")
 		}
 		kin := corecrypto.VerifyKeystrokeKinematics(req.Keystrokes)
 		if !kin.IsAuthenticHuman {
 			return ValidatedFlareDrop{}, fmt.Errorf("ZERO_SLOP_KINEMATICS_REJECTED:%s", kin.Reason)
 		}
+		// 4 dummy keystrokes can never attest a 280-char pasted block
+		if TotalTypedChars(req.Keystrokes) < MinTypedCharsForText(runeCount) {
+			return ValidatedFlareDrop{}, errors.New("ZERO_SLOP_KINEMATICS_REJECTED:KEYSTROKES_DO_NOT_COVER_TEXT")
+		}
 		arousalScore = kin.ArousalScore
 
 	case contracts.FLARE_MEDIA_MODALITY_WAVEFORM_VOICE:
-		if !strings.HasPrefix(req.EphemeralMediaKey, "ephemeral/2h/") {
-			return ValidatedFlareDrop{}, errors.New("VOICE_FLARE_REQUIRES_EPHEMERAL_2H_MEDIA_KEY")
+		if err := ConsumeScopedEphemeralMediaKey(v.l2, principal.Sub, req.EphemeralMediaKey, unixMsToTime(nowUnixMs)); err != nil {
+			return ValidatedFlareDrop{}, fmt.Errorf("VOICE_FLARE_REQUIRES_EPHEMERAL_2H_MEDIA_KEY:%s", err.Error())
 		}
 
 	case contracts.FLARE_MEDIA_MODALITY_DUAL_LIVE_LENS:
-		if !strings.HasPrefix(req.EphemeralMediaKey, "ephemeral/2h/") {
+		if !VerifyScopedEphemeralMediaKey(principal.Sub, req.EphemeralMediaKey, unixMsToTime(nowUnixMs)) {
 			return ValidatedFlareDrop{}, errors.New("DUAL_LENS_REQUIRES_EPHEMERAL_2H_MEDIA_KEY")
 		}
 		if err := v.verifyDualLensNsfwProof(principal.Sub, req.NsfwProof, nowUnixMs); err != nil {
 			return ValidatedFlareDrop{}, err
+		}
+		if err := ConsumeScopedEphemeralMediaKey(v.l2, principal.Sub, req.EphemeralMediaKey, unixMsToTime(nowUnixMs)); err != nil {
+			return ValidatedFlareDrop{}, fmt.Errorf("DUAL_LENS_REQUIRES_EPHEMERAL_2H_MEDIA_KEY:%s", err.Error())
 		}
 	}
 
@@ -197,8 +205,11 @@ func (v *ZeroSlopValidator) ValidateLiveFlareDrop(
 			Resolution: 8,
 			FuzzedLat:  fuzzedLat,
 			FuzzedLng:  fuzzedLng,
-			MetroCode:  metroR5.CellID,
+			// Canonical metro code ("us-atx", "ca-tor", ...) so Metro Kill-Switches and
+			// Nuclear UPDATE_HSGE_WEIGHTS scopes match 1:1.
+			MetroCode: corecrypto.DeriveMetroCodeFromLatLng(req.RawLat, req.RawLng),
 		},
+		MetroCellR5:      metroR5.CellID,
 		LocalVortexCell9: cellR9,
 		FuzzedAnchorLat:  anchorLat,
 		FuzzedAnchorLng:  anchorLng,
@@ -208,33 +219,9 @@ func (v *ZeroSlopValidator) ValidateLiveFlareDrop(
 }
 
 func (v *ZeroSlopValidator) verifyDualLensNsfwProof(userID string, proof *OnDeviceNsfwProof, nowUnixMs int64) error {
-	if proof == nil || len(proof.FrameSha256) != 64 || len(proof.SignatureHmac) != 64 {
-		return errors.New("MISSING_ON_DEVICE_NSFW_PROOF")
-	}
-	age := nowUnixMs - proof.CapturedAtUnixMs
-	if age < -2000 || age > 15000 {
-		return errors.New("NSFW_PROOF_EXPIRED")
-	}
-	canonical := fmt.Sprintf(
-		"nsfw-shield:v1:%s:%s:%s:%.4f:%.2f:%d",
-		userID,
-		proof.FrameSha256,
-		proof.ModelVersion,
-		proof.NsfwProbability,
-		proof.InferenceLatencyMs,
-		proof.CapturedAtUnixMs,
-	)
-	mac := hmac.New(sha256.New, v.nsfwSecretBytes)
-	_, _ = mac.Write([]byte(canonical))
-	expected := hex.EncodeToString(mac.Sum(nil))
-	if !corecrypto.ConstantTimeTokenEqual(expected, proof.SignatureHmac) {
-		return errors.New("NSFW_PROOF_SIGNATURE_INVALID")
-	}
-	if proof.NsfwProbability >= 0.15 {
-		return errors.New("NSFW_PROBABILITY_THRESHOLD_EXCEEDED")
-	}
-	if !v.l2.SetNX("nsfw:frame:"+userID+":"+proof.FrameSha256, 1, 20000, nowUnixMs) {
-		return errors.New("NSFW_FRAME_REPLAY_DETECTED")
-	}
-	return nil
+	return VerifyOnDeviceNsfwProof(v.nsfwSecretBytes, v.l2, userID, proof, nowUnixMs)
+}
+
+func unixMsToTime(ms int64) time.Time {
+	return time.UnixMilli(ms).UTC()
 }

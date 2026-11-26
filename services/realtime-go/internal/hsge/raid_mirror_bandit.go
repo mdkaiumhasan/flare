@@ -1,10 +1,12 @@
 package hsge
 
 import (
+	"fmt"
 	"math"
 	"sync"
 
 	"github.com/mdkaiumhasan/flare/services/realtime-go/pkg/contracts"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/pkg/corecrypto"
 )
 
 const (
@@ -42,8 +44,42 @@ func NewSpectralRaidDetector() *SpectralRaidDetector {
 	}
 }
 
+func axialHexDistance(a, b corecrypto.HexCell) int {
+	if a.Resolution != b.Resolution {
+		return 999
+	}
+	dq := a.Q - b.Q
+	dr := a.R - b.R
+	ds := dq + dr
+	if dq < 0 {
+		dq = -dq
+	}
+	if dr < 0 {
+		dr = -dr
+	}
+	if ds < 0 {
+		ds = -ds
+	}
+	m := dq
+	if dr > m {
+		m = dr
+	}
+	if ds > m {
+		m = ds
+	}
+	return int(m)
+}
+
+func raidRegionBucketKey(c CollisionCandidate) string {
+	if c.MetroCellR5 != "" {
+		return c.MetroCellR5
+	}
+	return fmt.Sprintf("r8cluster:%d:%d", c.CellR8.Q>>3, c.CellR8.R>>3)
+}
+
 func raidPairEdgeWeight(a, b CollisionCandidate) float64 {
-	if a.UserID == b.UserID || a.CellR8.CellID != b.CellR8.CellID {
+	// Catch raiders even when they scatter 1-2 bots across adjacent kRing(1)/kRing(2) hexes!
+	if a.UserID == b.UserID || axialHexDistance(a.CellR8, b.CellR8) > 2 {
 		return 0
 	}
 	dt := a.EnqueuedUnixMs - b.EnqueuedUnixMs
@@ -83,7 +119,7 @@ func (d *SpectralRaidDetector) AssessCandidate(cand CollisionCandidate, nowUnixM
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	cellKey := cand.CellR8.CellID
+	cellKey := raidRegionBucketKey(cand)
 	cutoff := nowUnixMs - raidBurstWindowMs
 	if _, exists := d.recentByCell[cellKey]; !exists && len(d.recentByCell) >= maxRaidTrackedCells {
 		for k := range d.recentByCell {
@@ -92,15 +128,16 @@ func (d *SpectralRaidDetector) AssessCandidate(cand CollisionCandidate, nowUnixM
 		}
 	}
 	recent := d.recentByCell[cellKey]
-	kept := recent[:0]
+	kept := make([]CollisionCandidate, 0, minInt(len(recent)+1, 256))
 	for _, prev := range recent {
 		if prev.EnqueuedUnixMs >= cutoff && prev.UserID != cand.UserID {
 			kept = append(kept, prev)
 		}
 	}
-	if len(kept) < 128 {
-		kept = append(kept, cand)
+	if len(kept) >= 256 {
+		kept = append([]CollisionCandidate(nil), kept[len(kept)-255:]...)
 	}
+	kept = append(kept, cand)
 	d.recentByCell[cellKey] = kept
 
 	candIdx := len(kept) - 1
@@ -133,31 +170,60 @@ func (d *SpectralRaidDetector) PartitionAuthenticVsMirror(
 		return nil, nil
 	}
 
-	// Group by FH3 R8 cell so spectral graph power-iteration runs in O(k * m^2) per local cell (ultra-fast on 10k agents!)
-	cellBuckets := make(map[string][]int, 64)
-	for idx, c := range candidates {
-		cellBuckets[c.CellR8.CellID] = append(cellBuckets[c.CellR8.CellID], idx)
-	}
-
 	flagged := make([]bool, n)
+	byExactCell := make(map[string][]int, 256)
 	for idx, c := range candidates {
 		if c.Features.TrustAura < mirrorAuraThreshold {
 			flagged[idx] = true
 		}
+		byExactCell[c.CellR8.CellID] = append(byExactCell[c.CellR8.CellID], idx)
 	}
 
-	for _, indices := range cellBuckets {
-		if len(indices) < 3 {
+	// Spatial-hash kRing(2) neighbor graph: inspects ONLY candidates within <=2 hexes (19 cells)
+	// in O(N) instead of O(N^2) metro-wide all-pairs, then runs Spectral Power-Iteration per connected component!
+	neighbors := make([][]int, n)
+	for i := 0; i < n; i++ {
+		cA := candidates[i]
+		for _, hex := range corecrypto.HexKRing(cA.CellR8, 2) {
+			for _, j := range byExactCell[hex.CellID] {
+				if j <= i {
+					continue
+				}
+				if raidPairEdgeWeight(cA, candidates[j]) > 0 {
+					neighbors[i] = append(neighbors[i], j)
+					neighbors[j] = append(neighbors[j], i)
+				}
+			}
+		}
+	}
+
+	visited := make([]bool, n)
+	for start := 0; start < n; start++ {
+		if visited[start] || len(neighbors[start]) == 0 {
 			continue
 		}
-		sub := make([]CollisionCandidate, len(indices))
-		for k, origIdx := range indices {
+		comp := []int{start}
+		visited[start] = true
+		for head := 0; head < len(comp); head++ {
+			u := comp[head]
+			for _, v := range neighbors[u] {
+				if !visited[v] {
+					visited[v] = true
+					comp = append(comp, v)
+				}
+			}
+		}
+		if len(comp) < 3 {
+			continue
+		}
+		sub := make([]CollisionCandidate, len(comp))
+		for k, origIdx := range comp {
 			sub[k] = candidates[origIdx]
 		}
 		clusterFlags, _ := computeSpectralRaidCluster(sub)
 		for k, isRaid := range clusterFlags {
 			if isRaid {
-				flagged[indices[k]] = true
+				flagged[comp[k]] = true
 			}
 		}
 	}
@@ -165,11 +231,15 @@ func (d *SpectralRaidDetector) PartitionAuthenticVsMirror(
 	authentic = make([]CollisionCandidate, 0, n)
 	mirrorQuarantined = make([]CollisionCandidate, 0, 16)
 	for i, c := range candidates {
-		assess := d.AssessCandidate(c, nowUnixMs)
-		if flagged[i] || assess.RouteToPhantomMirror {
+		if flagged[i] {
 			mirrorQuarantined = append(mirrorQuarantined, c)
 		} else {
-			authentic = append(authentic, c)
+			assess := d.AssessCandidate(c, nowUnixMs)
+			if assess.RouteToPhantomMirror {
+				mirrorQuarantined = append(mirrorQuarantined, c)
+			} else {
+				authentic = append(authentic, c)
+			}
 		}
 	}
 	return authentic, mirrorQuarantined
@@ -292,7 +362,7 @@ type MetroBanditContext struct {
 }
 
 func (c MetroBanditContext) toFeatureVec() [linUCBDim]float64 {
-	return [linUCBDim]float64{
+	raw := [linUCBDim]float64{
 		1.0,
 		clamp01(c.LiquidityDensity),
 		clamp01(c.EveningPeakFlag),
@@ -300,6 +370,17 @@ func (c MetroBanditContext) toFeatureVec() [linUCBDim]float64 {
 		clamp01(c.WeatherFriction),
 		clamp01(c.SilenceHazardStress),
 	}
+	// Chu, Li, Reyzin & Schapire (2011) Theorem 1: L2-normalize context vector ||x_{t,a}||_2 = 1
+	// so ridge confidence ellipsoids stay calibrated across sparse vs multi-active contexts.
+	normSq := 0.0
+	for _, v := range raw {
+		normSq += v * v
+	}
+	inv := 1.0 / math.Sqrt(math.Max(1e-9, normSq))
+	for i := range raw {
+		raw[i] *= inv
+	}
+	return raw
 }
 
 func DefaultMetroBanditContext() MetroBanditContext {
@@ -371,11 +452,11 @@ func newLinUCBArm(armID string, preset [6]float64, priorMean float64) *linUCBArm
 		pulls:       1,
 		presetDelta: preset,
 	}
-	// Ridge identity regularizer A = I_6, optimistic warm-start prior on intercept b[0] = priorMean
+	// Ridge identity regularizer A = I_6, calibrated warm-start prior on unit-norm intercept
 	for i := 0; i < linUCBDim; i++ {
 		a.covA[i][i] = 1.0
 	}
-	a.vecB[0] = priorMean
+	a.vecB[0] = priorMean * 0.65
 	return a
 }
 

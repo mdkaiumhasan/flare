@@ -209,3 +209,80 @@ func TestDoubleBlindResonateZeroUnilateralLeakAndMirrorSuppression(t *testing.T)
 		t.Fatalf("unexpected endgame summary or residual bytes: err=%v sum=%+v", err, sum)
 	}
 }
+
+func TestSubatomicAuditAppendOnlyResonateMutedQuorumAndShredMemberPurge(t *testing.T) {
+	nowMs := int64(1764100000000)
+	eng, nats := newTestPodEngine(t)
+	eng.CreatePodFromMatch(makeSamplePodRoom("pod_audit_sec", false, nowMs), nowMs)
+
+	// 1. Probe-and-retract immunity: Bob votes Alice, Alice votes Bob (sees match), then Alice tries to retract
+	// by submitting empty targetUserIds -> ballot stays monotonic AND Scarcity ResonatesCastCount stays 1!
+	_, _, _ = eng.CastDoubleBlindResonate("pod_audit_sec", "usr_bob", []string{"usr_alice"}, nowMs)
+	m1, _, err := eng.CastDoubleBlindResonate("pod_audit_sec", "usr_alice", []string{"usr_bob"}, nowMs+100)
+	if err != nil || len(m1) != 1 || m1[0] != "usr_bob" {
+		t.Fatalf("expected mutual match, got err=%v m1=%v", err, m1)
+	}
+	fresh1 := eng.ClaimNewlyNotifiedMutualPeers("pod_audit_sec", "usr_alice")
+	fresh2 := eng.ClaimNewlyNotifiedMutualPeers("pod_audit_sec", "usr_alice")
+	if len(fresh1) != 1 || len(fresh2) != 0 {
+		t.Fatalf("expected ClaimNewlyNotifiedMutualPeers to fire strictly once, got %v then %v", fresh1, fresh2)
+	}
+
+	mAfterRetract, _, _ := eng.CastDoubleBlindResonate("pod_audit_sec", "usr_alice", []string{}, nowMs+200)
+	if len(mAfterRetract) != 1 {
+		t.Fatalf("ballot retraction must be impossible (probe-and-retract immunity), got %v", mAfterRetract)
+	}
+
+	// 2. Muting 1 toxic member must NEVER allow that muted troll to brick +900s Quorum Lock for the 3 innocent members!
+	eng.MuteParticipantTrack("pod_audit_sec", "usr_diana", "TOXIC_TEST", nowMs+300)
+	if _, _, _, mutedHapticErr := eng.ProcessBinaryHapticFrame("usr_diana", pod.BinaryClientHapticFrame{
+		PodID: "pod_audit_sec", NormalizedPressure: 0.8, PulseBpm: 80, HoldingForQuorum: true, ClientSentUnixMs: nowMs + 350,
+	}, nowMs+350); mutedHapticErr != pod.ErrParticipantMuted {
+		t.Fatalf("expected muted offender haptic to be rejected with ErrParticipantMuted, got %v", mutedHapticErr)
+	}
+
+	innocent := []string{"usr_alice", "usr_bob", "usr_charlie"}
+	lockedWith3 := false
+	for stepMs := int64(1000); stepMs <= 6500; stepMs += 1000 {
+		ts := nowMs + stepMs
+		for _, uid := range innocent {
+			_, _, justLocked, hErr := eng.ProcessBinaryHapticFrame(uid, pod.BinaryClientHapticFrame{
+				PodID: "pod_audit_sec", NormalizedPressure: 0.9, PulseBpm: 78, HoldingForQuorum: true, ClientSentUnixMs: ts,
+			}, ts)
+			if hErr != nil {
+				t.Fatalf("unexpected innocent haptic err: %v", hErr)
+			}
+			if justLocked {
+				lockedWith3 = true
+			}
+		}
+		if lockedWith3 {
+			break
+		}
+	}
+	if !lockedWith3 {
+		t.Fatal("expected 3/3 eligible non-muted members to achieve Quorum Lock despite 1 muted troll!")
+	}
+
+	// 3. Omitted keystrokes on LIVE_TEXT pod message must be rejected (Zero-Slop parity)
+	if _, _, noKinErr := eng.AppendEphemeralMessage("usr_alice", pod.PostPodMessageRequest{
+		PodID: "pod_audit_sec", Kind: pod.StreamEntryLiveText, Text: "Pasted text with omitted keystroke array",
+	}, nowMs+7000); noKinErr == nil {
+		t.Fatal("expected omitted keystrokes on LIVE_TEXT pod message to be rejected!")
+	}
+
+	// 4. Crypto-shredding usr_charlie removes them from MemberUserIds & Participants immediately
+	eng.PurgeShreddedUser("usr_charlie", nowMs+7500)
+	projected, _, gErr := eng.GetPodForParticipant("pod_audit_sec", "usr_alice", nowMs+7600)
+	if gErr != nil || len(projected.MemberUserIds) != 3 {
+		t.Fatalf("expected shredded user removed from MemberUserIds (3 left), got err=%v members=%v", gErr, projected.MemberUserIds)
+	}
+	if _, _, shErr := eng.GetPodForParticipant("pod_audit_sec", "usr_charlie", nowMs+7600); shErr != pod.ErrNotPodParticipant {
+		t.Fatalf("expected shredded user blocked as non-participant, got %v", shErr)
+	}
+
+	sum, _, _, _ := eng.FinalizeAndReapPodNow("pod_audit_sec", nowMs+8000)
+	if len(sum.MutualSparkPairs) != 1 || len(nats.OutboxSnapshot()) == 0 {
+		t.Fatalf("expected 1 mutual pair and NATS summary emitted, got %+v", sum)
+	}
+}

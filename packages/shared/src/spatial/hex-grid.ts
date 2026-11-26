@@ -57,7 +57,7 @@ export function parseHexCellId(cellId: string): HexCell {
  * Identical output to Go corecrypto.LatLngToHexCell.
  */
 export function latLngToHexCell(lat: number, lng: number, resolution: number): HexCell {
-  if (lat < -85.0 || lat > 85.0 || lng < -180.0 || lng > 180.0) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -85.0 || lat > 85.0 || lng < -180.0 || lng > 180.0) {
     throw new RangeError('Coordinates out of valid spatial bounds');
   }
   const edgeMeters = edgeMetersForResolution(resolution);
@@ -165,7 +165,10 @@ export function fuzzCoordinates(
   lng: number,
   maxJitterMeters: number,
 ): { readonly fuzzedLat: number; readonly fuzzedLng: number } {
-  if (maxJitterMeters <= 0) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -85.0 || lat > 85.0 || lng < -180.0 || lng > 180.0) {
+    throw new RangeError('Coordinates out of valid spatial bounds');
+  }
+  if (!Number.isFinite(maxJitterMeters) || maxJitterMeters <= 0) {
     return { fuzzedLat: lat, fuzzedLng: lng };
   }
   const buf = randomBytes(16);
@@ -178,10 +181,25 @@ export function fuzzCoordinates(
   const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180.0));
   const dLng = (radius * Math.cos(theta)) / (111320.0 * cosLat);
 
+  const clampedLat = Math.max(-84.9999, Math.min(84.9999, lat + dLat));
+  let wrappedLng = lng + dLng;
+  while (wrappedLng > 180.0) wrappedLng -= 360.0;
+  while (wrappedLng < -180.0) wrappedLng += 360.0;
+
   return {
-    fuzzedLat: Number((lat + dLat).toFixed(6)),
-    fuzzedLng: Number((lng + dLng).toFixed(6)),
+    fuzzedLat: Number(clampedLat.toFixed(6)),
+    fuzzedLng: Number(wrappedLng.toFixed(6)),
   };
+}
+
+export function deriveMetroCodeFromLatLng(lat: number, lng: number): string {
+  if (haversineDistanceMeters(lat, lng, 30.2672, -97.7431) <= 85_000) return 'us-atx';
+  if (haversineDistanceMeters(lat, lng, 43.6532, -79.3832) <= 85_000) return 'ca-tor';
+  if (haversineDistanceMeters(lat, lng, 40.7128, -74.006) <= 85_000) return 'us-nyc';
+  if (haversineDistanceMeters(lat, lng, 49.2827, -123.1207) <= 85_000) return 'ca-van';
+  if (haversineDistanceMeters(lat, lng, 34.0522, -118.2437) <= 85_000) return 'us-lax';
+  if (haversineDistanceMeters(lat, lng, 45.5017, -73.5673) <= 85_000) return 'ca-mtl';
+  return latLngToHexCell(lat, lng, 5).cellId;
 }
 
 const math = {

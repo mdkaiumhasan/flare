@@ -86,7 +86,7 @@ func ParseHexCellID(cellID string) (HexCell, error) {
 }
 
 func LatLngToHexCell(lat, lng float64, resolution int) (HexCell, error) {
-	if lat < -85.0 || lat > 85.0 || lng < -180.0 || lng > 180.0 {
+	if math.IsNaN(lat) || math.IsInf(lat, 0) || math.IsNaN(lng) || math.IsInf(lng, 0) || lat < -85.0 || lat > 85.0 || lng < -180.0 || lng > 180.0 {
 		return HexCell{}, errors.New("coordinates out of valid spatial bounds")
 	}
 	edgeMeters, err := EdgeMetersForResolution(resolution)
@@ -198,7 +198,10 @@ func HexKRing(center HexCell, k int) []HexCell {
 }
 
 func FuzzCoordinates(lat, lng, maxJitterMeters float64) (float64, float64, error) {
-	if maxJitterMeters <= 0 {
+	if math.IsNaN(lat) || math.IsInf(lat, 0) || math.IsNaN(lng) || math.IsInf(lng, 0) || lat < -85.0 || lat > 85.0 || lng < -180.0 || lng > 180.0 {
+		return 0, 0, errors.New("coordinates out of valid spatial bounds")
+	}
+	if math.IsNaN(maxJitterMeters) || math.IsInf(maxJitterMeters, 0) || maxJitterMeters <= 0 {
 		return lat, lng, nil
 	}
 	var rnd [16]byte
@@ -214,7 +217,42 @@ func FuzzCoordinates(lat, lng, maxJitterMeters float64) (float64, float64, error
 	dLat := (radius * math.Sin(theta)) / 111320.0
 	cosLat := math.Max(0.2, math.Cos(lat*math.Pi/180.0))
 	dLng := (radius * math.Cos(theta)) / (111320.0 * cosLat)
-	return math.Round((lat+dLat)*1e6) / 1e6, math.Round((lng+dLng)*1e6) / 1e6, nil
+
+	clampedLat := math.Max(-84.9999, math.Min(84.9999, lat+dLat))
+	wrappedLng := lng + dLng
+	for wrappedLng > 180.0 {
+		wrappedLng -= 360.0
+	}
+	for wrappedLng < -180.0 {
+		wrappedLng += 360.0
+	}
+	return math.Round(clampedLat*1e6) / 1e6, math.Round(wrappedLng*1e6) / 1e6, nil
+}
+
+func DeriveMetroCodeFromLatLng(lat, lng float64) string {
+	if HaversineDistanceMeters(lat, lng, 30.2672, -97.7431) <= 85_000 {
+		return "us-atx"
+	}
+	if HaversineDistanceMeters(lat, lng, 43.6532, -79.3832) <= 85_000 {
+		return "ca-tor"
+	}
+	if HaversineDistanceMeters(lat, lng, 40.7128, -74.0060) <= 85_000 {
+		return "us-nyc"
+	}
+	if HaversineDistanceMeters(lat, lng, 49.2827, -123.1207) <= 85_000 {
+		return "ca-van"
+	}
+	if HaversineDistanceMeters(lat, lng, 34.0522, -118.2437) <= 85_000 {
+		return "us-lax"
+	}
+	if HaversineDistanceMeters(lat, lng, 45.5017, -73.5673) <= 85_000 {
+		return "ca-mtl"
+	}
+	c5, err := LatLngToHexCell(lat, lng, 5)
+	if err != nil {
+		return "global"
+	}
+	return c5.CellID
 }
 
 func HaversineDistanceMeters(lat1, lng1, lat2, lng2 float64) float64 {
@@ -382,9 +420,12 @@ func OpenConstellationEnvelope(kmsMasterKeyHex string, env EncryptedConstellatio
 }
 
 func IssueAttestationChallenge(secretHex, userID string, nowUnixMs int64) (string, error) {
-	secret, err := hex.DecodeString(secretHex)
+	secret, err := hex.DecodeString(strings.TrimSpace(secretHex))
 	if err != nil || len(secret) < 16 {
 		return "", errors.New("invalid attestation secret")
+	}
+	if userID == "" || strings.Contains(userID, ":") || strings.Contains(userID, "|") {
+		return "", errors.New("invalid userID for attestation challenge")
 	}
 	var nonce [12]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
@@ -399,8 +440,11 @@ func IssueAttestationChallenge(secretHex, userID string, nowUnixMs int64) (strin
 }
 
 func VerifyAttestationChallenge(secretHex, token, expectedUserID string, maxAgeMs, nowUnixMs int64) bool {
-	secret, err := hex.DecodeString(secretHex)
-	if err != nil {
+	secret, err := hex.DecodeString(strings.TrimSpace(secretHex))
+	if err != nil || len(secret) < 16 {
+		return false
+	}
+	if expectedUserID == "" || strings.Contains(expectedUserID, ":") || strings.Contains(expectedUserID, "|") {
 		return false
 	}
 	parts := strings.Split(token, ":")
@@ -481,25 +525,49 @@ func ComputeUpdatedTrustAura(in TrustAuraDeltaInput) (nextAura float64, routeToM
 	return clamped, clamped < 25.0
 }
 
-var canadianCampusDomains = map[string]struct{}{
-	"utoronto.ca":      {},
-	"mail.utoronto.ca": {},
-	"mcgill.ca":        {},
-	"mail.mcgill.ca":   {},
-	"ubc.ca":           {},
-	"student.ubc.ca":   {},
-	"uwaterloo.ca":     {},
-	"ualberta.ca":      {},
-	"umontreal.ca":     {},
-	"queensu.ca":       {},
-	"uwo.ca":           {},
-	"mcmaster.ca":      {},
-	"ucalgary.ca":      {},
-	"sfu.ca":           {},
-	"yorku.ca":         {},
-	"concordia.ca":     {},
-	"uottawa.ca":       {},
-	"dal.ca":           {},
+var canadianCampusRoots = map[string]struct{}{
+	"utoronto.ca":  {},
+	"mcgill.ca":    {},
+	"ubc.ca":       {},
+	"uwaterloo.ca": {},
+	"ualberta.ca":  {},
+	"umontreal.ca": {},
+	"queensu.ca":   {},
+	"uwo.ca":       {},
+	"mcmaster.ca":  {},
+	"ucalgary.ca":  {},
+	"sfu.ca":       {},
+	"yorku.ca":     {},
+	"concordia.ca": {},
+	"uottawa.ca":   {},
+	"dal.ca":       {},
+	"uvic.ca":      {},
+	"carleton.ca":  {},
+	"ulaval.ca":    {},
+	"umanitoba.ca": {},
+	"usask.ca":     {},
+}
+
+func isValidRfc1123Domain(domain string) bool {
+	if len(domain) < 4 || len(domain) > 253 {
+		return false
+	}
+	labels := strings.Split(domain, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, lbl := range labels {
+		if len(lbl) == 0 || len(lbl) > 63 || lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(lbl); i++ {
+			ch := lbl[i]
+			if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func ValidateNorthAmericanCampusEmail(email string) (eligible bool, campusDomain string) {
@@ -508,16 +576,17 @@ func ValidateNorthAmericanCampusEmail(email string) (eligible bool, campusDomain
 	if atIdx <= 0 || atIdx == len(trimmed)-1 {
 		return false, ""
 	}
+	localPart := trimmed[:atIdx]
 	domain := trimmed[atIdx+1:]
-	parts := strings.Split(domain, ".")
-	if len(parts) < 2 {
+	if localPart == "" || strings.Contains(localPart, "@") || !isValidRfc1123Domain(domain) {
 		return false, ""
 	}
-	root := strings.Join(parts[len(parts)-2:], ".")
-	if strings.HasSuffix(domain, ".edu") {
+	parts := strings.Split(domain, ".")
+	root := parts[len(parts)-2] + "." + parts[len(parts)-1]
+	if parts[len(parts)-1] == "edu" && len(parts[len(parts)-2]) >= 2 {
 		return true, root
 	}
-	if _, ok := canadianCampusDomains[domain]; ok {
+	if _, ok := canadianCampusRoots[root]; ok {
 		return true, root
 	}
 	return false, ""
@@ -541,11 +610,11 @@ func VerifyKeystrokeKinematics(samples []KeystrokeSample) KinematicsVerdict {
 	}
 	var sum float64
 	for _, s := range samples {
+		if math.IsNaN(s.DeltaMs) || math.IsInf(s.DeltaMs, 0) || s.DeltaMs < 0 || s.CharsInserted <= 0 {
+			return KinematicsVerdict{IsAuthenticHuman: false, Reason: "INVALID_NEGATIVE_DELTA"}
+		}
 		if s.CharsInserted > 2 {
 			return KinematicsVerdict{IsAuthenticHuman: false, Reason: "CLIPBOARD_PASTE_DETECTED"}
-		}
-		if s.DeltaMs < 0 {
-			return KinematicsVerdict{IsAuthenticHuman: false, Reason: "INVALID_NEGATIVE_DELTA"}
 		}
 		sum += s.DeltaMs
 	}
@@ -560,15 +629,16 @@ func VerifyKeystrokeKinematics(samples []KeystrokeSample) KinematicsVerdict {
 		sqDiff += d * d
 	}
 	stdDev := math.Sqrt(sqDiff / float64(len(samples)))
+	roundedStdDev := math.Round(stdDev*100.0) / 100.0
 	if stdDev < 6.0 {
-		return KinematicsVerdict{IsAuthenticHuman: false, Reason: "SYNTHETIC_UNIFORM_CADENCE", StdDevMs: stdDev}
+		return KinematicsVerdict{IsAuthenticHuman: false, Reason: "SYNTHETIC_UNIFORM_CADENCE", StdDevMs: roundedStdDev}
 	}
 
 	arousal := math.Max(-1.0, math.Min(1.0, (180.0-mean)/140.0))
 	return KinematicsVerdict{
 		IsAuthenticHuman: true,
 		Reason:           "ATTESTED_HUMAN_CADENCE",
-		StdDevMs:         math.Round(stdDev*100.0) / 100.0,
+		StdDevMs:         roundedStdDev,
 		ArousalScore:     math.Round(arousal*1000.0) / 1000.0,
 	}
 }
@@ -589,18 +659,24 @@ type MerkleAuditRecord struct {
 }
 
 func ComputeMerkleAuditHash(rec MerkleAuditRecord) string {
-	sanitize := func(s string) string {
-		return strings.ReplaceAll(s, "|", "_")
+	if strings.Contains(rec.ActorStaffID, "|") ||
+		strings.Contains(rec.StaffRole, "|") ||
+		strings.Contains(rec.ActionCode, "|") ||
+		strings.Contains(rec.TargetScope, "|") ||
+		strings.Contains(rec.CosignerStaffID, "|") ||
+		strings.Contains(rec.PayloadSHA256, "|") ||
+		strings.Contains(rec.PrevHash, "|") {
+		return ""
 	}
 	canonical := fmt.Sprintf(
 		"v1|%d|%d|%s|%s|%s|%s|%s|%s|%s",
 		rec.Sequence,
 		rec.TimestampUnixMs,
-		sanitize(rec.ActorStaffID),
-		sanitize(rec.StaffRole),
-		sanitize(rec.ActionCode),
-		sanitize(rec.TargetScope),
-		sanitize(rec.CosignerStaffID),
+		rec.ActorStaffID,
+		rec.StaffRole,
+		rec.ActionCode,
+		rec.TargetScope,
+		rec.CosignerStaffID,
 		rec.PayloadSHA256,
 		rec.PrevHash,
 	)
@@ -611,11 +687,8 @@ func ComputeMerkleAuditHash(rec MerkleAuditRecord) string {
 func VerifyMerkleAuditChain(chain []MerkleAuditRecord) (bool, int) {
 	expectedPrev := GenesisAuditHash
 	for idx, rec := range chain {
-		if strings.Contains(rec.ActorStaffID, "|") ||
-			strings.Contains(rec.StaffRole, "|") ||
-			strings.Contains(rec.ActionCode, "|") ||
-			strings.Contains(rec.TargetScope, "|") ||
-			strings.Contains(rec.CosignerStaffID, "|") {
+		computed := ComputeMerkleAuditHash(rec)
+		if computed == "" {
 			return false, idx
 		}
 		if rec.Sequence != int64(idx+1) {
@@ -624,7 +697,6 @@ func VerifyMerkleAuditChain(chain []MerkleAuditRecord) (bool, int) {
 		if rec.PrevHash != expectedPrev {
 			return false, idx
 		}
-		computed := ComputeMerkleAuditHash(rec)
 		if !ConstantTimeTokenEqual(computed, rec.EntryHash) {
 			return false, idx
 		}
