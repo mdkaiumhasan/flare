@@ -1570,4 +1570,224 @@ test('Phase 08 E2E: Serendipity, Cosmic Glitch, 9:09 PM Showdown, Constellation 
   }
 });
 
+test('Phase 09: B2B Partner Venue Portal, Dynamic CPA Bidding, Dual-Attestation Checkin, FLARE+ & FinOps', async () => {
+  const app = await createCoreApiFastifyApp({ config: TEST_CFG });
+
+  async function registerUser(name: string, suffix: string, lat: number, lng: number) {
+    const pk = createEd25519Identity();
+    const enc = createEd25519Identity();
+    const ch = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
+    const cid = `cred_${suffix}`;
+    const eid = `enclave_${suffix}`;
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/passkey/register',
+      payload: {
+        displayName: name,
+        approxLat: lat,
+        approxLng: lng,
+        challenge: ch.challenge,
+        credentialId: cid,
+        publicKeyPem: pk.publicKeyPem,
+        algorithm: 'Ed25519',
+        signatureBase64Url: pk.sign(`passkey-reg:v1:${ch.challenge}:${TEST_CFG.WEBAUTHN_RP_ID}:${cid}`),
+        deviceLabel: 'Test Phone',
+        attestation: {
+          deviceEnclaveId: eid,
+          platform: 'android_play_integrity',
+          enclavePublicKeyPem: enc.publicKeyPem,
+          enclaveSignatureBase64Url: enc.sign(`enclave:v1:${ch.challenge}:${eid}:android_play_integrity`),
+        },
+      },
+    });
+    assert.equal(res.statusCode, 201);
+    const body = res.json();
+    const token = body.accessToken as string;
+    const nowMs = Date.now();
+    const zkSig = createHmac('sha256', Buffer.from(TEST_CFG.AGE_PROVIDER_SIGNING_SECRET, 'hex'))
+      .update(`zk-age:v1:${body.user.userId}:over18=true:liveness=true:${nowMs}`, 'utf8')
+      .digest('hex');
+    await app.inject({
+      method: 'POST',
+      url: '/v1/eligibility/age-assurance',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { over18Claim: true, livenessPassed: true, issuedAtUnixMs: nowMs, providerAttestationSig: zkSig },
+    });
+    return { user: body.user, token, authHdr: `Bearer ${token}` };
+  }
+
+  try {
+    const patron = await registerUser('Patron User', 'patron_p9', 30.2672, -97.7431);
+
+    // 1. Partner Org Creation
+    const orgRes = await app.inject({
+      method: 'POST',
+      url: '/v1/partners/orgs',
+      payload: { orgName: 'Rainey Hospitality Group', billingEmail: 'finance@raineygroup.com' },
+    });
+    assert.equal(orgRes.statusCode, 201);
+    const org = orgRes.json();
+    assert.ok(org.orgId.startsWith('org_'));
+    assert.equal(org.orgName, 'Rainey Hospitality Group');
+
+    // 2. Partner Venue Creation
+    const venueRes = await app.inject({
+      method: 'POST',
+      url: '/v1/partners/venues',
+      payload: {
+        orgId: org.orgId,
+        venueName: 'The Alibi Lounge',
+        metroCode: 'ATX',
+        spatialCellId: 'fh3:r9:-4191:1437',
+        lat: 30.2672,
+        lng: -97.7431,
+        category: 'bar_lounge',
+        cpaBidCents: 650,
+        dailyBudgetCents: 15000,
+      },
+    });
+    assert.equal(venueRes.statusCode, 201);
+    const venue = venueRes.json();
+    assert.ok(venue.venueId.startsWith('venue_'));
+    assert.equal(venue.cpaBidCents, 650);
+
+    // Update CPA bid within allowed bounds ($3-$10)
+    const bidUpdateRes = await app.inject({
+      method: 'POST',
+      url: `/v1/partners/venues/${venue.venueId}/cpa-bid`,
+      payload: { bidCents: 750 },
+    });
+    assert.equal(bidUpdateRes.statusCode, 201);
+    assert.equal(bidUpdateRes.json().cpaBidCents, 750);
+
+    // List venues by metro
+    const venuesListRes = await app.inject({
+      method: 'GET',
+      url: '/v1/partners/venues?metroCode=ATX',
+    });
+    assert.equal(venuesListRes.statusCode, 200);
+    assert.ok(venuesListRes.json().length >= 1);
+
+    // 3. Dual-Attestation Anti-Fraud Check-in Flow
+    const initiateCheckinRes = await app.inject({
+      method: 'POST',
+      url: `/v1/partners/venues/${venue.venueId}/checkin`,
+      headers: { authorization: patron.authHdr },
+      payload: { checkinMethod: 'QR', podId: 'pod_atx_44' },
+    });
+    assert.equal(initiateCheckinRes.statusCode, 201);
+    const checkin = initiateCheckinRes.json();
+    assert.ok(checkin.checkinId.startsWith('chk_'));
+    assert.equal(checkin.isDualAttested, false);
+
+    // Venue attests checkin within 60s
+    const nowMs = Date.now();
+    const attestRes = await app.inject({
+      method: 'POST',
+      url: `/v1/partners/checkins/${checkin.checkinId}/attest`,
+      payload: { venueAttestedAtUnixMs: nowMs + 1500 }, // 1.5s gap: valid
+    });
+    assert.equal(attestRes.statusCode, 201);
+    const attested = attestRes.json();
+    assert.equal(attested.isDualAttested, true);
+    assert.equal(attested.cpaChargedCents, 750);
+
+    // 4. Sponsored Showdown
+    const showdownRes = await app.inject({
+      method: 'POST',
+      url: '/v1/partners/showdowns/sponsor',
+      payload: {
+        showdownId: 'showdown_atx_today',
+        sponsorOrgId: org.orgId,
+        sponsorBranding: 'Sponsored by The Alibi Lounge',
+        cpaPerVoteCents: 15,
+        totalBudgetCents: 50000,
+      },
+    });
+    assert.equal(showdownRes.statusCode, 201);
+    assert.ok(showdownRes.json().campaignId.startsWith('camp_'));
+
+    // 5. FLARE+ Subscription Lifecycle
+    // Checkout session creation
+    const checkoutRes = await app.inject({
+      method: 'POST',
+      url: '/v1/billing/checkout',
+      headers: { authorization: patron.authHdr },
+    });
+    assert.equal(checkoutRes.statusCode, 201);
+    assert.ok(checkoutRes.json().checkoutUrl.includes('stripe.com'));
+
+    // Check status prior to activation (FREE)
+    const subFreeRes = await app.inject({
+      method: 'GET',
+      url: '/v1/billing/subscription',
+      headers: { authorization: patron.authHdr },
+    });
+    assert.equal(subFreeRes.statusCode, 200);
+    assert.equal(subFreeRes.json().tier, 'FREE');
+    assert.equal(subFreeRes.json().features.globalTeleport, false);
+
+    // Activate PLUS via Stripe webhook
+    const webhookRes = await app.inject({
+      method: 'POST',
+      url: '/v1/billing/webhook',
+      payload: {
+        eventType: 'checkout.session.completed',
+        payload: {
+          userId: patron.user.userId,
+          stripeSubscriptionId: 'sub_stripe_12345',
+        },
+      },
+    });
+    assert.equal(webhookRes.statusCode, 201);
+    assert.equal(webhookRes.json().received, true);
+
+    // Check status after activation (PLUS unlocked)
+    const subPlusRes = await app.inject({
+      method: 'GET',
+      url: '/v1/billing/subscription',
+      headers: { authorization: patron.authHdr },
+    });
+    assert.equal(subPlusRes.statusCode, 200);
+    assert.equal(subPlusRes.json().tier, 'PLUS');
+    assert.equal(subPlusRes.json().isActive, true);
+    assert.equal(subPlusRes.json().features.globalTeleport, true);
+    assert.equal(subPlusRes.json().features.rewind24h, true);
+
+    // 6. FinOps Pod Unit Economics & Metro Snapshot
+    const finOpsRecordRes = await app.inject({
+      method: 'POST',
+      url: '/v1/partners/finops/record',
+      payload: {
+        podId: 'pod_atx_44',
+        metroCode: 'ATX',
+        cpaCheckinRevenue: 750,
+        flarePlusRevenue: 100,
+        showdownRevenue: 50,
+        durationMinutes: 45,
+        memberCount: 5,
+      },
+    });
+    assert.equal(finOpsRecordRes.statusCode, 201);
+    const finOpsData = finOpsRecordRes.json();
+    assert.equal(finOpsData.podId, 'pod_atx_44');
+    assert.equal(finOpsData.totalRevenueCents, 900);
+    assert.ok(finOpsData.totalCostCents > 0);
+    assert.equal(finOpsData.netMarginCents, 900 - finOpsData.totalCostCents);
+
+    const metroFinOpsRes = await app.inject({
+      method: 'GET',
+      url: '/v1/partners/finops/metro?metroCode=ATX',
+    });
+    assert.equal(metroFinOpsRes.statusCode, 200);
+    const metroSummary = metroFinOpsRes.json();
+    assert.equal(metroSummary.metroCode, 'ATX');
+    assert.ok(metroSummary.podCount >= 1);
+    assert.ok(metroSummary.totalRevenueCents >= 900);
+  } finally {
+    await app.close();
+  }
+});
+
+
 

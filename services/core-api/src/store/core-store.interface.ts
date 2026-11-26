@@ -4,7 +4,7 @@ import type {
   OrbitTierCode,
   StaffRoleCode,
 } from '@flare/proto';
-import type { MerkleAuditRecord, SafeHavenVenueRecord } from '@flare/shared';
+import type { FlarePlusTier, MerkleAuditRecord, SafeHavenVenueRecord } from '@flare/shared';
 
 export const CORE_CONTROL_STORE = Symbol('CORE_CONTROL_STORE');
 
@@ -228,6 +228,112 @@ export interface CoreControlStore {
   redeemEphemeralPodPass(passTokenHash: string, redeemerUserId: string, nowUnixMs: number): Promise<{ pass: EphemeralPodPassEntity | null; success: boolean; reason?: string }>;
   getCampusWaitlistStatus(campusDomain: string): Promise<CampusWaitlistEntity>;
   incrementCampusWaitlist(campusDomain: string, unlockThreshold?: number): Promise<CampusWaitlistEntity>;
+
+  // Phase 09: B2B Partner Venue Exchange, FLARE+ Subscriptions & FinOps
+  createPartnerOrg(org: PartnerOrgEntity): Promise<PartnerOrgEntity>;
+  getPartnerOrg(orgId: string): Promise<PartnerOrgEntity | null>;
+  createPartnerVenue(venue: PartnerVenueEntity): Promise<PartnerVenueEntity>;
+  getPartnerVenue(venueId: string): Promise<PartnerVenueEntity | null>;
+  listPartnerVenuesByMetro(metroCode: string): Promise<readonly PartnerVenueEntity[]>;
+  updateVenueCpaBid(venueId: string, bidCents: number): Promise<PartnerVenueEntity>;
+  chargeVenueCpa(venueId: string, amountCents: number): Promise<PartnerVenueEntity>;
+
+  recordVenueCheckin(checkin: VenueCheckinEntity): Promise<VenueCheckinEntity>;
+  attestVenueCheckin(checkinId: string, venueAttestedAtUnixMs: number): Promise<VenueCheckinEntity>;
+  getVenueCheckin(checkinId: string): Promise<VenueCheckinEntity | null>;
+  listVenueCheckins(venueId: string, limit?: number): Promise<readonly VenueCheckinEntity[]>;
+
+  upsertSubscription(sub: FlarePlusSubscriptionEntity): Promise<FlarePlusSubscriptionEntity>;
+  getSubscriptionByUser(userId: string): Promise<FlarePlusSubscriptionEntity | null>;
+  cancelSubscription(userId: string, cancelledAtUnixMs: number): Promise<FlarePlusSubscriptionEntity>;
+
+  createSponsoredShowdown(campaign: SponsoredShowdownEntity): Promise<SponsoredShowdownEntity>;
+  getSponsoredShowdown(campaignId: string): Promise<SponsoredShowdownEntity | null>;
+  chargeSponsoredShowdownVote(campaignId: string): Promise<SponsoredShowdownEntity>;
+
+  upsertFinOpsPodSummary(summary: FinOpsPodSummaryEntity): Promise<FinOpsPodSummaryEntity>;
+  getFinOpsPodSummary(podId: string): Promise<FinOpsPodSummaryEntity | null>;
+  listFinOpsSnapshots(metroCode: string, limit?: number): Promise<readonly FinOpsPodSummaryEntity[]>;
+}
+
+export interface PartnerOrgEntity {
+  readonly orgId: string;
+  readonly orgName: string;
+  readonly billingEmail: string;
+  readonly stripeCustomerId: string | null;
+  readonly isVerified: boolean;
+  readonly createdAtUnixMs: number;
+}
+
+export interface PartnerVenueEntity {
+  readonly venueId: string;
+  readonly orgId: string;
+  readonly venueName: string;
+  readonly metroCode: string;
+  readonly spatialCellId: string;
+  readonly lat: number;
+  readonly lng: number;
+  readonly category: string;
+  readonly cpaBidCents: number;
+  readonly dailyBudgetCents: number;
+  readonly dailySpentCents: number;
+  readonly budgetResetDate: string;
+  readonly isActive: boolean;
+  readonly createdAtUnixMs: number;
+}
+
+export interface VenueCheckinEntity {
+  readonly checkinId: string;
+  readonly venueId: string;
+  readonly userId: string;
+  readonly podId: string | null;
+  readonly checkinMethod: 'QR' | 'NFC';
+  readonly userAttestedAtUnixMs: number;
+  readonly venueAttestedAtUnixMs: number | null;
+  readonly isDualAttested: boolean;
+  readonly cpaChargedCents: number;
+  readonly fraudFlags: readonly string[];
+  readonly createdAtUnixMs: number;
+}
+
+export interface FlarePlusSubscriptionEntity {
+  readonly subId: string;
+  readonly userId: string;
+  readonly tier: FlarePlusTier;
+  readonly stripeSubId: string | null;
+  readonly revcatEntitlementId: string | null;
+  readonly startedAtUnixMs: number;
+  readonly expiresAtUnixMs: number | null;
+  readonly isActive: boolean;
+  readonly cancelledAtUnixMs: number | null;
+  readonly createdAtUnixMs: number;
+}
+
+export interface SponsoredShowdownEntity {
+  readonly campaignId: string;
+  readonly showdownId: string;
+  readonly sponsorOrgId: string;
+  readonly sponsorBranding: string;
+  readonly cpaPerVoteCents: number;
+  readonly totalBudgetCents: number;
+  readonly spentCents: number;
+  readonly isActive: boolean;
+  readonly createdAtUnixMs: number;
+}
+
+export interface FinOpsPodSummaryEntity {
+  readonly podId: string;
+  readonly metroCode: string;
+  readonly totalRevenueCents: number;
+  readonly totalCostCents: number;
+  readonly netMarginCents: number;
+  readonly cpaCheckinRevenue: number;
+  readonly flarePlusRevenue: number;
+  readonly showdownRevenue: number;
+  readonly computeCost: number;
+  readonly livekitCost: number;
+  readonly aiInferenceCost: number;
+  readonly recordedAtUnixMs: number;
 }
 
 export interface CosmicGlitchEntity {

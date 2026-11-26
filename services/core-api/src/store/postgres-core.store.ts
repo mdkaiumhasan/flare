@@ -25,19 +25,25 @@ import type {
   DeviceAttestationEntity,
   DistrictShowdownSummary,
   EphemeralPodPassEntity,
+  FinOpsPodSummaryEntity,
+  FlarePlusSubscriptionEntity,
   GuardianCheckinSessionEntity,
   GuardianSessionStatus,
   InnerOrbitNominationResult,
   NuclearDirectiveEntity,
   OidcIdentityEntity,
   OrbitConnectionEntity,
+  PartnerOrgEntity,
+  PartnerVenueEntity,
   PasskeyCredentialEntity,
   PodEndgameCommitInput,
   PodEndgameCommitResult,
   PrivacyConsentEntity,
   SafeHavenArrivalResult,
+  SponsoredShowdownEntity,
   StaffPrincipalEntity,
   UserEntity,
+  VenueCheckinEntity,
 } from './core-store.interface.js';
 
 export class PostgresCoreStore implements CoreControlStore {
@@ -1681,6 +1687,280 @@ export class PostgresCoreStore implements CoreControlStore {
       isUnlocked: Boolean(r['is_unlocked']),
       unlockedAtUnixMs: r['unl_ms'] != null ? Number(r['unl_ms']) : null,
       updatedAtUnixMs: Number(r['upd_ms']),
+    };
+  }
+
+  // ── Phase 09: B2B Partner Venue Exchange, FLARE+ Subscriptions & FinOps ──
+
+  async createPartnerOrg(org: PartnerOrgEntity): Promise<PartnerOrgEntity> {
+    await this.pool.query(
+      `INSERT INTO core.partner_orgs (org_id, org_name, billing_email, stripe_customer_id, is_verified, created_at)
+       VALUES ($1,$2,$3,$4,$5,to_timestamp($6/1000.0))`,
+      [org.orgId, org.orgName, org.billingEmail, org.stripeCustomerId, org.isVerified, org.createdAtUnixMs],
+    );
+    return org;
+  }
+
+  async getPartnerOrg(orgId: string): Promise<PartnerOrgEntity | null> {
+    const res = await this.pool.query(
+      `SELECT org_id, org_name, billing_email, stripe_customer_id, is_verified,
+              EXTRACT(EPOCH FROM created_at)*1000 AS created_ms
+       FROM core.partner_orgs WHERE org_id=$1`, [orgId]);
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      orgId: String(r['org_id']),
+      orgName: String(r['org_name']),
+      billingEmail: String(r['billing_email']),
+      stripeCustomerId: r['stripe_customer_id'] ? String(r['stripe_customer_id']) : null,
+      isVerified: Boolean(r['is_verified']),
+      createdAtUnixMs: Number(r['created_ms']),
+    };
+  }
+
+  async createPartnerVenue(venue: PartnerVenueEntity): Promise<PartnerVenueEntity> {
+    await this.pool.query(
+      `INSERT INTO core.partner_venues (venue_id, org_id, venue_name, metro_code, spatial_cell_id, lat, lng, category, cpa_bid_cents, daily_budget_cents, daily_spent_cents, budget_reset_date, is_active, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,to_timestamp($14/1000.0))`,
+      [venue.venueId, venue.orgId, venue.venueName, venue.metroCode, venue.spatialCellId, venue.lat, venue.lng, venue.category, venue.cpaBidCents, venue.dailyBudgetCents, venue.dailySpentCents, venue.budgetResetDate, venue.isActive, venue.createdAtUnixMs],
+    );
+    return venue;
+  }
+
+  async getPartnerVenue(venueId: string): Promise<PartnerVenueEntity | null> {
+    const res = await this.pool.query(
+      `SELECT venue_id, org_id, venue_name, metro_code, spatial_cell_id, lat, lng, category, cpa_bid_cents, daily_budget_cents, daily_spent_cents, budget_reset_date::TEXT, is_active,
+              EXTRACT(EPOCH FROM created_at)*1000 AS created_ms
+       FROM core.partner_venues WHERE venue_id=$1`, [venueId]);
+    const r = res.rows[0];
+    if (!r) return null;
+    return this.mapVenueRow(r);
+  }
+
+  async listPartnerVenuesByMetro(metroCode: string): Promise<readonly PartnerVenueEntity[]> {
+    const res = await this.pool.query(
+      `SELECT venue_id, org_id, venue_name, metro_code, spatial_cell_id, lat, lng, category, cpa_bid_cents, daily_budget_cents, daily_spent_cents, budget_reset_date::TEXT, is_active,
+              EXTRACT(EPOCH FROM created_at)*1000 AS created_ms
+       FROM core.partner_venues WHERE metro_code=$1 AND is_active=TRUE`, [metroCode]);
+    return res.rows.map(r => this.mapVenueRow(r));
+  }
+
+  async updateVenueCpaBid(venueId: string, bidCents: number): Promise<PartnerVenueEntity> {
+    const res = await this.pool.query(
+      `UPDATE core.partner_venues SET cpa_bid_cents=$2 WHERE venue_id=$1
+       RETURNING venue_id, org_id, venue_name, metro_code, spatial_cell_id, lat, lng, category, cpa_bid_cents, daily_budget_cents, daily_spent_cents, budget_reset_date::TEXT, is_active, EXTRACT(EPOCH FROM created_at)*1000 AS created_ms`,
+      [venueId, bidCents]);
+    const r = res.rows[0];
+    if (!r) throw new Error(`VENUE_NOT_FOUND:${venueId}`);
+    return this.mapVenueRow(r);
+  }
+
+  async chargeVenueCpa(venueId: string, amountCents: number): Promise<PartnerVenueEntity> {
+    const res = await this.pool.query(
+      `UPDATE core.partner_venues SET daily_spent_cents = CASE WHEN budget_reset_date = CURRENT_DATE THEN daily_spent_cents + $2 ELSE $2 END, budget_reset_date = CURRENT_DATE WHERE venue_id=$1
+       RETURNING venue_id, org_id, venue_name, metro_code, spatial_cell_id, lat, lng, category, cpa_bid_cents, daily_budget_cents, daily_spent_cents, budget_reset_date::TEXT, is_active, EXTRACT(EPOCH FROM created_at)*1000 AS created_ms`,
+      [venueId, amountCents]);
+    const r = res.rows[0];
+    if (!r) throw new Error(`VENUE_NOT_FOUND:${venueId}`);
+    return this.mapVenueRow(r);
+  }
+
+  private mapVenueRow(r: Record<string, unknown>): PartnerVenueEntity {
+    return {
+      venueId: String(r['venue_id']),
+      orgId: String(r['org_id']),
+      venueName: String(r['venue_name']),
+      metroCode: String(r['metro_code']),
+      spatialCellId: String(r['spatial_cell_id']),
+      lat: Number(r['lat']),
+      lng: Number(r['lng']),
+      category: String(r['category']),
+      cpaBidCents: Number(r['cpa_bid_cents']),
+      dailyBudgetCents: Number(r['daily_budget_cents']),
+      dailySpentCents: Number(r['daily_spent_cents']),
+      budgetResetDate: String(r['budget_reset_date']),
+      isActive: Boolean(r['is_active']),
+      createdAtUnixMs: Number(r['created_ms']),
+    };
+  }
+
+  async recordVenueCheckin(checkin: VenueCheckinEntity): Promise<VenueCheckinEntity> {
+    await this.pool.query(
+      `INSERT INTO core.venue_checkins (checkin_id, venue_id, user_id, pod_id, checkin_method, user_attested_at, venue_attested_at, is_dual_attested, cpa_charged_cents, fraud_flags, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,to_timestamp($11/1000.0))`,
+      [checkin.checkinId, checkin.venueId, checkin.userId, checkin.podId, checkin.checkinMethod, checkin.userAttestedAtUnixMs, checkin.venueAttestedAtUnixMs, checkin.isDualAttested, checkin.cpaChargedCents, checkin.fraudFlags, checkin.createdAtUnixMs],
+    );
+    return checkin;
+  }
+
+  async attestVenueCheckin(checkinId: string, venueAttestedAtUnixMs: number): Promise<VenueCheckinEntity> {
+    const res = await this.pool.query(
+      `UPDATE core.venue_checkins SET venue_attested_at=$2, is_dual_attested=TRUE WHERE checkin_id=$1
+       RETURNING checkin_id, venue_id, user_id, pod_id, checkin_method, user_attested_at, venue_attested_at, is_dual_attested, cpa_charged_cents, fraud_flags, EXTRACT(EPOCH FROM created_at)*1000 AS created_ms`,
+      [checkinId, venueAttestedAtUnixMs]);
+    const r = res.rows[0];
+    if (!r) throw new Error(`CHECKIN_NOT_FOUND:${checkinId}`);
+    return this.mapCheckinRow(r);
+  }
+
+  async getVenueCheckin(checkinId: string): Promise<VenueCheckinEntity | null> {
+    const res = await this.pool.query(
+      `SELECT checkin_id, venue_id, user_id, pod_id, checkin_method, user_attested_at, venue_attested_at, is_dual_attested, cpa_charged_cents, fraud_flags, EXTRACT(EPOCH FROM created_at)*1000 AS created_ms
+       FROM core.venue_checkins WHERE checkin_id=$1`, [checkinId]);
+    const r = res.rows[0];
+    if (!r) return null;
+    return this.mapCheckinRow(r);
+  }
+
+  async listVenueCheckins(venueId: string, limit = 50): Promise<readonly VenueCheckinEntity[]> {
+    const res = await this.pool.query(
+      `SELECT checkin_id, venue_id, user_id, pod_id, checkin_method, user_attested_at, venue_attested_at, is_dual_attested, cpa_charged_cents, fraud_flags, EXTRACT(EPOCH FROM created_at)*1000 AS created_ms
+       FROM core.venue_checkins WHERE venue_id=$1 ORDER BY created_at DESC LIMIT $2`, [venueId, limit]);
+    return res.rows.map(r => this.mapCheckinRow(r));
+  }
+
+  private mapCheckinRow(r: Record<string, unknown>): VenueCheckinEntity {
+    return {
+      checkinId: String(r['checkin_id']),
+      venueId: String(r['venue_id']),
+      userId: String(r['user_id']),
+      podId: r['pod_id'] ? String(r['pod_id']) : null,
+      checkinMethod: String(r['checkin_method']) as 'QR' | 'NFC',
+      userAttestedAtUnixMs: Number(r['user_attested_at']),
+      venueAttestedAtUnixMs: r['venue_attested_at'] != null ? Number(r['venue_attested_at']) : null,
+      isDualAttested: Boolean(r['is_dual_attested']),
+      cpaChargedCents: Number(r['cpa_charged_cents']),
+      fraudFlags: Array.isArray(r['fraud_flags']) ? (r['fraud_flags'] as string[]) : [],
+      createdAtUnixMs: Number(r['created_ms']),
+    };
+  }
+
+  async upsertSubscription(sub: FlarePlusSubscriptionEntity): Promise<FlarePlusSubscriptionEntity> {
+    await this.pool.query(
+      `INSERT INTO core.flare_plus_subscriptions (sub_id, user_id, tier, stripe_sub_id, revcat_entitlement_id, started_at, expires_at, is_active, cancelled_at, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,to_timestamp($10/1000.0))
+       ON CONFLICT (user_id) DO UPDATE SET tier=$3, stripe_sub_id=$4, revcat_entitlement_id=$5, started_at=$6, expires_at=$7, is_active=$8, cancelled_at=$9`,
+      [sub.subId, sub.userId, sub.tier, sub.stripeSubId, sub.revcatEntitlementId, sub.startedAtUnixMs, sub.expiresAtUnixMs, sub.isActive, sub.cancelledAtUnixMs, sub.createdAtUnixMs],
+    );
+    return sub;
+  }
+
+  async getSubscriptionByUser(userId: string): Promise<FlarePlusSubscriptionEntity | null> {
+    const res = await this.pool.query(
+      `SELECT sub_id, user_id, tier, stripe_sub_id, revcat_entitlement_id, started_at, expires_at, is_active, cancelled_at, EXTRACT(EPOCH FROM created_at)*1000 AS created_ms
+       FROM core.flare_plus_subscriptions WHERE user_id=$1`, [userId]);
+    const r = res.rows[0];
+    if (!r) return null;
+    return this.mapSubRow(r);
+  }
+
+  async cancelSubscription(userId: string, cancelledAtUnixMs: number): Promise<FlarePlusSubscriptionEntity> {
+    const res = await this.pool.query(
+      `UPDATE core.flare_plus_subscriptions SET is_active=FALSE, cancelled_at=$2 WHERE user_id=$1
+       RETURNING sub_id, user_id, tier, stripe_sub_id, revcat_entitlement_id, started_at, expires_at, is_active, cancelled_at, EXTRACT(EPOCH FROM created_at)*1000 AS created_ms`,
+      [userId, cancelledAtUnixMs]);
+    const r = res.rows[0];
+    if (!r) throw new Error(`SUBSCRIPTION_NOT_FOUND:${userId}`);
+    return this.mapSubRow(r);
+  }
+
+  private mapSubRow(r: Record<string, unknown>): FlarePlusSubscriptionEntity {
+    return {
+      subId: String(r['sub_id']),
+      userId: String(r['user_id']),
+      tier: String(r['tier']) as 'FREE' | 'PLUS',
+      stripeSubId: r['stripe_sub_id'] ? String(r['stripe_sub_id']) : null,
+      revcatEntitlementId: r['revcat_entitlement_id'] ? String(r['revcat_entitlement_id']) : null,
+      startedAtUnixMs: Number(r['started_at']),
+      expiresAtUnixMs: r['expires_at'] != null ? Number(r['expires_at']) : null,
+      isActive: Boolean(r['is_active']),
+      cancelledAtUnixMs: r['cancelled_at'] != null ? Number(r['cancelled_at']) : null,
+      createdAtUnixMs: Number(r['created_ms']),
+    };
+  }
+
+  async createSponsoredShowdown(campaign: SponsoredShowdownEntity): Promise<SponsoredShowdownEntity> {
+    await this.pool.query(
+      `INSERT INTO core.sponsored_showdowns (campaign_id, showdown_id, sponsor_org_id, sponsor_branding, cpa_per_vote_cents, total_budget_cents, spent_cents, is_active, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,to_timestamp($9/1000.0))`,
+      [campaign.campaignId, campaign.showdownId, campaign.sponsorOrgId, campaign.sponsorBranding, campaign.cpaPerVoteCents, campaign.totalBudgetCents, campaign.spentCents, campaign.isActive, campaign.createdAtUnixMs],
+    );
+    return campaign;
+  }
+
+  async getSponsoredShowdown(campaignId: string): Promise<SponsoredShowdownEntity | null> {
+    const res = await this.pool.query(
+      `SELECT campaign_id, showdown_id, sponsor_org_id, sponsor_branding, cpa_per_vote_cents, total_budget_cents, spent_cents, is_active, EXTRACT(EPOCH FROM created_at)*1000 AS created_ms
+       FROM core.sponsored_showdowns WHERE campaign_id=$1`, [campaignId]);
+    const r = res.rows[0];
+    if (!r) return null;
+    return this.mapSponsoredRow(r);
+  }
+
+  async chargeSponsoredShowdownVote(campaignId: string): Promise<SponsoredShowdownEntity> {
+    const res = await this.pool.query(
+      `UPDATE core.sponsored_showdowns SET spent_cents = spent_cents + cpa_per_vote_cents, is_active = (spent_cents + cpa_per_vote_cents < total_budget_cents) WHERE campaign_id=$1 AND is_active=TRUE
+       RETURNING campaign_id, showdown_id, sponsor_org_id, sponsor_branding, cpa_per_vote_cents, total_budget_cents, spent_cents, is_active, EXTRACT(EPOCH FROM created_at)*1000 AS created_ms`,
+      [campaignId]);
+    const r = res.rows[0];
+    if (!r) throw new Error(`CAMPAIGN_NOT_FOUND_OR_INACTIVE:${campaignId}`);
+    return this.mapSponsoredRow(r);
+  }
+
+  private mapSponsoredRow(r: Record<string, unknown>): SponsoredShowdownEntity {
+    return {
+      campaignId: String(r['campaign_id']),
+      showdownId: String(r['showdown_id']),
+      sponsorOrgId: String(r['sponsor_org_id']),
+      sponsorBranding: String(r['sponsor_branding']),
+      cpaPerVoteCents: Number(r['cpa_per_vote_cents']),
+      totalBudgetCents: Number(r['total_budget_cents']),
+      spentCents: Number(r['spent_cents']),
+      isActive: Boolean(r['is_active']),
+      createdAtUnixMs: Number(r['created_ms']),
+    };
+  }
+
+  async upsertFinOpsPodSummary(summary: FinOpsPodSummaryEntity): Promise<FinOpsPodSummaryEntity> {
+    await this.pool.query(
+      `INSERT INTO core.finops_pod_summary (pod_id, metro_code, total_revenue_cents, total_cost_cents, net_margin_cents, cpa_checkin_revenue, flare_plus_revenue, showdown_revenue, compute_cost, livekit_cost, ai_inference_cost, recorded_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,to_timestamp($12/1000.0))
+       ON CONFLICT (pod_id) DO UPDATE SET total_revenue_cents=$3, total_cost_cents=$4, net_margin_cents=$5, cpa_checkin_revenue=$6, flare_plus_revenue=$7, showdown_revenue=$8, compute_cost=$9, livekit_cost=$10, ai_inference_cost=$11, recorded_at=to_timestamp($12/1000.0)`,
+      [summary.podId, summary.metroCode, summary.totalRevenueCents, summary.totalCostCents, summary.netMarginCents, summary.cpaCheckinRevenue, summary.flarePlusRevenue, summary.showdownRevenue, summary.computeCost, summary.livekitCost, summary.aiInferenceCost, summary.recordedAtUnixMs],
+    );
+    return summary;
+  }
+
+  async getFinOpsPodSummary(podId: string): Promise<FinOpsPodSummaryEntity | null> {
+    const res = await this.pool.query(
+      `SELECT pod_id, metro_code, total_revenue_cents, total_cost_cents, net_margin_cents, cpa_checkin_revenue, flare_plus_revenue, showdown_revenue, compute_cost, livekit_cost, ai_inference_cost, EXTRACT(EPOCH FROM recorded_at)*1000 AS rec_ms
+       FROM core.finops_pod_summary WHERE pod_id=$1`, [podId]);
+    const r = res.rows[0];
+    if (!r) return null;
+    return this.mapFinOpsRow(r);
+  }
+
+  async listFinOpsSnapshots(metroCode: string, limit = 50): Promise<readonly FinOpsPodSummaryEntity[]> {
+    const res = await this.pool.query(
+      `SELECT pod_id, metro_code, total_revenue_cents, total_cost_cents, net_margin_cents, cpa_checkin_revenue, flare_plus_revenue, showdown_revenue, compute_cost, livekit_cost, ai_inference_cost, EXTRACT(EPOCH FROM recorded_at)*1000 AS rec_ms
+       FROM core.finops_pod_summary WHERE metro_code=$1 ORDER BY recorded_at DESC LIMIT $2`, [metroCode, limit]);
+    return res.rows.map(r => this.mapFinOpsRow(r));
+  }
+
+  private mapFinOpsRow(r: Record<string, unknown>): FinOpsPodSummaryEntity {
+    return {
+      podId: String(r['pod_id']),
+      metroCode: String(r['metro_code']),
+      totalRevenueCents: Number(r['total_revenue_cents']),
+      totalCostCents: Number(r['total_cost_cents']),
+      netMarginCents: Number(r['net_margin_cents']),
+      cpaCheckinRevenue: Number(r['cpa_checkin_revenue']),
+      flarePlusRevenue: Number(r['flare_plus_revenue']),
+      showdownRevenue: Number(r['showdown_revenue']),
+      computeCost: Number(r['compute_cost']),
+      livekitCost: Number(r['livekit_cost']),
+      aiInferenceCost: Number(r['ai_inference_cost']),
+      recordedAtUnixMs: Number(r['rec_ms']),
     };
   }
 }

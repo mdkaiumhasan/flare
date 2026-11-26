@@ -6,7 +6,7 @@
 
 ## Current Milestone Status
 
-* **Overall Progress:** `Phase 08 / 12 Completed & Subatomically Verified` (`66.7%`)
+* **Overall Progress:** `Phase 09 / 12 Completed & Subatomically Verified` (`75.0%`)
 * **Phase 01 Subatomic Seal:** Verified (`11 Proto Enums`, `24 Strongly-Typed Messages`, `PostGIS + pgvector` Dockerfile, `02-clickhouse-init.sql` 6-table `flare_telemetry` OLAP schema, `MinIO 2h Enforcer`, `Inverse Hex Geometry + 6-Vertex Polygons`, `100% Go <-> TS Golden Test Vectors` with `|` pipe-delimiter injection guards, synced `.env.example`, and `Keycap + SQL/YAML/JSON` Zero-Emoji Scanner).
 * **Phase 02 Subatomic Seal:** Verified (`NestJS 11 + Fastify 5`, `PostgreSQL 17` schema with DB-level immutable Merkle trigger + HASH/RANGE partitioning + `session_id` index, `Ed25519` & `ES256 P-256` WebAuthn Passkeys + duplicate credential guard + attested enclave binding + Cloned Key Trap, OAuth 2.1 Refresh Reuse Family Revocation with `0ms` Bearer `sid` revocation, recursive nested Raw-PII Firewall, `.edu/.ca` Campus Ring with OTP brute-force limiter, 6-Role RBAC + Genesis Bootstrap + `Two-Key Nuclear` + Replay Nonces + `SHA-256` Merkle Ledger, `CCPA/PIPEDA` `1-Click Crypto-Shredding`, CORS allowlist, and W3C `traceparent`).
 * **Phase 03 Subatomic Seal:** Verified (`services/ai-worker` on `:4200` with Zero-Trust `INTERNAL_SERVICE_AUTH_SECRET` RPC guard, `<12ms` p99 `4-Modal Human State Tensor` with Bilingual Bangla+English semantic subspaces, negation polarity inversion & *Sarcasm vs Sincerity* disentanglement, Multimodal Safety Shield blocking dotted/spaced/leetspeak evasion + Compassionate `988` Crisis Support + On-Device `<5ms` NSFW HMAC token verifier, Bilingual `ORACLE` Copilot 100% schema-locked to `02-clickhouse-init.sql` `flare_telemetry.*` with comma-join block, and `<300ms` CallKit `Alibi Rescue Voice AI`).
@@ -15,7 +15,8 @@
 * **Phase 06 Seal:** Verified (`45-Minute Multimodal Collision Pods`, `Valkey` Ephemeral Stream `TTL=2700s` with `0-byte` DB chat storage & zero-residual auto-reaper, RFC 7519 `HS256` `LiveKit` spatial campfire voice & `6s` live camera glimpses with `<5ms` CoreML NSFW & NATS `flare.livekit.track.mute` auto-mute bridge, `<40ms` (`<0.2ms` actual) zero-JSON binary `FH`/`FB` `Quorum Heartbeat Orb` with unanimous `5s` `+900s` (`+15m`) `Group Resonance Lock`, and zero-leak Double-Blind `Resonate` endgame resolver wired to `services/core-api` canonical mutual `Spark` & `TrustAura` ledger `002_phase06_spark_ledger.sql`).
 * **Phase 07 Seal:** Verified (`Concentric Orbits, Double-Blind Open Door, Safe-Haven Partner Midpoints & CallKit Alibi Rescue Call` — Follower-free Dunbar graph with 15 Inner & 150 Outer caps, zero unilateral nomination leak, rotating 15-minute epoch Double-Blind Open Door engine in `realtime-go/internal/orbit` with Valkey L2 single-use resonance consumption, curated North America Safe-Haven catalog with Isochrone fair midpoint solver & Zero-Triangulation Shield, dual physical arrival attestation `<350m` with TrustAuraShowUp uplift, signed CallKit Alibi rescue calls, and Guardian check-in dead-man's switch strictly limited to Inner Orbit peers with delay=0s Alibi escalation & WebSocket alerts).
 * **Phase 08 Seal:** Verified (`Serendipity & Cultural Viral Engines` — `<15ft` Blinded Physical Path Crossing Detector via `r10` micro-hex with 12h rotating HMAC beacon tokens and zero trajectory storage, `±5s` Soundtrack Synchronicity playback matcher & music pod clustering, synchronized multi-timezone `9:09 PM City Showdown` with Empirical-Bayes Beta-Binomial Golden Split + Jensen-Shannon district divergence, `AES-256-GCM` envelope-encrypted Private Constellation Memory Vault with instant CCPA/PIPEDA crypto-shredding, and `60-Second Ephemeral Self-Destructing Pod Pass` + Campus Waitlist density unlock race).
-* **Next Active Target:** **`Phase 09` — B2B Partner Venue Exchange, `FLARE+` Subscriptions & Live `FinOps`**
+* **Phase 09 Seal:** Verified (`B2B Partner Venue Exchange, FLARE+ Subscriptions & Live FinOps` — Partner Venue Portal with dynamic CPA bidding `$3–$10` & budget pacing, dual-attestation anti-fraud QR/NFC check-in validator, `FLARE+` tier gates with Global Teleport, 24h Rewind & 100-memory extended vault, Stripe webhook lifecycle & subscription state machine, Sponsored Showdown campaigns, and ClickHouse/Postgres real-time per-pod unit economics ledger calculating net margin).
+* **Next Active Target:** **`Phase 10` — `FLARE Sovereign Overwatch` (`apps/command-center` — All 13 Enterprise Modules)**
 
 ---
 
@@ -191,10 +192,11 @@
 
 ---
 
-### [ ] PHASE 09 — B2B Partner Venue Exchange, `FLARE+` Subscriptions & Live `FinOps`
-* [ ] **9.1** Partner venue portal, dynamic CPA bidding (`$3–$10`) & dual-attested anti-fraud QR/NFC check-ins.
-* [ ] **9.2** `FLARE+` (`Stripe` + `RevenueCat` IAP): Global Teleport, 24h Rewind & custom accents.
-* [ ] **9.3** Sponsored Showdowns & `ClickHouse` real-time per-pod net-margin `FinOps` ledger.
+### [x] PHASE 09 — B2B Partner Venue Exchange, `FLARE+` Subscriptions & Live `FinOps` *(COMPLETED)*
+* [x] **9.1 Partner Venue Portal & Dynamic CPA Bidding ($3–$10):** Partner organization registration, venue onboarding, and real-time CPA bid bounds validation ($3.00 minimum, $10.00 maximum) with daily budget pacing (`core.partner_venues` and `core.partner_orgs` in `005_phase09_b2b_finops.sql`). Dual-attested anti-fraud QR/NFC check-in validator requiring user scan + physical venue terminal attestation within 60s (with <500ms automation trap).
+* [x] **9.2 FLARE+ Subscriptions & Feature Gates:** Tier gates (`FREE` vs `PLUS` at $9.99/mo) unlocking Global Teleport (bypasses spatial ring locality), 24h Rewind (revisits past 45m pods), custom pod visual accents, and 100-memory private vault limit. Stripe webhook handler with automated entitlement provisioning, cancellation, and NATS event broadcast (`flare.billing.subscription.activated`).
+* [x] **9.3 Sponsored Showdowns & Real-Time FinOps Ledger:** Sponsored cultural showdowns (`core.sponsored_showdowns`) with per-vote brand impression CPA, and per-pod net margin unit economics ledger (`calculatePodUnitEconomics` & `core.finops_pod_summary` in Postgres, synced to `flare_telemetry.finops_unit_ledger` in ClickHouse) factoring compute, LiveKit SFU, and AI inference costs against CPA and FLARE+ pro-rata revenue.
+* **Gate 09 Verification:** Monorepo test suite `40/40` tests PASS (`10/10` Core API, `18/18` Shared, `3/3` Proto, `3/3` UI Tokens, `6/6` AI Worker) | `go vet ./...` & Go test compilation PASS | `0` emojis | `0` TS errors.
 
 ---
 

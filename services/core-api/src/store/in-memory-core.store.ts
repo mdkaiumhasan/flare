@@ -25,18 +25,24 @@ import type {
   DeviceAttestationEntity,
   DistrictShowdownSummary,
   EphemeralPodPassEntity,
+  FinOpsPodSummaryEntity,
+  FlarePlusSubscriptionEntity,
   GuardianCheckinSessionEntity,
   InnerOrbitNominationResult,
   NuclearDirectiveEntity,
   OidcIdentityEntity,
   OrbitConnectionEntity,
+  PartnerOrgEntity,
+  PartnerVenueEntity,
   PasskeyCredentialEntity,
   PodEndgameCommitInput,
   PodEndgameCommitResult,
   PrivacyConsentEntity,
   SafeHavenArrivalResult,
+  SponsoredShowdownEntity,
   StaffPrincipalEntity,
   UserEntity,
+  VenueCheckinEntity,
 } from './core-store.interface.js';
 
 interface InMemoryArrivalState {
@@ -75,6 +81,12 @@ export class InMemoryCoreStore implements CoreControlStore {
   private readonly constellationMemories = new Map<string, ConstellationMemoryEntity>();
   private readonly podPasses = new Map<string, EphemeralPodPassEntity>();
   private readonly campusWaitlists = new Map<string, CampusWaitlistEntity>();
+  private readonly partnerOrgs = new Map<string, PartnerOrgEntity>();
+  private readonly partnerVenues = new Map<string, PartnerVenueEntity>();
+  private readonly venueCheckins = new Map<string, VenueCheckinEntity>();
+  private readonly subscriptions = new Map<string, FlarePlusSubscriptionEntity>();
+  private readonly sponsoredShowdowns = new Map<string, SponsoredShowdownEntity>();
+  private readonly finOpsSummaries = new Map<string, FinOpsPodSummaryEntity>();
 
   constructor() {
     for (const seed of DEFAULT_NORTH_AMERICA_SAFE_HAVENS) {
@@ -1048,5 +1060,138 @@ export class InMemoryCoreStore implements CoreControlStore {
     });
     this.campusWaitlists.set(clean, updated);
     return updated;
+  }
+
+  // ── Phase 09: B2B Partner Venue Exchange, FLARE+ Subscriptions & FinOps ──
+
+  async createPartnerOrg(org: PartnerOrgEntity): Promise<PartnerOrgEntity> {
+    if (this.partnerOrgs.has(org.orgId)) throw new Error(`DUPLICATE_PARTNER_ORG:${org.orgId}`);
+    const frozen = Object.freeze({ ...org });
+    this.partnerOrgs.set(org.orgId, frozen);
+    return frozen;
+  }
+
+  async getPartnerOrg(orgId: string): Promise<PartnerOrgEntity | null> {
+    return this.partnerOrgs.get(orgId) ?? null;
+  }
+
+  async createPartnerVenue(venue: PartnerVenueEntity): Promise<PartnerVenueEntity> {
+    if (this.partnerVenues.has(venue.venueId)) throw new Error(`DUPLICATE_VENUE:${venue.venueId}`);
+    const org = this.partnerOrgs.get(venue.orgId);
+    if (!org) throw new Error(`PARTNER_ORG_NOT_FOUND:${venue.orgId}`);
+    const frozen = Object.freeze({ ...venue });
+    this.partnerVenues.set(venue.venueId, frozen);
+    return frozen;
+  }
+
+  async getPartnerVenue(venueId: string): Promise<PartnerVenueEntity | null> {
+    return this.partnerVenues.get(venueId) ?? null;
+  }
+
+  async listPartnerVenuesByMetro(metroCode: string): Promise<readonly PartnerVenueEntity[]> {
+    return [...this.partnerVenues.values()].filter(v => v.metroCode === metroCode && v.isActive);
+  }
+
+  async updateVenueCpaBid(venueId: string, bidCents: number): Promise<PartnerVenueEntity> {
+    const v = this.partnerVenues.get(venueId);
+    if (!v) throw new Error(`VENUE_NOT_FOUND:${venueId}`);
+    if (bidCents < 300 || bidCents > 1000) throw new Error('CPA_BID_OUT_OF_RANGE');
+    const updated = Object.freeze({ ...v, cpaBidCents: bidCents });
+    this.partnerVenues.set(venueId, updated);
+    return updated;
+  }
+
+  async chargeVenueCpa(venueId: string, amountCents: number): Promise<PartnerVenueEntity> {
+    const v = this.partnerVenues.get(venueId);
+    if (!v) throw new Error(`VENUE_NOT_FOUND:${venueId}`);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const spent = v.budgetResetDate === todayStr ? v.dailySpentCents + amountCents : amountCents;
+    const updated = Object.freeze({ ...v, dailySpentCents: spent, budgetResetDate: todayStr });
+    this.partnerVenues.set(venueId, updated);
+    return updated;
+  }
+
+  async recordVenueCheckin(checkin: VenueCheckinEntity): Promise<VenueCheckinEntity> {
+    const frozen = Object.freeze({ ...checkin });
+    this.venueCheckins.set(checkin.checkinId, frozen);
+    return frozen;
+  }
+
+  async attestVenueCheckin(checkinId: string, venueAttestedAtUnixMs: number): Promise<VenueCheckinEntity> {
+    const c = this.venueCheckins.get(checkinId);
+    if (!c) throw new Error(`CHECKIN_NOT_FOUND:${checkinId}`);
+    const updated = Object.freeze({ ...c, venueAttestedAtUnixMs, isDualAttested: true });
+    this.venueCheckins.set(checkinId, updated);
+    return updated;
+  }
+
+  async getVenueCheckin(checkinId: string): Promise<VenueCheckinEntity | null> {
+    return this.venueCheckins.get(checkinId) ?? null;
+  }
+
+  async listVenueCheckins(venueId: string, limit = 50): Promise<readonly VenueCheckinEntity[]> {
+    return [...this.venueCheckins.values()]
+      .filter(c => c.venueId === venueId)
+      .sort((a, b) => b.createdAtUnixMs - a.createdAtUnixMs)
+      .slice(0, limit);
+  }
+
+  async upsertSubscription(sub: FlarePlusSubscriptionEntity): Promise<FlarePlusSubscriptionEntity> {
+    const frozen = Object.freeze({ ...sub });
+    this.subscriptions.set(sub.userId, frozen);
+    return frozen;
+  }
+
+  async getSubscriptionByUser(userId: string): Promise<FlarePlusSubscriptionEntity | null> {
+    return this.subscriptions.get(userId) ?? null;
+  }
+
+  async cancelSubscription(userId: string, cancelledAtUnixMs: number): Promise<FlarePlusSubscriptionEntity> {
+    const sub = this.subscriptions.get(userId);
+    if (!sub) throw new Error(`SUBSCRIPTION_NOT_FOUND:${userId}`);
+    const updated = Object.freeze({ ...sub, isActive: false, cancelledAtUnixMs });
+    this.subscriptions.set(userId, updated);
+    return updated;
+  }
+
+  async createSponsoredShowdown(campaign: SponsoredShowdownEntity): Promise<SponsoredShowdownEntity> {
+    if (this.sponsoredShowdowns.has(campaign.campaignId)) throw new Error(`DUPLICATE_CAMPAIGN:${campaign.campaignId}`);
+    const org = this.partnerOrgs.get(campaign.sponsorOrgId);
+    if (!org) throw new Error(`PARTNER_ORG_NOT_FOUND:${campaign.sponsorOrgId}`);
+    const frozen = Object.freeze({ ...campaign });
+    this.sponsoredShowdowns.set(campaign.campaignId, frozen);
+    return frozen;
+  }
+
+  async getSponsoredShowdown(campaignId: string): Promise<SponsoredShowdownEntity | null> {
+    return this.sponsoredShowdowns.get(campaignId) ?? null;
+  }
+
+  async chargeSponsoredShowdownVote(campaignId: string): Promise<SponsoredShowdownEntity> {
+    const c = this.sponsoredShowdowns.get(campaignId);
+    if (!c) throw new Error(`CAMPAIGN_NOT_FOUND:${campaignId}`);
+    if (!c.isActive) throw new Error('CAMPAIGN_INACTIVE');
+    const spent = c.spentCents + c.cpaPerVoteCents;
+    const isActive = spent < c.totalBudgetCents;
+    const updated = Object.freeze({ ...c, spentCents: spent, isActive });
+    this.sponsoredShowdowns.set(campaignId, updated);
+    return updated;
+  }
+
+  async upsertFinOpsPodSummary(summary: FinOpsPodSummaryEntity): Promise<FinOpsPodSummaryEntity> {
+    const frozen = Object.freeze({ ...summary });
+    this.finOpsSummaries.set(summary.podId, frozen);
+    return frozen;
+  }
+
+  async getFinOpsPodSummary(podId: string): Promise<FinOpsPodSummaryEntity | null> {
+    return this.finOpsSummaries.get(podId) ?? null;
+  }
+
+  async listFinOpsSnapshots(metroCode: string, limit = 50): Promise<readonly FinOpsPodSummaryEntity[]> {
+    return [...this.finOpsSummaries.values()]
+      .filter(s => s.metroCode === metroCode)
+      .sort((a, b) => b.recordedAtUnixMs - a.recordedAtUnixMs)
+      .slice(0, limit);
   }
 }

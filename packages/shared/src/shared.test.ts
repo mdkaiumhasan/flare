@@ -59,6 +59,18 @@ import {
   computeCampusUnlockStatus,
   createEphemeralPodPass,
   verifyPodPassRedemption,
+  getFeatureGates,
+  isFeatureUnlocked,
+  evaluateSubscriptionStatus,
+  getVaultLimit,
+  validateCpaBid,
+  validateDualAttestation,
+  computeCheckinHmac,
+  calculateBudgetPacing,
+  calculatePodUnitEconomics,
+  estimateFlarePlusProRata,
+  estimatePodComputeCost,
+  aggregateMetroFinOps,
 } from './index.js';
 
 const MASTER_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -834,4 +846,176 @@ test('Phase 08: Campus/City Waitlist Unlock Race & 60-Second Ephemeral Pod Pass'
   assert.equal(badToken.isValid, false);
   assert.match(badToken.reason!, /invalid/i);
 });
+
+test('Phase 09: FLARE+ Subscriptions, Feature Gates & Vault Limits', () => {
+  const freeGates = getFeatureGates('FREE');
+  assert.equal(freeGates.globalTeleport, false);
+  assert.equal(freeGates.rewind24h, false);
+  assert.equal(freeGates.customAccents, false);
+  assert.equal(getVaultLimit('FREE'), 25);
+
+  const plusGates = getFeatureGates('PLUS');
+  assert.equal(plusGates.globalTeleport, true);
+  assert.equal(plusGates.rewind24h, true);
+  assert.equal(plusGates.customAccents, true);
+  assert.equal(getVaultLimit('PLUS'), 100);
+
+  assert.equal(isFeatureUnlocked('FREE', 'globalTeleport'), false);
+  assert.equal(isFeatureUnlocked('PLUS', 'globalTeleport'), true);
+
+  const nowMs = 1700000000000;
+  // Active PLUS subscription
+  const activePlus = evaluateSubscriptionStatus('PLUS', true, nowMs + 86400000, nowMs);
+  assert.equal(activePlus.tier, 'PLUS');
+  assert.equal(activePlus.isActive, true);
+  assert.equal(activePlus.features.globalTeleport, true);
+
+  // Expired PLUS subscription degrades to FREE
+  const expiredPlus = evaluateSubscriptionStatus('PLUS', true, nowMs - 1000, nowMs);
+  assert.equal(expiredPlus.tier, 'FREE');
+  assert.equal(expiredPlus.isActive, false);
+  assert.equal(expiredPlus.features.globalTeleport, false);
+
+  // Cancelled/inactive PLUS subscription degrades to FREE
+  const inactivePlus = evaluateSubscriptionStatus('PLUS', false, nowMs + 86400000, nowMs);
+  assert.equal(inactivePlus.tier, 'FREE');
+  assert.equal(inactivePlus.isActive, false);
+});
+
+test('Phase 09: Dynamic CPA Bidding ($3-$10) & Dual-Attestation Anti-Fraud', () => {
+  const today = '2026-11-26';
+  // Valid bid within range and budget
+  const validBid = validateCpaBid({
+    venueId: 'v_1',
+    bidCents: 500,
+    dailyBudgetCents: 10000,
+    dailySpentCents: 2000,
+    budgetResetDate: today,
+  }, today);
+  assert.equal(validBid.isValid, true);
+  assert.equal(validBid.effectiveBidCents, 500);
+  assert.equal(validBid.remainingBudgetCents, 7500);
+
+  // Below minimum (< 300 cents)
+  const lowBid = validateCpaBid({
+    venueId: 'v_1',
+    bidCents: 250,
+    dailyBudgetCents: 10000,
+    dailySpentCents: 0,
+    budgetResetDate: today,
+  }, today);
+  assert.equal(lowBid.isValid, false);
+  assert.match(lowBid.reason!, /below minimum/i);
+
+  // Above maximum (> 1000 cents)
+  const highBid = validateCpaBid({
+    venueId: 'v_1',
+    bidCents: 1200,
+    dailyBudgetCents: 10000,
+    dailySpentCents: 0,
+    budgetResetDate: today,
+  }, today);
+  assert.equal(highBid.isValid, false);
+  assert.match(highBid.reason!, /above maximum/i);
+
+  // Insufficient budget
+  const overBudget = validateCpaBid({
+    venueId: 'v_1',
+    bidCents: 500,
+    dailyBudgetCents: 10000,
+    dailySpentCents: 9800,
+    budgetResetDate: today,
+  }, today);
+  assert.equal(overBudget.isValid, false);
+  assert.match(overBudget.reason!, /insufficient daily budget/i);
+
+  // Dual-attestation anti-fraud
+  const secret = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+  const nowMs = 1700000000000;
+  // Valid dual attestation within 60s
+  const validAttest = validateDualAttestation({
+    checkinId: 'chk_101',
+    venueId: 'v_1',
+    userId: 'u_1',
+    userAttestedAtUnixMs: nowMs,
+    venueAttestedAtUnixMs: nowMs + 2000, // 2s delta
+    checkinMethod: 'QR',
+    secretHex: secret,
+  });
+  assert.equal(validAttest.isDualAttested, true);
+  assert.equal(validAttest.fraudFlags.length, 0);
+
+  // Too fast (< 500ms automation trap)
+  const fastAttest = validateDualAttestation({
+    checkinId: 'chk_102',
+    venueId: 'v_1',
+    userId: 'u_1',
+    userAttestedAtUnixMs: nowMs,
+    venueAttestedAtUnixMs: nowMs + 100, // 100ms delta
+    checkinMethod: 'NFC',
+    secretHex: secret,
+  });
+  assert.equal(fastAttest.isDualAttested, false);
+  assert.ok(fastAttest.fraudFlags.includes('SUSPICIOUSLY_FAST_ATTESTATION'));
+
+  // Too slow (> 60s window expired)
+  const slowAttest = validateDualAttestation({
+    checkinId: 'chk_103',
+    venueId: 'v_1',
+    userId: 'u_1',
+    userAttestedAtUnixMs: nowMs,
+    venueAttestedAtUnixMs: nowMs + 65000, // 65s delta
+    checkinMethod: 'QR',
+    secretHex: secret,
+  });
+  assert.equal(slowAttest.isDualAttested, false);
+  assert.ok(slowAttest.fraudFlags.includes('ATTESTATION_TIME_GAP_EXCEEDED'));
+
+  // HMAC generation check
+  const hmac = computeCheckinHmac(secret, 'chk_101', 'v_1', 'u_1', nowMs);
+  assert.equal(typeof hmac, 'string');
+  assert.equal(hmac.length, 64);
+
+  // Budget pacing
+  const pacingFast = calculateBudgetPacing(10000, 8000, 6); // spent 80% by hour 6 (should be 25%)
+  assert.ok(pacingFast.pacingRatio > 1.5);
+  assert.equal(pacingFast.suggestedBidCents, 300); // Throttles bid to min
+
+  const pacingSlow = calculateBudgetPacing(10000, 1000, 12); // spent 10% by hour 12 (should be 50%)
+  assert.ok(pacingSlow.pacingRatio < 0.5);
+  assert.equal(pacingSlow.suggestedBidCents, 1000); // Accelerates bid to max
+});
+
+test('Phase 09: Per-Pod Unit Economics & Metro FinOps Ledger', () => {
+  const revenue = {
+    cpaCheckinRevenueCents: 500, // $5 from 1 venue checkin
+    flarePlusProRataCents: estimateFlarePlusProRata(2, 4), // 2 PLUS users in pod, 4 pods/day
+    sponsoredShowdownCents: 50,
+  };
+  const costs = estimatePodComputeCost(45, 5); // 45m pod, 5 members
+  assert.ok(costs.computeCostCents > 0);
+  assert.ok(costs.livekitSfuCostCents > 0);
+  assert.ok(costs.aiInferenceCostCents > 0);
+
+  const podEcon = calculatePodUnitEconomics('pod_901', 'ATX', revenue, costs);
+  assert.equal(podEcon.podId, 'pod_901');
+  assert.equal(podEcon.metroCode, 'ATX');
+  assert.ok(podEcon.totalRevenueCents > 0);
+  assert.ok(podEcon.totalCostCents > 0);
+  assert.equal(podEcon.netMarginCents, podEcon.totalRevenueCents - podEcon.totalCostCents);
+  assert.equal(podEcon.isMarginPositive, podEcon.netMarginCents > 0);
+
+  // Metro FinOps aggregation
+  const pod2Costs = estimatePodComputeCost(45, 5);
+  const pod2Revenue = { cpaCheckinRevenueCents: 0, flarePlusProRataCents: 0, sponsoredShowdownCents: 0 };
+  const pod2Econ = calculatePodUnitEconomics('pod_902', 'ATX', pod2Revenue, pod2Costs);
+
+  const metroSummary = aggregateMetroFinOps('ATX', [podEcon, pod2Econ]);
+  assert.equal(metroSummary.metroCode, 'ATX');
+  assert.equal(metroSummary.podCount, 2);
+  assert.equal(metroSummary.totalRevenueCents, podEcon.totalRevenueCents);
+  assert.equal(metroSummary.totalCostCents, podEcon.totalCostCents + pod2Econ.totalCostCents);
+  assert.equal(metroSummary.netMarginCents, metroSummary.totalRevenueCents - metroSummary.totalCostCents);
+});
+
 

@@ -19,6 +19,10 @@ import { PrivacyController } from './modules/privacy/privacy.controller.js';
 import { PrivacyService } from './modules/privacy/privacy.service.js';
 import { SerendipityController } from './modules/serendipity/serendipity.controller.js';
 import { SerendipityService } from './modules/serendipity/serendipity.service.js';
+import { BillingController } from './modules/billing/billing.controller.js';
+import { BillingService } from './modules/billing/billing.service.js';
+import { PartnersController } from './modules/partners/partners.controller.js';
+import { PartnersService } from './modules/partners/partners.service.js';
 import { CORE_CONTROL_STORE, type CoreControlStore } from './store/core-store.interface.js';
 import { InMemoryCoreStore } from './store/in-memory-core.store.js';
 import { PostgresCoreStore } from './store/postgres-core.store.js';
@@ -62,6 +66,8 @@ export class CoreApiAppModule {
         PodsController,
         OrbitsController,
         SerendipityController,
+        BillingController,
+        PartnersController,
       ],
       providers: [
         { provide: CORE_API_CONFIG, useValue: config },
@@ -75,6 +81,8 @@ export class CoreApiAppModule {
         PodsService,
         OrbitsService,
         SerendipityService,
+        BillingService,
+        PartnersService,
       ],
       exports: [
         CORE_CONTROL_STORE,
@@ -87,6 +95,8 @@ export class CoreApiAppModule {
         PodsService,
         OrbitsService,
         SerendipityService,
+        BillingService,
+        PartnersService,
       ],
     };
   }
