@@ -1,0 +1,85 @@
+name: flare-full-stack
+
+include:
+  - ./docker-compose.yml
+
+services:
+  core-api:
+    build:
+      context: ../..
+      dockerfile: services/core-api/Dockerfile
+    container_name: flare-core-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      CORE_API_PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER:-flare_admin}:${POSTGRES_PASSWORD:-flare_local_dev_password_change_me}@postgres:5432/${POSTGRES_DB:-flare_enterprise}
+      VALKEY_URL: redis://valkey:6379
+      NATS_URL: nats://nats:4222
+    ports:
+      - "4000:4000"
+
+  ai-worker:
+    build:
+      context: ../..
+      dockerfile: services/ai-worker/Dockerfile
+    container_name: flare-ai-worker
+    restart: unless-stopped
+    depends_on:
+      nats:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      AI_WORKER_PORT: 4200
+      NATS_URL: nats://nats:4222
+    ports:
+      - "4200:4200"
+
+  realtime-go:
+    build:
+      context: ../..
+      dockerfile: services/realtime-go/Dockerfile
+    container_name: flare-realtime-go
+    restart: unless-stopped
+    depends_on:
+      valkey:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    environment:
+      REALTIME_GO_PORT: 4100
+      VALKEY_URL: redis://valkey:6379
+      NATS_URL: nats://nats:4222
+    ports:
+      - "4100:4100"
+
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    container_name: flare-web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      WEB_APP_PORT: 3000
+    ports:
+      - "3000:3000"
+
+  command-center:
+    build:
+      context: ../..
+      dockerfile: apps/command-center/Dockerfile
+    container_name: flare-command-center
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      OVERWATCH_PORT: 3001
+    ports:
+      - "3001:3001"

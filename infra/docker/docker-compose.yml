@@ -118,7 +118,7 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:RELEASE.2025-02-18T16-25-55Z
+    image: minio/minio:latest
     container_name: flare-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -137,7 +137,7 @@ services:
       retries: 10
 
   minio-ephemeral-enforcer:
-    image: minio/mc:RELEASE.2025-02-15T10-36-16Z
+    image: minio/mc:latest
     container_name: flare-minio-enforcer
     restart: unless-stopped
     depends_on:

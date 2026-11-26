@@ -26,6 +26,10 @@
     "proto:gen": "node packages/proto/scripts/generate-contracts.mjs",
     "proto:check": "node packages/proto/scripts/generate-contracts.mjs --check",
     "go:verify": "cd services/realtime-go && go vet ./...",
+    "live": "node scripts/live-stack.mjs",
+    "live:check": "node scripts/live-stack.mjs --check-only",
+    "live:docker": "docker compose -f infra/docker/docker-compose.full.yml up --build -d",
+    "live:docker:down": "docker compose -f infra/docker/docker-compose.full.yml down",
     "infra:up": "docker compose -f infra/docker/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker/docker-compose.yml down",
     "infra:ps": "docker compose -f infra/docker/docker-compose.yml ps"
