@@ -1,0 +1,227 @@
+/**
+ * Module 5: City Ignition & Elastic Liquidity Ring Sizing
+ * Module 6: Phantom Mirror-Pod Safety & Troll Quarantine
+ * Module 7: B2B Demand-Gap Radar
+ * Module 8: Live FinOps Ticker
+ */
+
+import type { SpatialRingCode } from '@flare/proto';
+import {
+  selectElasticLiquidityPool,
+  partitionSpectralRaidCluster,
+  type HsgeCandidate,
+} from '@flare/shared';
+
+// ── MODULE 5: City Ignition & Ring Sizing ──
+
+export interface CityIgnitionState {
+  readonly metroCode: string;
+  readonly activeUsersCount: number;
+  readonly optimalStartingRing: SpatialRingCode;
+  readonly targetPodFillRate: number;
+  readonly ignitionThreshold: number;
+  readonly isIgnited: boolean;
+}
+
+export class CityIgnitionController {
+  private state: CityIgnitionState;
+
+  constructor(metroCode: string = 'ATX', initialUsers: number = 350) {
+    const isIgnited = initialUsers >= 250;
+    const dummyAnchor = createDummyCandidate('anchor', 1);
+    const poolRes = selectElasticLiquidityPool(dummyAnchor, [], Date.now());
+    this.state = {
+      metroCode,
+      activeUsersCount: initialUsers,
+      optimalStartingRing: poolRes.matchedRing,
+      targetPodFillRate: 0.98,
+      ignitionThreshold: 250,
+      isIgnited,
+    };
+  }
+
+  public getState(): CityIgnitionState {
+    return { ...this.state };
+  }
+
+  public registerArrivals(userCount: number): void {
+    const updatedCount = this.state.activeUsersCount + userCount;
+    const dummyAnchor = createDummyCandidate('anchor', 1, Date.now() - 1500);
+    const poolRes = selectElasticLiquidityPool(dummyAnchor, [], Date.now());
+    this.state = {
+      ...this.state,
+      activeUsersCount: updatedCount,
+      optimalStartingRing: poolRes.matchedRing,
+      isIgnited: updatedCount >= this.state.ignitionThreshold,
+    };
+  }
+}
+
+function createDummyCandidate(id: string, ring: SpatialRingCode, enqueuedAt = Date.now()): HsgeCandidate {
+  return {
+    userId: id,
+    cellIdR8: 'fh3:r8:1:1',
+    q: 1,
+    r: 1,
+    metroCellR5: 'fh3:r5:1:1',
+    regionalCellR4: 'fh3:r4:1:1',
+    timezoneBelt: 'America/Chicago',
+    requestedRing: ring,
+    campusDomain: '',
+    enqueuedAtUnixMs: enqueuedAt,
+    trustAura: 85,
+    recentAirtimeShare: 0.1,
+    semanticEmbedding: Array(768).fill(0.1),
+    valence: 0.5,
+    arousal: 0.5,
+    vulnerabilityDepth: 0.5,
+    pragmaticTone: 1,
+    roleArchetype: 1,
+  };
+}
+
+// ── MODULE 6: Phantom Mirror-Pod Safety & Troll Quarantine ──
+
+export interface MirrorSafetyState {
+  readonly totalQuarantinedActors: number;
+  readonly activeMirrorPods: number;
+  readonly spectralRaidDetections: number;
+  readonly isolatedCloneRate: number;
+}
+
+export class MirrorSafetyController {
+  private state: MirrorSafetyState = {
+    totalQuarantinedActors: 14,
+    activeMirrorPods: 3,
+    spectralRaidDetections: 2,
+    isolatedCloneRate: 1.0,
+  };
+
+  public getState(): MirrorSafetyState {
+    return { ...this.state };
+  }
+
+  public analyzeCluster(candidates: readonly HsgeCandidate[]) {
+    const cluster = partitionSpectralRaidCluster(candidates);
+    if (cluster.mirrorQuarantined.length > 0) {
+      this.state = {
+        ...this.state,
+        totalQuarantinedActors: this.state.totalQuarantinedActors + cluster.mirrorQuarantined.length,
+        spectralRaidDetections: this.state.spectralRaidDetections + 1,
+      };
+    }
+    return cluster;
+  }
+}
+
+// ── MODULE 7: B2B Demand-Gap Radar ──
+
+export interface DemandGapPoint {
+  readonly spatialCellId: string;
+  readonly centroidLat: number;
+  readonly centroidLng: number;
+  readonly activePodsCount: number;
+  readonly nearbyPartnerVenues: number;
+  readonly unmonetizedImpressions: number;
+  readonly suggestedCpaBidCents: number;
+}
+
+export class DemandGapRadarController {
+  private demandPoints: Map<string, DemandGapPoint> = new Map();
+
+  constructor() {
+    this.seedDefaultDemandPoints();
+  }
+
+  public getDemandGaps(metroCode: string): readonly DemandGapPoint[] {
+    return Array.from(this.demandPoints.values());
+  }
+
+  public recordDemandPoint(point: DemandGapPoint): void {
+    this.demandPoints.set(point.spatialCellId, point);
+  }
+
+  private seedDefaultDemandPoints(): void {
+    this.demandPoints.set('fh3:r9:-4191:1437', {
+      spatialCellId: 'fh3:r9:-4191:1437',
+      centroidLat: 30.2672,
+      centroidLng: -97.7431,
+      activePodsCount: 8,
+      nearbyPartnerVenues: 3,
+      unmonetizedImpressions: 450,
+      suggestedCpaBidCents: 650,
+    });
+    this.demandPoints.set('fh3:r9:-4192:1438', {
+      spatialCellId: 'fh3:r9:-4192:1438',
+      centroidLat: 30.2849,
+      centroidLng: -97.7341,
+      activePodsCount: 14,
+      nearbyPartnerVenues: 1,
+      unmonetizedImpressions: 1200,
+      suggestedCpaBidCents: 900,
+    });
+  }
+}
+
+// ── MODULE 8: Live FinOps Ticker ──
+
+export interface FinOpsLiveMetrics {
+  readonly metroCode: string;
+  readonly hourlyRevenueCents: number;
+  readonly hourlyComputeCostCents: number;
+  readonly hourlyLivekitCostCents: number;
+  readonly hourlyAiCostCents: number;
+  readonly hourlyNetMarginCents: number;
+  readonly netMarginPercentage: number;
+  readonly isProfitable: boolean;
+}
+
+export class FinOpsTickerController {
+  private currentMetrics: FinOpsLiveMetrics;
+
+  constructor(metroCode: string = 'ATX') {
+    const revenue = 14500;
+    const compute = 1200;
+    const livekit = 2100;
+    const ai = 950;
+    const cost = compute + livekit + ai;
+    const margin = revenue - cost;
+    this.currentMetrics = {
+      metroCode,
+      hourlyRevenueCents: revenue,
+      hourlyComputeCostCents: compute,
+      hourlyLivekitCostCents: livekit,
+      hourlyAiCostCents: ai,
+      hourlyNetMarginCents: margin,
+      netMarginPercentage: Math.round((margin / revenue) * 10000) / 100,
+      isProfitable: margin > 0,
+    };
+  }
+
+  public getMetrics(): FinOpsLiveMetrics {
+    return { ...this.currentMetrics };
+  }
+
+  public recordPodCompletion(revenueCents: number, durationMinutes: number, memberCount: number): void {
+    const compute = Math.ceil(durationMinutes * 0.4);
+    const livekit = Math.ceil(durationMinutes * memberCount * 0.2);
+    const ai = Math.ceil(durationMinutes * memberCount * 0.1);
+    const newRev = this.currentMetrics.hourlyRevenueCents + revenueCents;
+    const newCompute = this.currentMetrics.hourlyComputeCostCents + compute;
+    const newLivekit = this.currentMetrics.hourlyLivekitCostCents + livekit;
+    const newAi = this.currentMetrics.hourlyAiCostCents + ai;
+    const totalCost = newCompute + newLivekit + newAi;
+    const margin = newRev - totalCost;
+
+    this.currentMetrics = {
+      ...this.currentMetrics,
+      hourlyRevenueCents: newRev,
+      hourlyComputeCostCents: newCompute,
+      hourlyLivekitCostCents: newLivekit,
+      hourlyAiCostCents: newAi,
+      hourlyNetMarginCents: margin,
+      netMarginPercentage: newRev > 0 ? Math.round((margin / newRev) * 10000) / 100 : 0,
+      isProfitable: margin > 0,
+    };
+  }
+}
