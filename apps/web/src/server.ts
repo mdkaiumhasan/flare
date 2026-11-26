@@ -1,31 +1,14 @@
 /**
  * FLARE Flagship Consumer Web & B2B Partner Portal Live HTTP Server (:3000)
  *
- * Serves:
- * - GET  /healthz                       -> 200 JSON health check
- * - GET  /api/state                     -> 200 JSON full interactive snapshot across all 7 surfaces
- * - POST /api/theme/toggle              -> 200 JSON toggles Obsidian Carbon Night <-> Alabaster Precision Day
- * - POST /api/theme/set                 -> 200 JSON sets explicit Night or Day theme mode
- * - POST /api/navigate                  -> 200 JSON switches active consumer surface
- * - POST /api/radar/campus-ring         -> 200 JSON toggles .edu Campus Ring filter
- * - POST /api/radar/curiosity-gate      -> 200 JSON locks/unlocks 3-second Mutual Curiosity Gate
- * - POST /api/radar/drop-flare          -> 200 JSON emits Zero-Slop live Flare capsule onto H3 Hex Radar
- * - POST /api/pod/quorum-hold           -> 200 JSON encodes binary FH frame & locks +15m Quorum Resonance
- * - POST /api/pod/message               -> 200 JSON appends kinematics-verified message to 45m Campfire Pod
- * - POST /api/pod/resonate              -> 200 JSON casts Double-Blind Resonate ballot (zero unilateral leak)
- * - POST /api/sync/evaluate             -> 200 JSON evaluates +-5s Soundtrack Synchronicity & Music Twin clusters
- * - POST /api/showdown/vote             -> 200 JSON casts 9:09 PM Showdown vote & updates Golden-Split + JSD
- * - POST /api/showdown/pod-pass/mint    -> 200 JSON mints 60-second single-use App Clip Pod Pass
- * - POST /api/showdown/pod-pass/redeem  -> 200 JSON redeems 60-second single-use App Clip Pod Pass
- * - POST /api/vault/seal                -> 200 JSON seals new AES-256-GCM Constellation Memory capsule
- * - POST /api/vault/open                -> 200 JSON decrypts AES-256-GCM Constellation Memory capsule live
- * - POST /api/vault/shred               -> 200 JSON executes 1-click CCPA/PIPEDA Crypto-Shredding
- * - POST /api/orbits/nominate           -> 200 JSON casts double-blind Inner Orbit nomination
- * - POST /api/orbits/open-door          -> 200 JSON arms 15m rotating Blind Open Door HMAC & Safe-Haven Midpoint
- * - POST /api/orbits/alibi              -> 200 JSON triggers CallKit Alibi rescue call
- * - POST /api/partner/bid               -> 200 JSON updates B2B Partner Cafe CPA bid ($3-$10) with tenant guard
- * - POST /api/partner/checkin           -> 200 JSON simulates Dual-Attested QR check-in vs <500ms bot trap
- * - GET  /                              -> 200 HTML Flagship Zero-Emoji Dual-Polarity Interactive Web Application
+ * Consumer-Grade Social Media UI Architecture (Instagram / Threads / Snapchat Map aesthetic):
+ * - Responsive 3-column desktop layout -> tablet rail -> mobile bottom glass tab bar (<860px)
+ * - Google Fonts ('Plus Jakarta Sans', 'Inter', 'JetBrains Mono')
+ * - Top Stories / Live Nearby Pulse ring bar with gradient avatars & verified badges
+ * - Frosted-glass Mutual Curiosity blur cards, animated voice waveform bars, Messenger-style Pod Chat,
+ *   Spotify-style Music Twin player, Viral 9:09 Showdown Poll cards, Polaroid Memory Vault cards,
+ *   and iOS CallKit Alibi incoming call screen.
+ * - Zero emojis (100% bespoke crisp SVG vector icons), full Dark/Light mode support.
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -60,721 +43,958 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
     initialSync,
   }).replace(/</g, '\\u003c');
 
-  const ssrNavButtons = snapshot.navigation
-    .map(
-      (item) => `<button type="button" class="nav-pill ${item.isActive ? 'active' : ''}" data-surface="${item.id}">
-        <span class="nav-code">${escapeHtml(item.shortCode)}</span>
-        <span class="nav-label">${escapeHtml(item.label)}</span>
-        <span class="nav-meta">${escapeHtml(item.iconPlan.library)}:${escapeHtml(item.iconPlan.componentName)}</span>
-      </button>`,
-    )
-    .join('');
-
   return `<!DOCTYPE html>
 <html lang="en" data-theme="${theme.mode}">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>FLARE — Sovereign Real-Time Human Synchronicity &amp; B2B Partner Exchange</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>FLARE — Real-Time Social Synchronicity</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       ${cssVarsInline}
-      --bg-canvas: ${theme.colors.canvasBase};
-      --bg-elev0: ${theme.colors.surface0};
-      --bg-elev1: ${theme.colors.surface1};
-      --bg-elev2: ${theme.colors.surface2};
-      --bg-elev3: ${theme.colors.surface2};
-      --txt-primary: ${theme.colors.textPrimary};
-      --txt-secondary: ${theme.colors.textSecondary};
-      --txt-muted: ${theme.colors.textTertiary};
-      --bdr-subtle: ${theme.colors.borderSubtle};
-      --bdr-strong: ${theme.colors.borderStrong};
-      --acc-primary: ${theme.colors.accentPrimary};
-      --acc-hover: ${theme.colors.accentPrimary};
-      --acc-telemetry: ${theme.colors.accentTelemetry};
-      --acc-showdown: ${theme.colors.accentShowdown};
-      --st-safe: ${theme.colors.statusSafe};
-      --st-warn: ${theme.colors.statusWarning};
-      --st-danger: ${theme.colors.statusDanger};
-      --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+      --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      --brand-gradient: linear-gradient(135deg, #FF512F 0%, #F09819 50%, #9333EA 100%);
+      --flare-gradient: linear-gradient(135deg, #F95A2C 0%, #FF2E63 100%);
+      --ring-gradient: linear-gradient(45deg, #F95A2C, #F59E0B, #EC4899, #8B5CF6);
     }
 
     html[data-theme="night"] {
-      --bg-canvas: #07090E;
-      --bg-elev0: #0B0E16;
-      --bg-elev1: #111622;
-      --bg-elev2: #171D2C;
-      --bg-elev3: #1F273B;
-      --txt-primary: #F8FAFC;
-      --txt-secondary: #94A3B8;
-      --txt-muted: #64748B;
-      --bdr-subtle: rgba(148, 163, 184, 0.14);
-      --bdr-strong: rgba(148, 163, 184, 0.28);
-      --acc-primary: #F95A2C;
-      --acc-hover: #FF6F43;
-      --acc-telemetry: #0EA5E9;
-      --acc-showdown: #9333EA;
-      --st-safe: #10B981;
-      --st-warn: #F59E0B;
-      --st-danger: #EF4444;
+      --bg-app: #05070B;
+      --bg-surface: #0D111A;
+      --bg-card: #121723;
+      --bg-card-hover: #181F2F;
+      --bg-input: #0A0D14;
+      --bg-glass: rgba(18, 23, 35, 0.82);
+      --txt-1: #F8FAFC;
+      --txt-2: #94A3B8;
+      --txt-3: #64748B;
+      --bdr-1: rgba(255, 255, 255, 0.08);
+      --bdr-2: rgba(255, 255, 255, 0.15);
+      --accent: #F95A2C;
+      --accent-soft: rgba(249, 90, 44, 0.14);
+      --blue: #0EA5E9;
+      --blue-soft: rgba(14, 165, 233, 0.14);
+      --green: #10B981;
+      --green-soft: rgba(16, 185, 129, 0.14);
+      --purple: #A855F7;
+      --purple-soft: rgba(168, 85, 247, 0.14);
+      --danger: #EF4444;
+      --shadow-card: 0 8px 30px rgba(0, 0, 0, 0.35);
+      --shadow-float: 0 20px 50px rgba(0, 0, 0, 0.55);
     }
 
     html[data-theme="day"] {
-      --bg-canvas: #F3F5F8;
-      --bg-elev0: #FFFFFF;
-      --bg-elev1: #F8FAFC;
-      --bg-elev2: #EEF2F6;
-      --bg-elev3: #E2E8F0;
-      --txt-primary: #0F172A;
-      --txt-secondary: #334155;
-      --txt-muted: #64748B;
-      --bdr-subtle: #CBD5E1;
-      --bdr-strong: #94A3B8;
-      --acc-primary: #D9380B;
-      --acc-hover: #B82D06;
-      --acc-telemetry: #0284C7;
-      --acc-showdown: #7E22CE;
-      --st-safe: #059669;
-      --st-warn: #D97706;
-      --st-danger: #DC2626;
+      --bg-app: #F8FAFC;
+      --bg-surface: #FFFFFF;
+      --bg-card: #FFFFFF;
+      --bg-card-hover: #F1F5F9;
+      --bg-input: #F1F5F9;
+      --bg-glass: rgba(255, 255, 255, 0.88);
+      --txt-1: #0F172A;
+      --txt-2: #475569;
+      --txt-3: #94A3B8;
+      --bdr-1: #E2E8F0;
+      --bdr-2: #CBD5E1;
+      --accent: #E04819;
+      --accent-soft: rgba(224, 72, 25, 0.10);
+      --blue: #0284C7;
+      --blue-soft: rgba(2, 132, 199, 0.10);
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.10);
+      --purple: #7E22CE;
+      --purple-soft: rgba(126, 34, 206, 0.10);
+      --danger: #DC2626;
+      --shadow-card: 0 4px 20px rgba(15, 23, 42, 0.05);
+      --shadow-float: 0 16px 40px rgba(15, 23, 42, 0.12);
     }
 
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--bdr-2);
+      border-radius: 999px;
+    }
+
     body {
       margin: 0;
-      background: var(--bg-canvas);
-      color: var(--txt-primary);
+      background: var(--bg-app);
+      color: var(--txt-1);
       font-family: var(--font-sans);
+      font-size: 14px;
       line-height: 1.5;
-      transition: background-color 180ms ease, color 180ms ease;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
     }
 
-    /* Top Enterprise Bar */
-    .top-bar {
+    /* ── TOP MOBILE HEADER (Visible only on <860px) ── */
+    .mobile-topbar {
+      display: none;
       position: sticky;
       top: 0;
-      z-index: 100;
-      background: var(--bg-elev0);
-      border-bottom: 1px solid var(--bdr-subtle);
-      padding: 12px 24px;
-      display: flex;
+      z-index: 90;
+      background: var(--bg-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--bdr-1);
+      padding: 12px 16px;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
     }
 
-    .brand-cluster {
+    /* ── 3-COLUMN SOCIAL MEDIA SHELL (Instagram / Threads Web Architecture) ── */
+    .app-layout {
+      max-width: 1440px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 270px minmax(0, 680px) 360px;
+      justify-content: center;
+      gap: 28px;
+      padding: 0 20px;
+      min-height: 100vh;
+    }
+
+    /* ── LEFT NAVIGATION SIDEBAR ── */
+    .left-sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      padding: 24px 12px 20px 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border-right: 1px solid var(--bdr-1);
+    }
+
+    .brand-header {
       display: flex;
       align-items: center;
       gap: 12px;
+      padding: 0 14px 22px;
     }
 
-    .brand-mark {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, var(--acc-primary), #FF8A4C);
+    .brand-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--flare-gradient);
       display: flex;
       align-items: center;
       justify-content: center;
       color: #FFFFFF;
-      box-shadow: 0 4px 16px rgba(249, 90, 44, 0.28);
+      box-shadow: 0 6px 18px rgba(249, 90, 44, 0.35);
+      flex-shrink: 0;
     }
 
-    .brand-title {
+    .brand-wordmark {
+      font-family: var(--font-display);
+      font-size: 22px;
       font-weight: 800;
-      font-size: 16px;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.03em;
+      background: var(--flare-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
     }
 
-    .brand-sub {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--txt-secondary);
-    }
-
-    .dynamic-island-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      padding: 6px 14px;
-      border-radius: 999px;
-      background: var(--bg-elev2);
-      border: 1px solid var(--bdr-strong);
-      font-family: var(--font-mono);
-      font-size: 11px;
-    }
-
-    .pulse-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--st-safe);
-      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.18);
-    }
-
-    .top-actions {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .badge-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 10px;
-      border-radius: 8px;
-      font-family: var(--font-mono);
+    .brand-tag {
       font-size: 11px;
       font-weight: 600;
-      background: var(--bg-elev1);
-      border: 1px solid var(--bdr-subtle);
-      color: var(--txt-secondary);
+      color: var(--txt-3);
+      display: block;
+      margin-top: -3px;
     }
 
-    .badge-chip.safe {
-      color: var(--st-safe);
-      border-color: rgba(16, 185, 129, 0.35);
-      background: rgba(16, 185, 129, 0.08);
+    .nav-menu {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
 
-    .badge-chip.accent {
-      color: var(--acc-primary);
-      border-color: rgba(249, 90, 44, 0.35);
-      background: rgba(249, 90, 44, 0.08);
-    }
-
-    .badge-chip.telemetry {
-      color: var(--acc-telemetry);
-      border-color: rgba(14, 165, 233, 0.35);
-      background: rgba(14, 165, 233, 0.08);
-    }
-
-    .theme-switch {
-      display: inline-flex;
-      background: var(--bg-elev2);
-      padding: 3px;
-      border-radius: 10px;
-      border: 1px solid var(--bdr-subtle);
-    }
-
-    .theme-btn {
+    .nav-item {
+      width: 100%;
       border: none;
       background: transparent;
-      color: var(--txt-secondary);
-      padding: 6px 12px;
-      border-radius: 7px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .theme-btn.active {
-      background: var(--acc-primary);
-      color: #FFFFFF;
-    }
-
-    /* 7-Surface Navigation Rail */
-    .surface-rail {
-      background: var(--bg-elev1);
-      border-bottom: 1px solid var(--bdr-subtle);
-      padding: 10px 24px;
-      display: flex;
-      gap: 8px;
-      overflow-x: auto;
-    }
-
-    .nav-pill {
-      border: 1px solid var(--bdr-subtle);
-      background: var(--bg-elev0);
-      color: var(--txt-secondary);
-      padding: 8px 14px;
-      border-radius: 10px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
+      color: var(--txt-2);
+      padding: 12px 14px;
+      border-radius: 14px;
       font-family: var(--font-sans);
-      font-size: 12px;
-      font-weight: 700;
-      white-space: nowrap;
-      transition: all 140ms ease;
-    }
-
-    .nav-pill:hover {
-      border-color: var(--bdr-strong);
-      color: var(--txt-primary);
-    }
-
-    .nav-pill.active {
-      background: var(--bg-elev2);
-      color: var(--txt-primary);
-      border-color: var(--acc-primary);
-      box-shadow: 0 0 0 1px var(--acc-primary);
-    }
-
-    .nav-code {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      padding: 2px 6px;
-      border-radius: 5px;
-      background: rgba(249, 90, 44, 0.14);
-      color: var(--acc-primary);
-    }
-
-    .nav-meta {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--txt-muted);
-    }
-
-    /* Main Workspace Grid */
-    .workspace-shell {
-      max-width: 1560px;
-      margin: 0 auto;
-      padding: 20px 24px 48px;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 390px;
-      gap: 22px;
-      align-items: start;
-    }
-
-    @media (max-width: 1120px) {
-      .workspace-shell {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .panel-card {
-      background: var(--bg-elev1);
-      border: 1px solid var(--bdr-subtle);
-      border-radius: 16px;
-      padding: 20px;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
-    }
-
-    .panel-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 16px;
-      padding-bottom: 14px;
-      margin-bottom: 18px;
-      border-bottom: 1px solid var(--bdr-subtle);
-      flex-wrap: wrap;
-    }
-
-    .panel-title {
-      margin: 0;
-      font-size: 19px;
-      font-weight: 800;
-      letter-spacing: -0.02em;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 10px;
-    }
-
-    .panel-subtitle {
-      margin: 4px 0 0;
-      font-size: 13px;
-      color: var(--txt-secondary);
-    }
-
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-      gap: 16px;
-    }
-
-    .grid-3 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
       gap: 14px;
+      text-align: left;
+      transition: all 160ms cubic-bezier(0.16, 1, 0.3, 1);
+      position: relative;
     }
 
-    .sub-card {
-      background: var(--bg-elev0);
-      border: 1px solid var(--bdr-subtle);
-      border-radius: 12px;
-      padding: 15px;
+    .nav-item:hover {
+      background: var(--bg-card-hover);
+      color: var(--txt-1);
+      transform: translateX(2px);
     }
 
-    .sub-card-title {
-      font-size: 13px;
+    .nav-item.active {
+      background: var(--accent-soft);
+      color: var(--accent);
       font-weight: 700;
-      margin: 0 0 8px;
+    }
+
+    .nav-item .nav-icon {
+      width: 22px;
+      height: 22px;
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .mono-val {
-      font-family: var(--font-mono);
-      font-size: 12px;
-    }
-
-    .btn {
-      border: 1px solid var(--bdr-strong);
-      background: var(--bg-elev2);
-      color: var(--txt-primary);
-      padding: 9px 15px;
-      border-radius: 9px;
-      font-family: var(--font-sans);
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      transition: all 140ms ease;
+      flex-shrink: 0;
     }
 
-    .btn:hover {
-      border-color: var(--acc-primary);
-    }
-
-    .btn-primary {
-      background: var(--acc-primary);
-      border-color: var(--acc-primary);
-      color: #FFFFFF;
-    }
-
-    .btn-primary:hover {
-      background: var(--acc-hover);
-    }
-
-    .btn-safe {
-      background: rgba(16, 185, 129, 0.14);
-      border-color: var(--st-safe);
-      color: var(--st-safe);
-    }
-
-    .btn-danger {
-      background: rgba(239, 68, 68, 0.14);
-      border-color: var(--st-danger);
-      color: var(--st-danger);
-    }
-
-    .btn-telemetry {
-      background: rgba(14, 165, 233, 0.14);
-      border-color: var(--acc-telemetry);
-      color: var(--acc-telemetry);
-    }
-
-    .input-field, .select-field, .textarea-field {
-      width: 100%;
-      background: var(--bg-elev1);
-      border: 1px solid var(--bdr-strong);
-      color: var(--txt-primary);
-      padding: 9px 12px;
-      border-radius: 8px;
-      font-family: var(--font-sans);
-      font-size: 13px;
-    }
-
-    .textarea-field {
-      min-height: 70px;
-      resize: vertical;
-    }
-
-    .field-label {
-      display: block;
-      font-family: var(--font-mono);
+    .nav-badge {
+      margin-left: auto;
       font-size: 11px;
-      color: var(--txt-secondary);
-      margin-bottom: 5px;
-      text-transform: uppercase;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--bg-card);
+      color: var(--txt-2);
+      border: 1px solid var(--bdr-1);
     }
 
-    /* Radar Canvas Box */
-    .radar-stage {
+    .nav-item.active .nav-badge {
+      background: var(--accent);
+      color: #FFFFFF;
+      border-color: var(--accent);
+    }
+
+    .user-profile-mini {
+      margin-top: auto;
+      padding: 12px;
+      border-radius: 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-1);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: var(--shadow-card);
+    }
+
+    /* ── AVATARS & STORY RINGS ── */
+    .avatar-ring {
+      padding: 2.5px;
+      border-radius: 50%;
+      background: var(--ring-gradient);
+      display: inline-flex;
       position: relative;
-      background: radial-gradient(circle at 50% 50%, rgba(249, 90, 44, 0.10), transparent 72%), var(--bg-elev0);
-      border: 1px solid var(--bdr-subtle);
-      border-radius: 14px;
-      padding: 14px;
+      flex-shrink: 0;
+    }
+
+    .avatar-ring.campus {
+      background: linear-gradient(135deg, #0EA5E9, #38BDF8);
+    }
+
+    .avatar-ring.safe {
+      background: linear-gradient(135deg, #10B981, #34D399);
+    }
+
+    .avatar-circle {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: var(--bg-card);
+      border: 2px solid var(--bg-surface);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 14px;
+      color: #FFFFFF;
+      user-select: none;
+    }
+
+    .avatar-circle.sm { width: 34px; height: 34px; font-size: 12px; }
+    .avatar-circle.lg { width: 54px; height: 54px; font-size: 17px; }
+
+    .status-dot {
+      position: absolute;
+      bottom: 1px;
+      right: 1px;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--green);
+      border: 2px solid var(--bg-surface);
+    }
+
+    /* ── CENTER FEED COLUMN ── */
+    .center-column {
+      padding: 20px 0 96px;
+      min-width: 0;
+    }
+
+    /* Stories / Nearby Live Pulse Strip */
+    .stories-strip {
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-1);
+      border-radius: 20px;
+      padding: 14px 16px;
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      overflow-x: auto;
+      box-shadow: var(--shadow-card);
+    }
+
+    .story-node {
       display: flex;
       flex-direction: column;
       align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+      background: none;
+      border: none;
+      color: var(--txt-1);
+      padding: 0;
+    }
+
+    .story-node:hover .avatar-ring {
+      transform: scale(1.05);
+      transition: transform 150ms ease;
+    }
+
+    .story-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--txt-2);
+      max-width: 68px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Social Cards */
+    .social-card {
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-1);
+      border-radius: 22px;
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow-card);
+      transition: border-color 160ms ease;
+    }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .author-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .author-name {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .author-meta {
+      font-size: 12px;
+      color: var(--txt-2);
+    }
+
+    /* Pills & Badges */
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+
+    .pill.accent { background: var(--accent-soft); color: var(--accent); }
+    .pill.blue { background: var(--blue-soft); color: var(--blue); }
+    .pill.green { background: var(--green-soft); color: var(--green); }
+    .pill.purple { background: var(--purple-soft); color: var(--purple); }
+    .pill.neutral { background: var(--bg-input); color: var(--txt-2); border-color: var(--bdr-1); }
+
+    /* Buttons */
+    .btn {
+      border: 1px solid var(--bdr-2);
+      background: var(--bg-surface);
+      color: var(--txt-1);
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 150ms ease;
+    }
+
+    .btn:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--txt-3);
+    }
+
+    .btn-brand {
+      background: var(--flare-gradient);
+      border: none;
+      color: #FFFFFF;
+      font-weight: 700;
+      box-shadow: 0 4px 14px rgba(249, 90, 44, 0.30);
+    }
+
+    .btn-brand:hover {
+      opacity: 0.94;
+      transform: translateY(-1px);
+    }
+
+    .btn-green {
+      background: var(--green-soft);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .btn-blue {
+      background: var(--blue-soft);
+      border-color: rgba(14, 165, 233, 0.35);
+      color: var(--blue);
+      font-weight: 700;
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: var(--danger);
+      font-weight: 700;
+    }
+
+    .btn-sm {
+      padding: 7px 12px;
+      font-size: 12px;
+      border-radius: 10px;
+    }
+
+    /* Inputs */
+    .input-modern, .select-modern, .textarea-modern {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--bdr-1);
+      color: var(--txt-1);
+      padding: 11px 14px;
+      border-radius: 14px;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      transition: border-color 150ms ease;
+    }
+
+    .input-modern:focus, .select-modern:focus, .textarea-modern:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .textarea-modern {
+      min-height: 68px;
+      resize: vertical;
+    }
+
+    /* Audio Waveform Visualizer */
+    .waveform-bar {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 28px;
+      padding: 6px 12px;
+      border-radius: 12px;
+      background: var(--bg-input);
+      margin: 10px 0;
+    }
+
+    .wave-stick {
+      width: 3px;
+      border-radius: 99px;
+      background: var(--accent);
+      opacity: 0.75;
+    }
+
+    /* Curiosity Frosted Blur Overlay */
+    .curiosity-blur-box {
+      position: relative;
+      border-radius: 16px;
+      padding: 16px;
+      background: var(--bg-input);
+      border: 1px dashed var(--bdr-2);
+      overflow: hidden;
+    }
+
+    .curiosity-blur-text {
+      filter: blur(5px);
+      user-select: none;
+      opacity: 0.55;
+    }
+
+    /* Right Context Sidebar */
+    .right-sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      padding: 20px 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .widget-card {
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-1);
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .widget-title {
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 800;
+      margin: 0 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Radar Stage */
+    .radar-map-card {
+      position: relative;
+      border-radius: 20px;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 50%, rgba(249, 90, 44, 0.14), transparent 70%), var(--bg-input);
+      border: 1px solid var(--bdr-1);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px;
+      margin-bottom: 16px;
     }
 
     #hexRadarCanvas {
       width: 100%;
-      max-width: 480px;
-      height: 300px;
-      border-radius: 10px;
-      background: rgba(7, 9, 14, 0.45);
-      border: 1px solid var(--bdr-subtle);
+      max-width: 580px;
+      height: 250px;
+      border-radius: 14px;
     }
 
-    html[data-theme="day"] #hexRadarCanvas {
-      background: #E2E8F0;
-    }
-
-    /* Campfire Pod Table */
-    .seat-grid {
+    /* Campfire Audio Circle */
+    .campfire-circle-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .participant-tile {
+      background: var(--bg-input);
+      border: 1px solid var(--bdr-1);
+      border-radius: 18px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
       gap: 12px;
+      transition: all 160ms ease;
     }
 
-    .seat-card {
-      padding: 14px;
-      border-radius: 12px;
-      background: var(--bg-elev0);
-      border: 1px solid var(--bdr-subtle);
+    .participant-tile.speaking {
+      border-color: var(--green);
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.3);
+    }
+
+    .participant-tile.mutual {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    /* Messenger Chat Stream */
+    .dm-stream {
       display: flex;
       flex-direction: column;
-      gap: 8px;
-    }
-
-    .seat-card.speaking {
-      border-color: var(--st-safe);
-      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35);
-    }
-
-    .seat-card.mutual {
-      border-color: var(--acc-primary);
-      background: rgba(249, 90, 44, 0.06);
-    }
-
-    .chat-box {
-      max-height: 220px;
+      gap: 10px;
+      max-height: 260px;
       overflow-y: auto;
+      padding: 14px;
+      border-radius: 16px;
+      background: var(--bg-input);
+      border: 1px solid var(--bdr-1);
+      margin-bottom: 12px;
+    }
+
+    .dm-bubble {
+      max-width: 85%;
+      padding: 10px 14px;
+      border-radius: 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-1);
+      font-size: 13.5px;
+    }
+
+    .dm-bubble.mine {
+      align-self: flex-end;
+      background: var(--flare-gradient);
+      color: #FFFFFF;
+      border: none;
+    }
+
+    /* Mobile Bottom Tab Bar */
+    .mobile-bottom-nav {
+      display: none;
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      background: var(--bg-glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-top: 1px solid var(--bdr-1);
+      padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+      justify-content: space-around;
+      align-items: center;
+    }
+
+    .mob-tab {
+      border: none;
+      background: transparent;
+      color: var(--txt-2);
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      padding: 10px;
+      align-items: center;
+      gap: 3px;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 4px 8px;
       border-radius: 10px;
-      background: var(--bg-elev1);
-      border: 1px solid var(--bdr-subtle);
     }
 
-    .chat-bubble {
-      padding: 9px 12px;
-      border-radius: 9px;
-      background: var(--bg-elev0);
-      border: 1px solid var(--bdr-subtle);
-      font-size: 13px;
+    .mob-tab.active {
+      color: var(--accent);
+      font-weight: 700;
     }
 
-    .progress-track {
-      width: 100%;
-      height: 12px;
-      border-radius: 999px;
-      background: var(--bg-elev2);
-      overflow: hidden;
-      display: flex;
-      border: 1px solid var(--bdr-subtle);
-    }
-
-    .progress-fill-a {
-      background: linear-gradient(90deg, var(--acc-primary), #FB923C);
-      height: 100%;
-      transition: width 240ms ease;
-    }
-
-    .progress-fill-b {
-      background: linear-gradient(90deg, var(--acc-telemetry), var(--acc-showdown));
-      height: 100%;
-      transition: width 240ms ease;
-    }
-
-    .code-box {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      background: var(--bg-elev0);
-      border: 1px solid var(--bdr-subtle);
-      padding: 10px 12px;
-      border-radius: 8px;
-      color: var(--acc-telemetry);
-      overflow-x: auto;
-      word-break: break-all;
-    }
-
-    .toast-banner {
-      margin-bottom: 14px;
-      padding: 10px 14px;
-      border-radius: 10px;
-      border: 1px solid var(--acc-telemetry);
-      background: rgba(14, 165, 233, 0.10);
-      font-family: var(--font-mono);
-      font-size: 12px;
+    /* Toast Notification */
+    .floating-toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 200;
+      background: var(--bg-card);
+      color: var(--txt-1);
+      border: 1px solid var(--accent);
+      border-radius: 14px;
+      padding: 12px 18px;
+      box-shadow: var(--shadow-float);
       display: none;
       align-items: center;
-      justify-content: space-between;
-      gap: 10px;
+      gap: 12px;
+      font-weight: 600;
+      font-size: 13px;
+      max-width: 420px;
     }
 
-    .toast-banner.visible {
+    .floating-toast.visible {
       display: flex;
     }
 
-    .toast-banner.error {
-      border-color: var(--st-danger);
-      background: rgba(239, 68, 68, 0.12);
-      color: var(--st-danger);
+    /* ── RESPONSIVE BREAKPOINTS ── */
+    @media (max-width: 1180px) {
+      .app-layout {
+        grid-template-columns: 240px minmax(0, 1fr);
+      }
+      .right-sidebar {
+        display: none;
+      }
     }
 
-    table.data-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12px;
-    }
-
-    table.data-table th, table.data-table td {
-      padding: 10px;
-      border-bottom: 1px solid var(--bdr-subtle);
-      text-align: left;
-    }
-
-    table.data-table th {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--txt-secondary);
-      background: var(--bg-elev2);
+    @media (max-width: 860px) {
+      .mobile-topbar {
+        display: flex;
+      }
+      .app-layout {
+        grid-template-columns: 1fr;
+        padding: 0 12px;
+      }
+      .left-sidebar {
+        display: none;
+      }
+      .mobile-bottom-nav {
+        display: flex;
+      }
+      .campfire-circle-grid {
+        grid-template-columns: 1fr;
+      }
+      .floating-toast {
+        bottom: 76px;
+        left: 14px;
+        right: 14px;
+        max-width: none;
+      }
     }
   </style>
 </head>
 <body>
-  <!-- TOP SOVEREIGN BAR -->
-  <header class="top-bar">
-    <div class="brand-cluster">
-      <div class="brand-mark">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"></polygon>
+  <!-- MOBILE STICKY TOPBAR (<860px) -->
+  <header class="mobile-topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <div class="brand-logo" style="width:32px;height:32px;border-radius:9px;">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M12 2L19 7V17L12 22L5 17V7L12 2Z"></path>
           <circle cx="12" cy="12" r="3"></circle>
         </svg>
       </div>
-      <div>
-        <div class="brand-title">FLARE CONSUMER WEB &amp; B2B EXCHANGE</div>
-        <div class="brand-sub">SOVEREIGN SPATIAL SYNCHRONICITY ENGINE • ZERO-EMOJI VECTOR ARCHITECTURE</div>
-      </div>
+      <span class="brand-wordmark" style="font-size:19px;">flare</span>
     </div>
-
-    <div class="dynamic-island-pill" id="dynamicIslandBar">
-      <span class="pulse-dot"></span>
-      <span id="islandStatusText">H3 HEX CELL fh3:r9:-4191:1437 • POD TTL 44:12 • 9:09 SHOWDOWN ARMED</span>
-    </div>
-
-    <div class="top-actions">
-      <span class="badge-chip safe" id="a11yBadge">
-        WCAG ${a11y.primaryTextContrast}:1 (${a11y.passesWcagAa ? 'AAA PASS' : 'AA'})
-      </span>
-      <span class="badge-chip accent" id="sessionBadge">
-        ${escapeHtml(snapshot.session?.displayName ?? 'Patron Vance')} • AURA ${snapshot.session?.trustAura ?? 92} • ${snapshot.session?.tier ?? 'PLUS'}
-      </span>
-      <div class="theme-switch" role="group" aria-label="Polarity Theme Switcher">
-        <button type="button" class="theme-btn ${theme.mode === 'night' ? 'active' : ''}" id="btnThemeNight" onclick="window.flareApp.setTheme('night')">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-          Obsidian Night
-        </button>
-        <button type="button" class="theme-btn ${theme.mode === 'day' ? 'active' : ''}" id="btnThemeDay" onclick="window.flareApp.setTheme('day')">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line></svg>
-          Alabaster Day
-        </button>
-      </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span class="pill green">44:12 Pod</span>
+      <button type="button" class="btn btn-sm" onclick="window.flareApp.toggleTheme()">
+        <span id="mobThemeLabel">${theme.mode === 'night' ? 'Day' : 'Night'}</span>
+      </button>
     </div>
   </header>
 
-  <!-- 7-SURFACE NAVIGATION RAIL -->
-  <nav class="surface-rail" id="surfaceNavRail" aria-label="Consumer and Partner Surfaces">
-    ${ssrNavButtons}
-  </nav>
-
-  <!-- MAIN WORKSPACE + RIGHT TELEMETRY INSPECTOR -->
-  <main class="workspace-shell">
-    <section>
-      <div id="actionToast" class="toast-banner">
-        <span id="actionToastText">Ready</span>
-        <button type="button" class="btn" style="padding:3px 8px;font-size:10px;" onclick="window.flareApp.hideToast()">DISMISS</button>
-      </div>
-      <div id="activeSurfaceMount" class="panel-card">
-        <!-- Populated dynamically and SSR-hydrated -->
-        <div class="panel-header">
-          <div>
-            <h1 class="panel-title">FLARE Interactive Surface Engine</h1>
-            <p class="panel-subtitle">Theme: <strong>${escapeHtml(theme.id)}</strong> | WCAG Primary Contrast: <strong>${a11y.primaryTextContrast}:1</strong></p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- RIGHT ARCHITECTURAL & CRYPTOGRAPHIC INSPECTOR -->
-    <aside class="panel-card" aria-label="Live Cryptographic and Spatial Telemetry">
-      <div class="panel-header" style="margin-bottom:14px;padding-bottom:10px;">
-        <div>
-          <h2 class="panel-title" style="font-size:15px;">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--acc-telemetry)" stroke-width="1.8">
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+  <!-- 3-COLUMN DESKTOP / 1-COLUMN MOBILE SHELL -->
+  <div class="app-layout">
+    <!-- LEFT NAVIGATION BAR (Instagram / Threads Web Style) -->
+    <aside class="left-sidebar" aria-label="Primary Social Navigation">
+      <div>
+        <div class="brand-header">
+          <div class="brand-logo">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M12 2L19 7V17L12 22L5 17V7L12 2Z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
             </svg>
-            LIVE PROTOCOL INSPECTOR
-          </h2>
-          <p class="panel-subtitle" style="font-size:11px;">Real-time server proof from @flare/shared &amp; @flare/ui-tokens</p>
+          </div>
+          <div>
+            <span class="brand-wordmark">flare</span>
+            <span class="brand-tag">Real-Life Synchronicity</span>
+          </div>
         </div>
+
+        <nav class="nav-menu" id="desktopNavMenu">
+          <!-- Populated dynamically with clean social icons & labels -->
+        </nav>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:12px;">
-        <div class="sub-card">
-          <div class="sub-card-title">
-            <span>H3 Spatial Privacy Cell (k-Ring=7)</span>
-            <span class="badge-chip safe">120m FUZZED</span>
-          </div>
-          <div class="code-box" id="inspectorHexCell">${escapeHtml(snapshot.radar.centerCell.cellId)}</div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <!-- Theme Toggle Pill -->
+        <div style="display:flex;background:var(--bg-card);padding:4px;border-radius:14px;border:1px solid var(--bdr-1);">
+          <button type="button" id="btnThemeNight" class="btn btn-sm" style="flex:1;border:none;background:${theme.mode === 'night' ? 'var(--accent)' : 'transparent'};color:${theme.mode === 'night' ? '#FFF' : 'var(--txt-2)'};" onclick="window.flareApp.setTheme('night')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+            Dark
+          </button>
+          <button type="button" id="btnThemeDay" class="btn btn-sm" style="flex:1;border:none;background:${theme.mode === 'day' ? 'var(--accent)' : 'transparent'};color:${theme.mode === 'day' ? '#FFF' : 'var(--txt-2)'};" onclick="window.flareApp.setTheme('day')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line></svg>
+            Light
+          </button>
         </div>
 
-        <div class="sub-card">
-          <div class="sub-card-title">
-            <span>Binary Quorum Frame (FH 0x46 0x48)</span>
-            <span class="badge-chip telemetry" id="inspectorQuorumBadge">${snapshot.pod.quorumLocked ? '+15M LOCKED' : '60HZ READY'}</span>
+        <!-- Logged-In User Profile Card -->
+        <div class="user-profile-mini">
+          <div class="avatar-ring">
+            <div class="avatar-circle sm" style="background:linear-gradient(135deg,#F95A2C,#9333EA);">PV</div>
+            <span class="status-dot"></span>
           </div>
-          <div class="code-box" id="inspectorBinaryHex">${escapeHtml(snapshot.pod.lastBinaryHeartbeatHex)}</div>
-        </div>
-
-        <div class="sub-card">
-          <div class="sub-card-title">
-            <span>AES-256-GCM Vault Master DEK</span>
-            <span class="badge-chip ${snapshot.vault.isCryptoShredded ? 'accent' : 'safe'}" id="inspectorVaultBadge">${snapshot.vault.isCryptoShredded ? 'SHREDDED' : 'SEALED'}</span>
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              ${escapeHtml(snapshot.session?.displayName ?? 'Patron Vance')}
+            </div>
+            <div style="font-size:11px;color:var(--txt-2);">
+              @patron.utexas • Aura ${snapshot.session?.trustAura ?? 92}
+            </div>
           </div>
-          <div class="code-box" id="inspectorVaultSalt">${escapeHtml(snapshot.vault.saltFingerprint)}</div>
-        </div>
-
-        <div class="sub-card">
-          <div class="sub-card-title">
-            <span>B2B Third-Place Safe-Haven CPA Exchange</span>
-            <span class="badge-chip accent">$3.00 - $10.00</span>
-          </div>
-          <table class="data-table">
-            <thead>
-              <tr><th>Venue</th><th>Metro</th><th>CPA</th><th>Spend</th></tr>
-            </thead>
-            <tbody id="inspectorVenueTable">
-              ${snapshot.partnerPortal.venues
-                .map(
-                  (v) => `<tr>
-                    <td>${escapeHtml(v.venueName)}</td>
-                    <td>${escapeHtml(v.metroCode)}</td>
-                    <td>$${(v.cpaBidCents / 100).toFixed(2)}</td>
-                    <td>$${(v.dailySpentCents / 100).toFixed(0)}/$${(v.dailyBudgetCents / 100).toFixed(0)}</td>
-                  </tr>`,
-                )
-                .join('')}
-            </tbody>
-          </table>
+          <span class="pill accent">PLUS</span>
         </div>
       </div>
     </aside>
-  </main>
+
+    <!-- CENTER SOCIAL FEED & INTERACTIVE SURFACE -->
+    <main class="center-column">
+      <!-- STORIES / NEARBY LIVE PULSE BAR -->
+      <section class="stories-strip" aria-label="Nearby Live Stories and Pulses">
+        <button type="button" class="story-node" onclick="window.flareApp.navigate('radar')">
+          <div class="avatar-ring">
+            <div class="avatar-circle" style="background:linear-gradient(135deg,#F95A2C,#FB923C);">+</div>
+          </div>
+          <span class="story-label">Drop Flare</span>
+        </button>
+
+        <button type="button" class="story-node" onclick="window.flareApp.navigate('pod-room')">
+          <div class="avatar-ring">
+            <div class="avatar-circle" style="background:linear-gradient(135deg,#EC4899,#8B5CF6);">ML</div>
+            <span class="status-dot"></span>
+          </div>
+          <span class="story-label">Maya Lin</span>
+        </button>
+
+        <button type="button" class="story-node" onclick="window.flareApp.navigate('pod-room')">
+          <div class="avatar-ring safe">
+            <div class="avatar-circle" style="background:linear-gradient(135deg,#10B981,#059669);">LP</div>
+            <span class="status-dot"></span>
+          </div>
+          <span class="story-label">Leo Patel</span>
+        </button>
+
+        <button type="button" class="story-node" onclick="window.flareApp.navigate('soundtrack-sync')">
+          <div class="avatar-ring">
+            <div class="avatar-circle" style="background:linear-gradient(135deg,#6366F1,#A855F7);">SV</div>
+          </div>
+          <span class="story-label">Sara • Music</span>
+        </button>
+
+        <button type="button" class="story-node" onclick="window.flareApp.toggleCampusRing()">
+          <div class="avatar-ring campus">
+            <div class="avatar-circle" style="background:linear-gradient(135deg,#0284C7,#38BDF8);">UT</div>
+          </div>
+          <span class="story-label">UT .edu Ring</span>
+        </button>
+
+        <button type="button" class="story-node" onclick="window.flareApp.navigate('showdown')">
+          <div class="avatar-ring">
+            <div class="avatar-circle" style="background:linear-gradient(135deg,#9333EA,#EC4899);">9:09</div>
+          </div>
+          <span class="story-label">Showdown</span>
+        </button>
+
+        <button type="button" class="story-node" onclick="window.flareApp.navigate('partner-portal')">
+          <div class="avatar-ring safe">
+            <div class="avatar-circle" style="background:linear-gradient(135deg,#0D9488,#10B981);">HC</div>
+          </div>
+          <span class="story-label">Halcyon 4th</span>
+        </button>
+      </section>
+
+      <!-- DYNAMIC SURFACE MOUNT -->
+      <div id="activeSurfaceMount">
+        <!-- Populated dynamically and SSR-hydrated -->
+        <div class="social-card">
+          <h2>FLARE CONSUMER WEB &amp; B2B EXCHANGE</h2>
+          <p>Theme: <strong>${escapeHtml(theme.id)}</strong> | WCAG Primary Contrast: <strong>${a11y.primaryTextContrast}:1</strong></p>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT SOCIAL CONTEXT & SAFE-HAVEN SIDEBAR -->
+    <aside class="right-sidebar" aria-label="Live Pod Status and Nearby Safe Havens">
+      <!-- Active Campfire Pod Live Widget -->
+      <div class="widget-card" style="background:linear-gradient(145deg, var(--bg-card), var(--accent-soft));">
+        <div class="widget-title">
+          <span>Active Campfire Pod</span>
+          <span class="pill green" id="rightPodTtlBadge">44:12 left</span>
+        </div>
+        <div style="font-weight:700;font-size:15px;margin-bottom:4px;">4th St Espresso &amp; Builders</div>
+        <div style="font-size:12.5px;color:var(--txt-2);margin-bottom:14px;">
+          Maya Lin, Leo Patel, Sara Vance &amp; You
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-brand btn-sm" style="flex:1;" onclick="window.flareApp.navigate('pod-room')">
+            Open Pod Room
+          </button>
+          <button type="button" class="btn btn-sm" onclick="window.flareApp.triggerQuorumHold()">
+            +15m Lock
+          </button>
+        </div>
+      </div>
+
+      <!-- Nearby Verified Third-Place Cafes -->
+      <div class="widget-card">
+        <div class="widget-title">
+          <span>Verified Safe-Haven Cafes</span>
+          <span class="pill accent">Live Perks</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;" id="rightVenuesList">
+          ${snapshot.partnerPortal.venues
+            .map(
+              (v) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                <div style="min-width:0;">
+                  <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(v.venueName)}</div>
+                  <div style="font-size:11.5px;color:var(--txt-2);">${escapeHtml(v.metroCode)} • ${v.totalCheckins} verified check-ins</div>
+                </div>
+                <span class="pill green">$${(v.cpaBidCents / 100).toFixed(2)}</span>
+              </div>`,
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <!-- Privacy & Cryptographic Shield Card -->
+      <div class="widget-card">
+        <div class="widget-title">
+          <span>Privacy &amp; Safety Shield</span>
+          <span class="pill blue" id="a11yBadge">WCAG ${a11y.primaryTextContrast}:1</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--txt-2);">
+          <div style="display:flex;justify-content:space-between;">
+            <span>Location Fuzzing</span>
+            <strong style="color:var(--green);">120m H3 Hex Shield</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span>Memory Vault</span>
+            <strong id="inspectorVaultBadge" style="color:var(--txt-1);">${snapshot.vault.isCryptoShredded ? 'Shredded' : 'AES-256-GCM'}</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span>Quorum Heartbeat</span>
+            <strong id="inspectorQuorumBadge" style="color:var(--blue);">${snapshot.pod.quorumLocked ? '+15m Locked' : '60Hz Active'}</strong>
+          </div>
+        </div>
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bdr-1);display:flex;gap:8px;">
+          <button type="button" class="btn btn-sm" style="flex:1;" onclick="window.flareApp.triggerAlibi('MOM')">
+            Alibi Rescue Call
+          </button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- MOBILE GLASS BOTTOM NAVIGATION BAR (<860px) -->
+  <nav class="mobile-bottom-nav" id="mobileNavBar" aria-label="Mobile Navigation"></nav>
+
+  <!-- FLOATING FEEDBACK TOAST -->
+  <div id="actionToast" class="floating-toast">
+    <span id="actionToastText">Ready</span>
+    <button type="button" class="btn btn-sm" style="padding:4px 8px;" onclick="window.flareApp.hideToast()">OK</button>
+  </div>
 
   <script>
     window.__FLARE_INITIAL_STATE__ = ${initialPayloadJson};
@@ -787,6 +1007,58 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
       let partnerCallerMode = 'usr_patron_01';
       let radarAnimFrame = null;
       let radarPulsePhase = 0;
+
+      const NAV_ITEMS = [
+        {
+          id: 'radar',
+          label: 'Explore Radar',
+          mobLabel: 'Explore',
+          badge: '3 Live',
+          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>',
+        },
+        {
+          id: 'pod-room',
+          label: 'Campfire Pod',
+          mobLabel: 'Pod',
+          badge: '44:12',
+          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>',
+        },
+        {
+          id: 'soundtrack-sync',
+          label: 'Music Twins',
+          mobLabel: 'Music',
+          badge: '+-5s',
+          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>',
+        },
+        {
+          id: 'showdown',
+          label: '9:09 Showdown',
+          mobLabel: '9:09',
+          badge: 'Live',
+          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>',
+        },
+        {
+          id: 'constellation',
+          label: 'Memory Vault',
+          mobLabel: 'Vault',
+          badge: 'E2EE',
+          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>',
+        },
+        {
+          id: 'orbits',
+          label: 'Inner Orbits',
+          mobLabel: 'Orbits',
+          badge: '15/150',
+          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><circle cx="12" cy="12" r="8" stroke-dasharray="4 4"></circle><circle cx="12" cy="12" r="11"></circle></svg>',
+        },
+        {
+          id: 'partner-portal',
+          label: 'Partner Cafes',
+          mobLabel: 'Cafes',
+          badge: 'B2B',
+          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path><line x1="6" y1="1" x2="6" y2="4"></line><line x1="10" y1="1" x2="10" y2="4"></line><line x1="14" y1="1" x2="14" y2="4"></line></svg>',
+        },
+      ];
 
       function esc(str) {
         return String(str == null ? '' : str)
@@ -802,17 +1074,29 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
         return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
       }
 
-      function showToast(msg, isError) {
+      function initials(name) {
+        return String(name || 'FL')
+          .split(' ')
+          .map(function(p) { return p[0] || ''; })
+          .join('')
+          .slice(0, 2)
+          .toUpperCase();
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
         const el = document.getElementById('actionToast');
         const txt = document.getElementById('actionToastText');
         if (!el || !txt) return;
         txt.textContent = msg;
-        el.className = 'toast-banner visible' + (isError ? ' error' : '');
+        el.className = 'floating-toast visible';
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(hideToast, 4500);
       }
 
       function hideToast() {
         const el = document.getElementById('actionToast');
-        if (el) el.className = 'toast-banner';
+        if (el) el.className = 'floating-toast';
       }
 
       async function apiPost(path, bodyObj) {
@@ -832,62 +1116,51 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
         const res = await fetch('/api/state');
         state = await res.json();
         renderAll();
-        if (toastMsg) showToast(toastMsg, false);
+        if (toastMsg) showToast(toastMsg);
       }
 
-      function updateChrome() {
+      function updateNavigationAndChrome() {
         document.documentElement.setAttribute('data-theme', state.theme);
         const btnNight = document.getElementById('btnThemeNight');
         const btnDay = document.getElementById('btnThemeDay');
-        if (btnNight) btnNight.className = 'theme-btn ' + (state.theme === 'night' ? 'active' : '');
-        if (btnDay) btnDay.className = 'theme-btn ' + (state.theme === 'day' ? 'active' : '');
-
-        const a11yBadge = document.getElementById('a11yBadge');
-        if (a11yBadge && state.accessibility) {
-          a11yBadge.textContent = 'WCAG ' + state.accessibility.primaryTextContrast + ':1 (' + (state.accessibility.passesWcagAa ? 'AAA PASS' : 'AA') + ')';
+        if (btnNight) {
+          btnNight.style.background = state.theme === 'night' ? 'var(--accent)' : 'transparent';
+          btnNight.style.color = state.theme === 'night' ? '#FFF' : 'var(--txt-2)';
         }
-
-        const islandText = document.getElementById('islandStatusText');
-        if (islandText) {
-          islandText.textContent =
-            'H3 ' + state.radar.centerCell.cellId +
-            ' • POD TTL ' + fmtSec(state.pod.remainingSeconds) +
-            (state.pod.quorumLocked ? ' (+15M QUORUM LOCKED)' : '') +
-            ' • GOLDEN SPLIT ' + Math.round(state.showdown.split.ratioA * 100) + '/' + Math.round(state.showdown.split.ratioB * 100);
+        if (btnDay) {
+          btnDay.style.background = state.theme === 'day' ? 'var(--accent)' : 'transparent';
+          btnDay.style.color = state.theme === 'day' ? '#FFF' : 'var(--txt-2)';
         }
+        const mobTheme = document.getElementById('mobThemeLabel');
+        if (mobTheme) mobTheme.textContent = state.theme === 'night' ? 'Light' : 'Dark';
 
-        const navRail = document.getElementById('surfaceNavRail');
-        if (navRail) {
-          navRail.innerHTML = state.navigation.map(function(item) {
-            return '<button type="button" class="nav-pill ' + (item.id === state.activeSurface ? 'active' : '') + '" onclick="window.flareApp.navigate(\\'' + item.id + '\\')">' +
-              '<span class="nav-code">' + esc(item.shortCode) + '</span>' +
-              '<span class="nav-label">' + esc(item.label) + '</span>' +
-              '<span class="nav-meta">' + esc(item.iconPlan.library) + ':' + esc(item.iconPlan.componentName) + '</span>' +
+        const deskMenu = document.getElementById('desktopNavMenu');
+        if (deskMenu) {
+          deskMenu.innerHTML = NAV_ITEMS.map(function(item) {
+            const isAct = item.id === state.activeSurface;
+            const badgeText = item.id === 'pod-room' ? fmtSec(state.pod.remainingSeconds) : item.badge;
+            return '<button type="button" class="nav-item ' + (isAct ? 'active' : '') + '" onclick="window.flareApp.navigate(\\'' + item.id + '\\')">' +
+              '<span class="nav-icon">' + item.svg + '</span>' +
+              '<span>' + esc(item.label) + '</span>' +
+              '<span class="nav-badge">' + esc(badgeText) + '</span>' +
             '</button>';
           }).join('');
         }
 
-        const hexEl = document.getElementById('inspectorHexCell');
-        if (hexEl) hexEl.textContent = state.radar.centerCell.cellId + ' (' + state.radar.ringCellCount + ' k-ring cells)';
-        const qBadge = document.getElementById('inspectorQuorumBadge');
-        if (qBadge) qBadge.textContent = state.pod.quorumLocked ? '+15M LOCKED' : '60HZ READY';
-        const binEl = document.getElementById('inspectorBinaryHex');
-        if (binEl) binEl.textContent = state.pod.lastBinaryHeartbeatHex;
-        const vBadge = document.getElementById('inspectorVaultBadge');
-        if (vBadge) vBadge.textContent = state.vault.isCryptoShredded ? 'SHREDDED' : 'AES-256-GCM';
-        const vSalt = document.getElementById('inspectorVaultSalt');
-        if (vSalt) vSalt.textContent = state.vault.saltFingerprint;
-
-        const vTable = document.getElementById('inspectorVenueTable');
-        if (vTable) {
-          vTable.innerHTML = state.partnerPortal.venues.map(function(v) {
-            return '<tr>' +
-              '<td>' + esc(v.venueName) + '</td>' +
-              '<td>' + esc(v.metroCode) + '</td>' +
-              '<td>$' + (v.cpaBidCents / 100).toFixed(2) + '</td>' +
-              '<td>$' + (v.dailySpentCents / 100).toFixed(0) + '/$' + (v.dailyBudgetCents / 100).toFixed(0) + '</td>' +
-            '</tr>';
+        const mobBar = document.getElementById('mobileNavBar');
+        if (mobBar) {
+          mobBar.innerHTML = NAV_ITEMS.slice(0, 6).map(function(item) {
+            const isAct = item.id === state.activeSurface;
+            return '<button type="button" class="mob-tab ' + (isAct ? 'active' : '') + '" onclick="window.flareApp.navigate(\\'' + item.id + '\\')">' +
+              item.svg +
+              '<span>' + esc(item.mobLabel) + '</span>' +
+            '</button>';
           }).join('');
+        }
+
+        const ttlBadge = document.getElementById('rightPodTtlBadge');
+        if (ttlBadge) {
+          ttlBadge.textContent = fmtSec(state.pod.remainingSeconds) + (state.pod.quorumLocked ? ' (+15m)' : ' left');
         }
       }
 
@@ -903,7 +1176,7 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
 
         function renderTick() {
           if (state.activeSurface !== 'radar') return;
-          radarPulsePhase = (radarPulsePhase + 0.025) % (Math.PI * 2);
+          radarPulsePhase = (radarPulsePhase + 0.022) % (Math.PI * 2);
           const w = canvas.width;
           const h = canvas.height;
           ctx.clearRect(0, 0, w, h);
@@ -912,38 +1185,38 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
           const cy = h / 2;
           const isDay = state.theme === 'day';
 
-          // Concentric range rings
-          [42, 85, 125].forEach(function(r) {
+          // Soft radar distance rings
+          [38, 76, 114].forEach(function(r) {
             ctx.beginPath();
             ctx.arc(cx, cy, r, 0, Math.PI * 2);
-            ctx.strokeStyle = isDay ? 'rgba(15,23,42,0.14)' : 'rgba(148,163,184,0.16)';
-            ctx.lineWidth = 1;
+            ctx.strokeStyle = isDay ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.08)';
+            ctx.lineWidth = 1.2;
             ctx.stroke();
           });
 
-          // Sonar expanding pulse
-          const pulseRadius = 24 + ((radarPulsePhase / (Math.PI * 2)) * 110);
+          // Expanding live pulse wave
+          const pulseRadius = 22 + ((radarPulsePhase / (Math.PI * 2)) * 102);
           ctx.beginPath();
           ctx.arc(cx, cy, pulseRadius, 0, Math.PI * 2);
-          ctx.strokeStyle = state.radar.isCuriosityUnlocked ? 'rgba(16, 185, 129, 0.45)' : 'rgba(249, 90, 44, 0.55)';
+          ctx.strokeStyle = state.radar.isCuriosityUnlocked ? 'rgba(16, 185, 129, 0.50)' : 'rgba(249, 90, 44, 0.55)';
           ctx.lineWidth = 2;
           ctx.stroke();
 
-          // Draw 7 k-Ring Hexagons
+          // 7 H3 Neighborhood Cells with user avatar nodes
           const offsets = [
-            [0, 0],
-            [0, -64],
-            [56, -32],
-            [56, 32],
-            [0, 64],
-            [-56, 32],
-            [-56, -32],
+            [0, 0, 'YOU', '#F95A2C'],
+            [0, -60, 'ML', '#EC4899'],
+            [54, -30, 'LP', '#10B981'],
+            [54, 30, 'UT', '#0EA5E9'],
+            [0, 60, 'SV', '#8B5CF6'],
+            [-54, 30, 'HC', '#F59E0B'],
+            [-54, -30, 'AC', '#06B6D4'],
           ];
 
-          offsets.forEach(function(off, idx) {
-            const hx = cx + off[0];
-            const hy = cy + off[1];
-            const rad = 28;
+          offsets.forEach(function(item, idx) {
+            const hx = cx + item[0];
+            const hy = cy + item[1];
+            const rad = 26;
             ctx.beginPath();
             for (let i = 0; i < 6; i++) {
               const ang = (Math.PI / 3) * i - Math.PI / 6;
@@ -955,20 +1228,23 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
             ctx.closePath();
             ctx.fillStyle = idx === 0
               ? 'rgba(249, 90, 44, 0.22)'
-              : (state.radar.campusRingActive ? 'rgba(14, 165, 233, 0.14)' : 'rgba(148, 163, 184, 0.08)');
+              : (isDay ? 'rgba(255, 255, 255, 0.85)' : 'rgba(18, 23, 35, 0.85)');
             ctx.fill();
-            ctx.strokeStyle = idx === 0 ? '#F95A2C' : (isDay ? '#64748B' : 'rgba(148,163,184,0.38)');
+            ctx.strokeStyle = idx === 0 ? '#F95A2C' : (isDay ? '#CBD5E1' : 'rgba(255,255,255,0.16)');
             ctx.lineWidth = idx === 0 ? 2 : 1.2;
             ctx.stroke();
 
-            // Node indicator inside hex
-            const cap = state.radar.capsules[idx];
-            if (cap) {
-              ctx.beginPath();
-              ctx.arc(hx, hy, 6, 0, Math.PI * 2);
-              ctx.fillStyle = cap.campusOnly ? '#0EA5E9' : '#10B981';
-              ctx.fill();
-            }
+            // Avatar circle inside hex
+            ctx.beginPath();
+            ctx.arc(hx, hy, 11, 0, Math.PI * 2);
+            ctx.fillStyle = item[3];
+            ctx.fill();
+
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 8.5px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(item[2], hx, hy);
           });
 
           radarAnimFrame = requestAnimationFrame(renderTick);
@@ -976,469 +1252,517 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
         renderTick();
       }
 
+      // ── SURFACE 1: EXPLORE RADAR & SOCIAL FEED ──
       function renderRadarSurface() {
         const r = state.radar;
-        const capsulesHtml = r.capsules.map(function(c) {
-          const bodyText = r.isCuriosityUnlocked ? c.unlockedTopic : c.maskedPreview;
-          return '<div class="sub-card" style="border-left:3px solid ' + (c.campusOnly ? 'var(--acc-telemetry)' : 'var(--acc-primary)') + ';">' +
-            '<div class="sub-card-title">' +
-              '<span>' + esc(c.title) + '</span>' +
-              '<span class="badge-chip ' + (c.campusOnly ? 'telemetry' : 'accent') + '">' + esc(c.modality) + ' • ' + c.participantCount + ' LIVE</span>' +
+        const avatarColors = [
+          'linear-gradient(135deg,#F95A2C,#EC4899)',
+          'linear-gradient(135deg,#8B5CF6,#0EA5E9)',
+          'linear-gradient(135deg,#0284C7,#10B981)',
+          'linear-gradient(135deg,#F59E0B,#EF4444)',
+        ];
+        const authors = [
+          { name: 'Maya Lin & 3 others', handle: '@mayalin • Halcyon 4th St' },
+          { name: 'South Congress Live Vortex', handle: '7 Dual-Lens Cameras Synced' },
+          { name: 'UT Austin .edu Study Pod', handle: '@leo.utexas • Caffe Medici' },
+        ];
+
+        const feedCardsHtml = r.capsules.map(function(c, idx) {
+          const auth = authors[idx] || { name: 'Patron Vance (You)', handle: '@patron.utexas • Just now' };
+          const bgGrad = avatarColors[idx % avatarColors.length];
+          const modalityBadge = c.modality === 'VOICE_WAVEFORM'
+            ? 'Voice Note • 0:15'
+            : (c.modality === 'DUAL_LIVE_LENS' ? 'Dual-Lens Live' : 'Live Thought');
+
+          return '<article class="social-card">' +
+            '<div class="card-top">' +
+              '<div class="author-row">' +
+                '<div class="avatar-ring ' + (c.campusOnly ? 'campus' : '') + '">' +
+                  '<div class="avatar-circle" style="background:' + bgGrad + ';">' + esc(initials(auth.name)) + '</div>' +
+                  '<span class="status-dot"></span>' +
+                '</div>' +
+                '<div>' +
+                  '<div class="author-name">' +
+                    esc(c.title) +
+                    (c.campusOnly ? ' <span class="pill blue">.EDU Verified</span>' : '') +
+                  '</div>' +
+                  '<div class="author-meta">' + esc(auth.handle) + ' • ' + c.distanceMiles + ' mi away</div>' +
+                '</div>' +
+              '</div>' +
+              '<span class="pill ' + (c.campusOnly ? 'blue' : 'accent') + '">' + esc(modalityBadge) + '</span>' +
             '</div>' +
-            '<p style="margin:6px 0 10px;font-size:13px;color:' + (r.isCuriosityUnlocked ? 'var(--txt-primary)' : 'var(--txt-secondary)') + ';">' +
-              esc(bodyText) +
-            '</p>' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--font-mono);font-size:11px;color:var(--txt-muted);">' +
-              '<span>CELL ' + esc(c.cellId) + ' • ' + c.distanceMiles + ' MI</span>' +
-              '<button type="button" class="btn" style="padding:4px 10px;font-size:11px;" onclick="window.flareApp.navigate(\\'pod-room\\')">ENTER 45M POD</button>' +
+
+            (r.isCuriosityUnlocked
+              ? '<div style="font-size:15.5px;font-weight:500;line-height:1.55;margin-bottom:14px;">' +
+                  esc(c.unlockedTopic) +
+                '</div>' +
+                '<div class="waveform-bar">' +
+                  [12, 20, 15, 24, 18, 10, 22, 16, 25, 14, 19, 23, 11, 17, 21, 13, 24, 15, 19, 12, 22, 16, 14, 20].map(function(h) {
+                    return '<span class="wave-stick" style="height:' + h + 'px;"></span>';
+                  }).join('') +
+                  '<span style="margin-left:auto;font-size:11.5px;font-weight:700;color:var(--txt-2);">' + c.participantCount + ' people in pod</span>' +
+                '</div>'
+              : '<div class="curiosity-blur-box" style="margin-bottom:14px;">' +
+                  '<div class="curiosity-blur-text" style="font-size:15px;">' + esc(c.unlockedTopic) + '</div>' +
+                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;">' +
+                    '<span style="font-size:12.5px;font-weight:600;color:var(--txt-2);">Mutual Curiosity Gate: Hold 3s or drop a Flare to reveal nearby thought</span>' +
+                    '<button type="button" class="btn btn-brand btn-sm" onclick="window.flareApp.toggleCuriosityGate(true)">Unlock Now (3s)</button>' +
+                  '</div>' +
+                '</div>') +
+
+            '<div style="display:flex;align-items:center;justify-content:space-between;padding-top:12px;border-top:1px solid var(--bdr-1);gap:10px;flex-wrap:wrap;">' +
+              '<div style="display:flex;gap:8px;">' +
+                '<button type="button" class="btn btn-brand btn-sm" onclick="window.flareApp.navigate(\\'pod-room\\')">' +
+                  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>' +
+                  'Join 45m Campfire (' + c.participantCount + '/6)' +
+                '</button>' +
+                '<button type="button" class="btn btn-sm" onclick="window.flareApp.navigate(\\'soundtrack-sync\\')">' +
+                  'Music Sync' +
+                '</button>' +
+              '</div>' +
+              '<span style="font-size:12px;color:var(--txt-3);font-weight:600;">Ephemeral • Auto-destructs in 44m</span>' +
             '</div>' +
-          '</div>';
+          '</article>';
         }).join('');
 
-        return '<div class="panel-header">' +
-          '<div>' +
-            '<h1 class="panel-title">01. 3D Spatial Hex Radar &amp; Mutual Curiosity Gate</h1>' +
-            '<p class="panel-subtitle">Anti-Voyeur Discovery: Nearby capsules remain masked until you unlock the 3-second Mutual Reality Gate or drop a live Flare.</p>' +
-          '</div>' +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-            '<button type="button" class="btn ' + (r.campusRingActive ? 'btn-telemetry' : '') + '" onclick="window.flareApp.toggleCampusRing()">' +
-              (r.campusRingActive ? '.EDU CAMPUS RING: ACTIVE (UTEXAS.EDU)' : 'FILTER .EDU CAMPUS RING') +
-            '</button>' +
-            '<button type="button" class="btn ' + (r.isCuriosityUnlocked ? 'btn-safe' : 'btn-primary') + '" onclick="window.flareApp.toggleCuriosityGate(' + (!r.isCuriosityUnlocked) + ')">' +
-              (r.isCuriosityUnlocked ? 'MUTUAL CURIOSITY GATE: UNLOCKED (3.5s)' : 'HOLD 3S MUTUAL CURIOSITY GATE TO UNLOCK') +
-            '</button>' +
-          '</div>' +
-        '</div>' +
-        '<div class="grid-2">' +
-          '<div class="radar-stage">' +
-            '<canvas id="hexRadarCanvas" width="460" height="280"></canvas>' +
-            '<div style="display:flex;justify-content:space-between;width:100%;font-family:var(--font-mono);font-size:11px;color:var(--txt-secondary);">' +
-              '<span>CENTER: ' + esc(r.centerCell.cellId) + '</span>' +
-              '<span>K-RING CELLS: ' + r.ringCellCount + '</span>' +
-              '<span>STATUS: ' + (r.isCuriosityUnlocked ? 'REALITY UNLOCKED' : 'MASKED') + '</span>' +
+        return (
+          /* Composer Card (Instagram / Threads "What's happening nearby?" style) */
+          '<div class="social-card">' +
+            '<div style="display:flex;gap:12px;align-items:flex-start;">' +
+              '<div class="avatar-ring">' +
+                '<div class="avatar-circle" style="background:linear-gradient(135deg,#F95A2C,#9333EA);">PV</div>' +
+              '</div>' +
+              '<div style="flex:1;">' +
+                '<textarea id="flareDropTopic" class="textarea-modern" placeholder="What are you up to right now in Austin? Drop a live Flare to unlock nearby pods..."></textarea>' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap;">' +
+                  '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                    '<select id="flareDropModality" class="select-modern" style="width:auto;padding:7px 12px;font-size:12.5px;">' +
+                      '<option value="VOICE_WAVEFORM">15s Voice Pulse</option>' +
+                      '<option value="DUAL_LIVE_LENS">Dual-Camera Live</option>' +
+                      '<option value="LIVE_KEYSTROKE">Live Thought</option>' +
+                    '</select>' +
+                    '<select id="flareDropScope" class="select-modern" style="width:auto;padding:7px 12px;font-size:12.5px;">' +
+                      '<option value="city">Everyone Nearby (0.5 mi)</option>' +
+                      '<option value="campus">UT Austin .edu Ring Only</option>' +
+                    '</select>' +
+                  '</div>' +
+                  '<button type="button" class="btn btn-brand" onclick="window.flareApp.submitFlareDrop()">' +
+                    'Drop Live Flare' +
+                  '</button>' +
+                '</div>' +
+              '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="sub-card">' +
-            '<div class="sub-card-title">' +
-              '<span>Drop Live Zero-Slop Flare (Unlocks Radar)</span>' +
-              '<span class="badge-chip safe">ENCLAVE ATTESTED</span>' +
-            '</div>' +
-            '<div style="display:flex;flex-direction:column;gap:10px;">' +
+
+          /* Live Spatial Radar Map Card */
+          '<div class="social-card" style="padding:16px;">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">' +
               '<div>' +
-                '<label class="field-label" for="flareDropTopic">Live Spontaneous Thought / Activity (No Gallery Uploads)</label>' +
-                '<textarea id="flareDropTopic" class="textarea-field" placeholder="e.g., Grabbing late espresso at Halcyon 4th St — 2 seats open for builders..."></textarea>' +
+                '<div style="font-family:var(--font-display);font-weight:800;font-size:16px;">Live Austin Neighborhood Radar</div>' +
+                '<div style="font-size:12px;color:var(--txt-2);">120m Privacy-Fuzzed Hex Grid • Zero exact GPS pins exposed</div>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-                '<div>' +
-                  '<label class="field-label" for="flareDropModality">Capture Modality</label>' +
-                  '<select id="flareDropModality" class="select-field">' +
-                    '<option value="VOICE_WAVEFORM">15s Ambient Voice Waveform</option>' +
-                    '<option value="DUAL_LIVE_LENS">Dual-Camera Live Lens</option>' +
-                    '<option value="LIVE_KEYSTROKE">Kinematics-Verified Keystroke</option>' +
-                  '</select>' +
-                '</div>' +
-                '<div>' +
-                  '<label class="field-label" for="flareDropScope">Discovery Ring</label>' +
-                  '<select id="flareDropScope" class="select-field">' +
-                    '<option value="city">Austin Metro H3 Neighborhood</option>' +
-                    '<option value="campus">UT Austin .edu Campus Ring Only</option>' +
-                  '</select>' +
-                '</div>' +
+              '<div style="display:flex;gap:8px;">' +
+                '<button type="button" class="btn btn-sm ' + (r.campusRingActive ? 'btn-blue' : '') + '" onclick="window.flareApp.toggleCampusRing()">' +
+                  (r.campusRingActive ? '.edu Ring: ON' : 'Filter .edu Ring') +
+                '</button>' +
+                '<button type="button" class="btn btn-sm ' + (r.isCuriosityUnlocked ? 'btn-green' : 'btn-brand') + '" onclick="window.flareApp.toggleCuriosityGate(' + (!r.isCuriosityUnlocked) + ')">' +
+                  (r.isCuriosityUnlocked ? 'Feed Unlocked' : 'Unlock Feed (3s)') +
+                '</button>' +
               '</div>' +
-              '<button type="button" class="btn btn-primary" onclick="window.flareApp.submitFlareDrop()">EMIT LIVE FLARE CAPSULE &amp; UNLOCK RADAR</button>' +
+            '</div>' +
+            '<div class="radar-map-card">' +
+              '<canvas id="hexRadarCanvas" width="540" height="230"></canvas>' +
             '</div>' +
           '</div>' +
-        '</div>' +
-        '<h3 style="font-size:14px;margin:20px 0 10px;">Active Nearby H3 Capsules (' + r.capsules.length + ')</h3>' +
-        '<div class="grid-3">' + capsulesHtml + '</div>';
+
+          /* Nearby Feed Stream */
+          feedCardsHtml
+        );
       }
 
+      // ── SURFACE 2: 45-MINUTE CAMPFIRE POD ROOM ──
       function renderPodSurface() {
         const p = state.pod;
-        const seatsHtml = p.participants.map(function(member) {
-          const isMe = member.role === 'Host' || member.displayName.indexOf('You') === 0;
-          return '<div class="seat-card ' + (member.isSpeaking ? 'speaking ' : '') + (member.isMutualSpark ? 'mutual' : '') + '">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-              '<strong>' + esc(member.displayName) + '</strong>' +
-              '<span class="badge-chip ' + (member.isMutualSpark ? 'accent' : 'telemetry') + '">' + esc(member.archetype) + '</span>' +
+        const avatarGrads = [
+          'linear-gradient(135deg,#EC4899,#8B5CF6)',
+          'linear-gradient(135deg,#10B981,#059669)',
+          'linear-gradient(135deg,#6366F1,#A855F7)',
+          'linear-gradient(135deg,#F95A2C,#FB923C)',
+        ];
+
+        const seatsHtml = p.participants.map(function(member, idx) {
+          const isMe = member.displayName.indexOf('You') === 0;
+          return '<div class="participant-tile ' + (member.isSpeaking ? 'speaking ' : '') + (member.isMutualSpark ? 'mutual' : '') + '">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
+              '<div style="display:flex;align-items:center;gap:12px;">' +
+                '<div class="avatar-ring ' + (member.isSpeaking ? 'safe' : '') + '">' +
+                  '<div class="avatar-circle" style="background:' + avatarGrads[idx % avatarGrads.length] + ';">' + esc(initials(member.displayName)) + '</div>' +
+                  '<span class="status-dot"></span>' +
+                '</div>' +
+                '<div>' +
+                  '<div style="font-weight:700;font-size:15px;">' + esc(member.displayName) + '</div>' +
+                  '<div style="font-size:12px;color:var(--txt-2);">' + esc(member.archetype) + ' • Aura ' + member.trustAura + '</div>' +
+                '</div>' +
+              '</div>' +
+              '<span class="pill ' + (member.isSpeaking ? 'green' : 'neutral') + '">' +
+                (member.isSpeaking ? 'Speaking' : member.azimuthDeg + '° Spatial') +
+              '</span>' +
             '</div>' +
-            '<div class="mono-val" style="color:var(--txt-secondary);">' +
-              'Azimuth: ' + member.azimuthDeg + ' deg • Stereo Pan: ' + member.stereoPan + ' • Aura: ' + member.trustAura +
-            '</div>' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">' +
-              '<span class="mono-val" style="font-size:11px;color:' + (member.isMutualSpark ? 'var(--acc-primary)' : 'var(--txt-muted)') + ';">' +
-                (member.isMutualSpark ? 'MUTUAL SPARK MINTED' : (member.myResonateCast ? 'BALLOT SEALED (ZERO-LEAK)' : 'Spatial Audio Active')) +
+            '<div style="display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid var(--bdr-1);">' +
+              '<span style="font-size:12px;font-weight:600;color:' + (member.isMutualSpark ? 'var(--accent)' : 'var(--txt-2)') + ';">' +
+                (member.isMutualSpark ? 'Mutual Spark Unlocked!' : (member.myResonateCast ? 'Resonate Sent (Private)' : '360° Spatial Audio')) +
               '</span>' +
               (!isMe
-                ? '<button type="button" class="btn ' + (member.isMutualSpark ? 'btn-primary' : (member.myResonateCast ? 'btn-safe' : '')) + '" style="padding:5px 10px;font-size:11px;" onclick="window.flareApp.castResonate(\\'' + member.userId + '\\')">' +
-                    (member.isMutualSpark ? 'SPARK LOCKED' : (member.myResonateCast ? 'RESONATE CAST' : 'DOUBLE-BLIND RESONATE')) +
+                ? '<button type="button" class="btn btn-sm ' + (member.isMutualSpark ? 'btn-brand' : (member.myResonateCast ? 'btn-green' : '')) + '" onclick="window.flareApp.castResonate(\\'' + member.userId + '\\')">' +
+                    '<svg width="14" height="14" viewBox="0 0 24 24" fill="' + (member.myResonateCast ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>' +
+                    (member.isMutualSpark ? 'Sparked' : (member.myResonateCast ? 'Resonated' : 'Resonate')) +
                   '</button>'
-                : '<span class="badge-chip safe">HOST SEAT</span>') +
+                : '<span class="pill green">Host</span>') +
             '</div>' +
           '</div>';
         }).join('');
 
         const chatHtml = p.messages.map(function(m) {
-          return '<div class="chat-bubble">' +
-            '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--txt-secondary);margin-bottom:3px;">' +
-              '<strong>' + esc(m.senderName) + ' (' + esc(m.senderRole) + ')</strong>' +
-              '<span class="mono-val">' + esc(m.sentAtLabel) + ' • KINEMATICS OK</span>' +
+          const isMine = m.senderName === 'Patron Vance' || m.senderName.indexOf('You') === 0;
+          return '<div class="dm-bubble ' + (isMine ? 'mine' : '') + '">' +
+            '<div style="font-size:11px;font-weight:700;opacity:0.8;margin-bottom:3px;">' +
+              esc(m.senderName) + ' • ' + esc(m.sentAtLabel) +
             '</div>' +
             '<div>' + esc(m.text) + '</div>' +
           '</div>';
         }).join('');
 
-        return '<div class="panel-header">' +
-          '<div>' +
-            '<h1 class="panel-title">02. 45-Minute Ephemeral Campfire Pod &amp; Binary Quorum Orb</h1>' +
-            '<p class="panel-subtitle">Micro-Community of 4-6 Humans • 360-Deg Spatial Audio Panning • Zero-Leak Double-Blind Resonate</p>' +
-          '</div>' +
-          '<div style="display:flex;gap:10px;align-items:center;">' +
-            '<span class="badge-chip ' + (p.quorumLocked ? 'safe' : 'accent') + '" style="font-size:13px;padding:7px 12px;">' +
-              'POD TTL: ' + fmtSec(p.remainingSeconds) + (p.quorumLocked ? ' (+15:00 QUORUM LOCKED)' : '') +
-            '</span>' +
-            '<button type="button" class="btn ' + (p.quorumLocked ? 'btn-safe' : 'btn-primary') + '" onclick="window.flareApp.triggerQuorumHold()">' +
-              (p.quorumLocked ? 'QUORUM RESONANCE LOCKED (FH 0x46 0x48)' : 'HOLD QUORUM HEARTBEAT ORB (+15M)') +
-            '</button>' +
-          '</div>' +
-        '</div>' +
-        '<div class="sub-card" style="margin-bottom:16px;border-color:var(--acc-telemetry);background:rgba(14,165,233,0.08);">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">' +
-            '<div>' +
-              '<strong>COSMIC GLITCH PROXIMITY ALERT (&lt;15ft Prior Path Crossing)</strong>' +
-              '<div style="font-size:12px;color:var(--txt-secondary);">You and <strong>Maya Lin</strong> crossed paths within 15ft at 09:14 AM near Caffe Medici Guadalupe before colliding in this pod.</div>' +
-            '</div>' +
-            '<span class="badge-chip telemetry">HEX PROOF VERIFIED</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="grid-2">' +
-          '<div>' +
-            '<h3 style="font-size:14px;margin:0 0 10px;">360-Deg Spatial Campfire Seating (4/6 Seats Active)</h3>' +
-            '<div class="seat-grid">' + seatsHtml + '</div>' +
-          '</div>' +
-          '<div class="sub-card">' +
-            '<div class="sub-card-title">' +
-              '<span>Ephemeral Campfire Stream (Auto-Destructs at TTL 00:00)</span>' +
-              '<span class="badge-chip safe">E2E EPHEMERAL</span>' +
-            '</div>' +
-            '<div class="chat-box">' + chatHtml + '</div>' +
-            '<div style="display:flex;gap:8px;margin-top:10px;">' +
-              '<input id="podChatInput" type="text" class="input-field" placeholder="Send live message to campfire pod..." />' +
-              '<button type="button" class="btn btn-primary" onclick="window.flareApp.sendPodMessage()">SEND</button>' +
+        return (
+          /* Cosmic Glitch Serendipity Banner */
+          '<div class="social-card" style="background:linear-gradient(135deg, rgba(14,165,233,0.14), rgba(168,85,247,0.14));border-color:rgba(14,165,233,0.35);">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
+              '<div style="display:flex;align-items:center;gap:12px;">' +
+                '<div class="avatar-circle" style="background:linear-gradient(135deg,#0EA5E9,#A855F7);">CG</div>' +
+                '<div>' +
+                  '<div style="font-family:var(--font-display);font-weight:800;font-size:15px;">Cosmic Glitch: You &amp; Maya crossed paths today!</div>' +
+                  '<div style="font-size:12.5px;color:var(--txt-2);">You were both within 15ft at Caffe Medici Guadalupe at 9:14 AM before matching into this pod.</div>' +
+                '</div>' +
+              '</div>' +
+              '<span class="pill blue">&lt;15ft Path Crossing</span>' +
             '</div>' +
           '</div>' +
-        '</div>';
+
+          /* Main Campfire Audio & Chat Room */
+          '<div class="social-card">' +
+            '<div class="card-top">' +
+              '<div>' +
+                '<div class="author-name" style="font-size:18px;">4th St Espresso &amp; Product Architecture Pod</div>' +
+                '<div class="author-meta">4 Humans Connected • Spatial Campfire Audio &amp; Ephemeral Chat</div>' +
+              '</div>' +
+              '<div style="display:flex;gap:8px;align-items:center;">' +
+                '<span class="pill ' + (p.quorumLocked ? 'green' : 'accent') + '" style="font-size:13px;padding:6px 12px;">' +
+                  fmtSec(p.remainingSeconds) + (p.quorumLocked ? ' (+15m Locked)' : ' remaining') +
+                '</span>' +
+                '<button type="button" class="btn ' + (p.quorumLocked ? 'btn-green' : 'btn-brand') + ' btn-sm" onclick="window.flareApp.triggerQuorumHold()">' +
+                  (p.quorumLocked ? 'Quorum Extended (+15m)' : 'Hold Quorum Orb (+15m)') +
+                '</button>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="campfire-circle-grid">' + seatsHtml + '</div>' +
+
+            '<div style="font-family:var(--font-display);font-weight:700;font-size:14px;margin-bottom:8px;">Campfire Live Chat</div>' +
+            '<div class="dm-stream">' + chatHtml + '</div>' +
+            '<div style="display:flex;gap:10px;">' +
+              '<input id="podChatInput" type="text" class="input-modern" placeholder="Message your campfire pod..." onkeydown="if(event.key===\\'Enter\\')window.flareApp.sendPodMessage()" />' +
+              '<button type="button" class="btn btn-brand" onclick="window.flareApp.sendPodMessage()">Send</button>' +
+            '</div>' +
+          '</div>'
+        );
       }
 
+      // ── SURFACE 3: SOUNDTRACK SYNCHRONICITY (MUSIC TWINS) ──
       function renderSoundtrackSurface() {
         const s = syncState;
-        return '<div class="panel-header">' +
-          '<div>' +
-            '<h1 class="panel-title">03. +-5-Second Soundtrack Synchronicity &amp; Music Twin Pods</h1>' +
-            '<p class="panel-subtitle">Matches humans across the city listening to the exact same ISRC track within a strict +-5.0 second playback offset window.</p>' +
+        return '<div class="social-card">' +
+          '<div class="card-top">' +
+            '<div>' +
+              '<div class="author-name" style="font-size:18px;">Soundtrack Synchronicity • Music Twins</div>' +
+              '<div class="author-meta">Matches people across Austin listening to the exact same song within +-5.0 seconds</div>' +
+            '</div>' +
+            '<span class="pill ' + (s.isSynced ? 'green' : 'accent') + '">' +
+              (s.isSynced ? 'Music Twin Matched (' + s.offsetDeltaSec.toFixed(1) + 's)' : 'Delta ' + s.offsetDeltaSec.toFixed(1) + 's') +
+            '</span>' +
           '</div>' +
-          '<span class="badge-chip ' + (s.isSynced ? 'safe' : 'accent') + '" style="font-size:13px;">' +
-            (s.isSynced ? 'MUSIC TWIN SYNC LOCKED (DELTA ' + s.offsetDeltaSec.toFixed(1) + 's)' : 'OFFSET OUTSIDE +-5.0s WINDOW (' + s.offsetDeltaSec.toFixed(1) + 's)') +
-          '</span>' +
-        '</div>' +
-        '<div class="grid-2">' +
-          '<div class="sub-card">' +
-            '<div class="sub-card-title"><span>Live ISRC &amp; Playback Offset Comparator</span><span class="badge-chip telemetry">+-5.0S WINDOW</span></div>' +
-            '<div style="display:flex;flex-direction:column;gap:12px;">' +
-              '<div>' +
-                '<label class="field-label" for="syncMyIsrc">Your Active Track (ISRC Code)</label>' +
-                '<select id="syncMyIsrc" class="select-field">' +
-                  '<option value="USRC17607839">Khruangbin — Time (You and I) [ISRC: USRC17607839]</option>' +
-                  '<option value="GBUM71505078">Bicep — Glue [ISRC: GBUM71505078]</option>' +
-                  '<option value="USUM72214920">Fred again.. — Delilah [ISRC: USUM72214920]</option>' +
-                '</select>' +
-              '</div>' +
-              '<div>' +
-                '<label class="field-label" for="syncMyOffset">Your Playback Position (Seconds)</label>' +
-                '<input id="syncMyOffset" type="number" step="0.5" class="input-field" value="132.4" />' +
-              '</div>' +
-              '<div>' +
-                '<label class="field-label" for="syncPeerOffset">Nearby Peer Playback Position (Seconds)</label>' +
-                '<input id="syncPeerOffset" type="number" step="0.5" class="input-field" value="134.2" />' +
-              '</div>' +
-              '<button type="button" class="btn btn-primary" onclick="window.flareApp.evaluateSoundtrack()">EVALUATE +-5S SOUNDTRACK SYNCHRONICITY</button>' +
+
+          /* Now Playing Card (Spotify / Apple Music Social Card aesthetic) */
+          '<div style="padding:18px;border-radius:18px;background:linear-gradient(135deg, rgba(168,85,247,0.16), rgba(249,90,44,0.14));border:1px solid var(--bdr-2);margin-bottom:18px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;">' +
+            '<div style="width:68px;height:68px;border-radius:16px;background:var(--flare-gradient);display:flex;align-items:center;justify-content:center;color:#FFF;flex-shrink:0;">' +
+              '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>' +
+            '</div>' +
+            '<div style="flex:1;min-width:200px;">' +
+              '<span class="pill purple" style="margin-bottom:6px;">NOW PLAYING IN AUSTIN</span>' +
+              '<div style="font-family:var(--font-display);font-weight:800;font-size:17px;">Khruangbin — Time (You and I)</div>' +
+              '<div style="font-size:12.5px;color:var(--txt-2);">3 people within 0.6 miles are at the exact same chorus right now</div>' +
+            '</div>' +
+            '<button type="button" class="btn btn-brand" onclick="window.flareApp.navigate(\\'pod-room\\')">Join Music Twin Pod</button>' +
+          '</div>' +
+
+          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px;">' +
+            '<div>' +
+              '<label style="font-size:12px;font-weight:600;color:var(--txt-2);display:block;margin-bottom:6px;">Select Track</label>' +
+              '<select id="syncMyIsrc" class="select-modern">' +
+                '<option value="USRC17607839">Khruangbin — Time (You and I)</option>' +
+                '<option value="GBUM71505078">Bicep — Glue</option>' +
+                '<option value="USUM72214920">Fred again.. — Delilah</option>' +
+              '</select>' +
+            '</div>' +
+            '<div>' +
+              '<label style="font-size:12px;font-weight:600;color:var(--txt-2);display:block;margin-bottom:6px;">Your Playback Timestamp (sec)</label>' +
+              '<input id="syncMyOffset" type="number" step="0.5" class="input-modern" value="132.4" />' +
+            '</div>' +
+            '<div>' +
+              '<label style="font-size:12px;font-weight:600;color:var(--txt-2);display:block;margin-bottom:6px;">Maya\\'s Timestamp (sec)</label>' +
+              '<input id="syncPeerOffset" type="number" step="0.5" class="input-modern" value="134.2" />' +
             '</div>' +
           '</div>' +
-          '<div class="sub-card">' +
-            '<div class="sub-card-title"><span>Synchronicity Telemetry &amp; Twin Cluster</span><span class="badge-chip safe">' + s.activeClusterCount + ' ACTIVE CLUSTER</span></div>' +
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">' +
-              '<div class="sub-card" style="background:var(--bg-elev1);">' +
-                '<div class="field-label">Playback Offset Delta</div>' +
-                '<div style="font-size:22px;font-weight:800;font-family:var(--font-mono);color:' + (s.isSynced ? 'var(--st-safe)' : 'var(--st-danger)') + ';">' + s.offsetDeltaSec.toFixed(2) + 's</div>' +
-              '</div>' +
-              '<div class="sub-card" style="background:var(--bg-elev1);">' +
-                '<div class="field-label">Normalized ISRC</div>' +
-                '<div style="font-size:16px;font-weight:800;font-family:var(--font-mono);">' + esc(s.normalizedIsrc || 'MISMATCH') + '</div>' +
-              '</div>' +
-            '</div>' +
-            '<p style="font-size:13px;color:var(--txt-secondary);margin:0 0 12px;">' +
-              (s.isSynced
-                ? '3 listeners in Austin H3 ring are within +-5.0 seconds on this track. Instant Music Twin Campfire Pod unlocked.'
-                : 'Playback offset exceeds +-5.0 seconds. Adjust peer offset within 5 seconds of your position to lock a Music Twin Pod.') +
-            '</p>' +
-            '<button type="button" class="btn btn-telemetry" onclick="window.flareApp.navigate(\\'pod-room\\')">JOIN MUSIC TWIN CAMPFIRE POD</button>' +
-          '</div>' +
+          '<button type="button" class="btn btn-brand" style="width:100%;" onclick="window.flareApp.evaluateSoundtrack()">Check +-5.0s Music Twin Synchronicity</button>' +
         '</div>';
       }
 
+      // ── SURFACE 4: 9:09 PM CULTURAL SHOWDOWN ──
       function renderShowdownSurface() {
         const sh = state.showdown;
         const pctA = Math.round(sh.split.ratioA * 100);
         const pctB = 100 - pctA;
-        return '<div class="panel-header">' +
-          '<div>' +
-            '<h1 class="panel-title">04. 9:09 PM City Cultural Showdown &amp; 60s App Clip Pod Pass</h1>' +
-            '<p class="panel-subtitle">Daily 180-second city-wide philosophical dilemma that splits the metro into balanced 50/50 cross-perspective pods.</p>' +
+
+        return '<div class="social-card">' +
+          '<div class="card-top">' +
+            '<div>' +
+              '<span class="pill purple" style="margin-bottom:6px;">DAILY CITY-WIDE EVENT • 9:09 PM CST</span>' +
+              '<div class="author-name" style="font-size:19px;">Tonight\\'s Austin Showdown Dilemma</div>' +
+            '</div>' +
+            '<span class="pill green">' + (sh.votesA + sh.votesB).toLocaleString() + ' Votes</span>' +
           '</div>' +
-          '<span class="badge-chip ' + (sh.split.isGoldenSplit ? 'safe' : 'accent') + '">' +
-            'GOLDEN SPLIT: ' + pctA + '% / ' + pctB + '% • JSD ' + sh.districtJsd.toFixed(4) +
-          '</span>' +
-        '</div>' +
-        '<div class="sub-card" style="margin-bottom:16px;">' +
-          '<div class="sub-card-title">' +
-            '<span>TONIGHT AT 9:09 PM CST • AUSTIN METRO DILEMMA (#ATX-909)</span>' +
-            '<span class="badge-chip telemetry">' + (sh.VotesA || sh.votesA) + (sh.votesB) + ' VERIFIED BALLOTS</span>' +
+
+          '<div style="font-family:var(--font-display);font-size:18px;font-weight:700;line-height:1.45;margin:10px 0 18px;">' +
+            '"If an AI could predict your most compatible lifelong weekend crew, would you want the introduction or prefer pure serendipity?"' +
           '</div>' +
-          '<h2 style="font-size:18px;margin:8px 0 14px;">"If an AI could predict your most compatible lifelong third-place crew, would you want the introduction or prefer pure human chance?"</h2>' +
-          '<div class="progress-track" style="margin-bottom:12px;">' +
-            '<div class="progress-fill-a" style="width:' + pctA + '%;"></div>' +
-            '<div class="progress-fill-b" style="width:' + pctB + '%;"></div>' +
-          '</div>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">' +
-            '<button type="button" class="btn ' + (sh.myChoice === 'A' ? 'btn-primary' : '') + '" onclick="window.flareApp.voteShowdown(\\'A\\')">' +
-              'VOTE OPTION A: ARCHITECTED COLLISION (' + sh.votesA + ' votes • ' + pctA + '%)' +
+
+          /* Interactive Viral Poll Buttons */
+          '<div style="display:flex;flex-direction:column;gap:12px;margin-bottom:20px;">' +
+            '<button type="button" class="btn" style="position:relative;overflow:hidden;justify-content:space-between;padding:16px 18px;border-radius:16px;border-color:' + (sh.myChoice === 'A' ? 'var(--accent)' : 'var(--bdr-2)') + ';" onclick="window.flareApp.voteShowdown(\\'A\\')">' +
+              '<div style="position:absolute;left:0;top:0;bottom:0;width:' + pctA + '%;background:var(--accent-soft);z-index:0;"></div>' +
+              '<span style="position:relative;z-index:1;font-weight:700;font-size:15px;">Option A: Make the introduction — life is short</span>' +
+              '<span style="position:relative;z-index:1;font-family:var(--font-display);font-weight:800;font-size:16px;color:var(--accent);">' + pctA + '% (' + sh.votesA.toLocaleString() + ')</span>' +
             '</button>' +
-            '<button type="button" class="btn ' + (sh.myChoice === 'B' ? 'btn-telemetry' : '') + '" onclick="window.flareApp.voteShowdown(\\'B\\')">' +
-              'VOTE OPTION B: PURE HUMAN CHANCE (' + sh.votesB + ' votes • ' + pctB + '%)' +
+
+            '<button type="button" class="btn" style="position:relative;overflow:hidden;justify-content:space-between;padding:16px 18px;border-radius:16px;border-color:' + (sh.myChoice === 'B' ? 'var(--blue)' : 'var(--bdr-2)') + ';" onclick="window.flareApp.voteShowdown(\\'B\\')">' +
+              '<div style="position:absolute;left:0;top:0;bottom:0;width:' + pctB + '%;background:var(--blue-soft);z-index:0;"></div>' +
+              '<span style="position:relative;z-index:1;font-weight:700;font-size:15px;">Option B: Keep it pure chance &amp; serendipity</span>' +
+              '<span style="position:relative;z-index:1;font-family:var(--font-display);font-weight:800;font-size:16px;color:var(--blue);">' + pctB + '% (' + sh.votesB.toLocaleString() + ')</span>' +
             '</button>' +
           '</div>' +
-        '</div>' +
-        '<div class="grid-2">' +
-          '<div class="sub-card">' +
-            '<div class="sub-card-title"><span>District Polarization &amp; Empirical-Bayes Balance</span><span class="badge-chip safe">JSD ' + sh.districtJsd.toFixed(4) + '</span></div>' +
-            '<table class="data-table">' +
-              '<thead><tr><th>Austin District</th><th>Option A</th><th>Option B</th><th>Pod Pairing</th></tr></thead>' +
-              '<tbody>' +
-                '<tr><td>Downtown / 4th St</td><td>44%</td><td>56%</td><td>2A + 2B Balanced</td></tr>' +
-                '<tr><td>UT Guadalupe Campus</td><td>63%</td><td>37%</td><td>2A + 2B Balanced</td></tr>' +
-                '<tr><td>East Austin</td><td>51%</td><td>49%</td><td>2A + 2B Balanced</td></tr>' +
-                '<tr><td>South Congress</td><td>47%</td><td>53%</td><td>2A + 2B Balanced</td></tr>' +
-              '</tbody>' +
-            '</table>' +
-          '</div>' +
-          '<div class="sub-card">' +
-            '<div class="sub-card-title"><span>60-Second Self-Destructing App Clip / Instant Pod Pass</span><span class="badge-chip accent">SINGLE-USE SHA-256</span></div>' +
-            '<p style="font-size:12px;color:var(--txt-secondary);margin:0 0 10px;">Mint a 60-second cryptographic invite token to bring a real-life friend directly into your 9:09 afterparty pod without an account wall.</p>' +
-            '<div class="code-box" style="margin-bottom:10px;">' +
-              (sh.activePodPass
-                ? 'PASS ID: ' + esc(sh.activePodPass.passId) + ' | HASH: ' + esc(sh.activePodPass.passTokenHash.slice(0, 24)) + '... | STATUS: ' + (sh.activePodPassRedeemed ? 'REDEEMED (LOCKED)' : 'ACTIVE (60S TTL)')
-                : 'No active Pod Pass minted yet. Click Mint below.') +
+
+          /* 60-Second Instant Friend Invite Pass */
+          '<div style="padding:16px;border-radius:16px;background:var(--bg-input);border:1px solid var(--bdr-1);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
+            '<div>' +
+              '<div style="font-weight:700;font-size:14px;">60-Second App Clip Friend Pass</div>' +
+              '<div style="font-size:12px;color:var(--txt-2);">' +
+                (sh.activePodPass
+                  ? 'Pass Active (' + esc(sh.activePodPass.passId) + ') • Status: ' + (sh.activePodPassRedeemed ? 'Redeemed (Single-Use Locked)' : 'Ready to Share (60s TTL)')
+                  : 'Bring a friend directly into your 9:09 debate pod with a single-use 60s link.') +
+              '</div>' +
             '</div>' +
             '<div style="display:flex;gap:8px;">' +
-              '<button type="button" class="btn btn-primary" onclick="window.flareApp.mintPodPass()">MINT 60S POD PASS</button>' +
-              '<button type="button" class="btn btn-safe" onclick="window.flareApp.redeemPodPass()">REDEEM / TEST REPLAY GUARD</button>' +
+              '<button type="button" class="btn btn-brand btn-sm" onclick="window.flareApp.mintPodPass()">Create 60s Invite Link</button>' +
+              (sh.activePodPass ? '<button type="button" class="btn btn-green btn-sm" onclick="window.flareApp.redeemPodPass()">Test Redeem</button>' : '') +
             '</div>' +
           '</div>' +
         '</div>';
       }
 
+      // ── SURFACE 5: CONSTELLATION MEMORY VAULT ──
       function renderVaultSurface() {
         const v = state.vault;
-        const cardsHtml = v.capsules.map(function(c) {
+        const cardsHtml = v.capsules.map(function(c, idx) {
           const isOpened = lastDecryptedMemory && lastDecryptedMemory.memoryId === c.memoryId;
-          return '<div class="sub-card">' +
-            '<div class="sub-card-title">' +
-              '<span>' + esc(c.peerDisplayName) + ' @ ' + esc(c.venueName) + '</span>' +
-              '<span class="badge-chip ' + (c.isShredded ? 'accent' : 'safe') + '">' + (c.isShredded ? 'SHREDDED (0x00)' : 'AES-256-GCM') + '</span>' +
+          const grads = ['linear-gradient(135deg,#EC4899,#8B5CF6)', 'linear-gradient(135deg,#10B981,#0EA5E9)'];
+          return '<div class="social-card">' +
+            '<div class="card-top">' +
+              '<div class="author-row">' +
+                '<div class="avatar-ring">' +
+                  '<div class="avatar-circle" style="background:' + grads[idx % grads.length] + ';">' + esc(initials(c.peerDisplayName)) + '</div>' +
+                '</div>' +
+                '<div>' +
+                  '<div class="author-name">Met with ' + esc(c.peerDisplayName) + '</div>' +
+                  '<div class="author-meta">' + esc(c.venueName) + ' • ' + esc(c.createdLabel) + '</div>' +
+                '</div>' +
+              '</div>' +
+              '<span class="pill ' + (c.isShredded ? 'accent' : 'green') + '">' + (c.isShredded ? 'Shredded' : 'Encrypted E2EE') + '</span>' +
             '</div>' +
-            '<div style="font-size:11px;font-family:var(--font-mono);color:var(--txt-secondary);margin-bottom:8px;">' +
-              esc(c.createdLabel) + ' • CELL ' + esc(c.spatialCellId) + ' • KIND: ' + esc(c.memoryKind) +
-            '</div>' +
-            '<div class="code-box" style="margin-bottom:10px;">' +
-              'IV: ' + esc(c.sealed.ivHex) + ' | TAG: ' + esc(c.sealed.authTagHex) +
-            '</div>' +
+
             (isOpened
-              ? '<div style="padding:10px;border-radius:8px;background:rgba(16,185,129,0.12);border:1px solid var(--st-safe);font-size:13px;margin-bottom:10px;">' +
-                  '<strong>DECRYPTED PLAINTEXT:</strong> ' + esc(lastDecryptedMemory.decryptedText) +
+              ? '<div style="padding:14px;border-radius:14px;background:var(--green-soft);border:1px solid rgba(16,185,129,0.35);font-size:14.5px;margin-bottom:12px;">' +
+                  esc(lastDecryptedMemory.decryptedText) +
                 '</div>'
-              : '') +
-            '<button type="button" class="btn ' + (c.isShredded ? 'btn-danger' : 'btn-telemetry') + '" style="width:100%;" onclick="window.flareApp.openVaultCapsule(\\'' + c.memoryId + '\\')">' +
-              (c.isShredded ? 'ATTEMPT DECRYPTION (PROVE CRYPTO-SHRED)' : 'DECRYPT &amp; OPEN CAPSULE WITH MASTER DEK') +
+              : '<div style="padding:12px;border-radius:12px;background:var(--bg-input);font-family:var(--font-mono);font-size:11.5px;color:var(--txt-2);margin-bottom:12px;">' +
+                  (c.isShredded ? '0x0000000000000000 (Keys Permanently Destroyed)' : 'AES-256-GCM Sealed Memory • Tap Unlock to view private note') +
+                '</div>') +
+
+            '<button type="button" class="btn ' + (c.isShredded ? 'btn-danger' : 'btn-blue') + ' btn-sm" onclick="window.flareApp.openVaultCapsule(\\'' + c.memoryId + '\\')">' +
+              (c.isShredded ? 'Verify Unrecoverable Shred' : 'Unlock Memory Note') +
             '</button>' +
           '</div>';
         }).join('');
 
-        return '<div class="panel-header">' +
-          '<div>' +
-            '<h1 class="panel-title">05. Private Constellation Memory Vault (AES-256-GCM)</h1>' +
-            '<p class="panel-subtitle">Zero Public Leaderboards: Every IRL collision artifact is sealed with your per-user HKDF Master DEK and can be permanently crypto-shredded in 1 click.</p>' +
-          '</div>' +
-          '<button type="button" class="btn btn-danger" onclick="window.flareApp.shredVault()">' +
-            '1-CLICK CCPA/PIPEDA CRYPTO-SHRED ALL KEYS' +
-          '</button>' +
-        '</div>' +
-        '<div class="grid-2" style="margin-bottom:18px;">' +
-          '<div class="sub-card">' +
-            '<div class="sub-card-title"><span>Seal New AES-256-GCM Constellation Memory</span><span class="badge-chip safe">HKDF-SHA256</span></div>' +
-            '<div style="display:flex;flex-direction:column;gap:10px;">' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-                '<div>' +
-                  '<label class="field-label" for="vaultPeerName">Met With (Peer)</label>' +
-                  '<input id="vaultPeerName" class="input-field" value="Maya Lin" />' +
-                '</div>' +
-                '<div>' +
-                  '<label class="field-label" for="vaultVenueName">Third-Place Safe Haven</label>' +
-                  '<input id="vaultVenueName" class="input-field" value="Halcyon Coffee &amp; Lounge (4th St)" />' +
-                '</div>' +
-              '</div>' +
+        return (
+          '<div class="social-card">' +
+            '<div class="card-top">' +
               '<div>' +
-                '<label class="field-label" for="vaultReflection">Private Ambient Note (Encrypted at Rest)</label>' +
-                '<input id="vaultReflection" class="input-field" value="Sketched distributed consensus on a napkin until midnight." />' +
+                '<div class="author-name" style="font-size:18px;">Private Constellation Memory Vault</div>' +
+                '<div class="author-meta">Only you and the people you met in real life can unlock these moments. Zero public follower counts.</div>' +
               '</div>' +
-              '<button type="button" class="btn btn-primary" onclick="window.flareApp.sealVaultCapsule()">SEAL NEW AES-256-GCM CAPSULE</button>' +
+              '<button type="button" class="btn btn-danger btn-sm" onclick="window.flareApp.shredVault()">1-Click Crypto-Shred All</button>' +
+            '</div>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">' +
+              '<input id="vaultPeerName" class="input-modern" placeholder="Friend met (e.g. Maya Lin)" value="Maya Lin" />' +
+              '<input id="vaultVenueName" class="input-modern" placeholder="Cafe or spot" value="Halcyon Coffee 4th St" />' +
+            '</div>' +
+            '<div style="display:flex;gap:10px;">' +
+              '<input id="vaultReflection" class="input-modern" placeholder="Write a private memory note..." value="Late espresso &amp; systems design sketch on a napkin." />' +
+              '<button type="button" class="btn btn-brand" onclick="window.flareApp.sealVaultCapsule()">Save Memory</button>' +
             '</div>' +
           '</div>' +
-          '<div class="sub-card">' +
-            '<div class="sub-card-title"><span>Cryptographic Sovereignty Status</span><span class="badge-chip ' + (v.isCryptoShredded ? 'accent' : 'safe') + '">' + (v.isCryptoShredded ? 'SHREDDED' : 'ACTIVE DEK') + '</span></div>' +
-            '<p style="font-size:13px;color:var(--txt-secondary);margin:0 0 10px;">' +
-              (v.isCryptoShredded
-                ? 'Master DEK salt has been permanently zeroed and all GCM Auth-Tags wiped. Ciphertext is mathematically unrecoverable.'
-                : 'Your Master DEK salt is intact in the hardware enclave. You can decrypt your capsules or trigger irreversible crypto-shredding.') +
-            '</p>' +
-            '<div class="code-box">ACTIVE SALT FINGERPRINT: ' + esc(v.saltFingerprint) + '</div>' +
-          '</div>' +
-        '</div>' +
-        '<div class="grid-2">' + cardsHtml + '</div>';
+          cardsHtml
+        );
       }
 
+      // ── SURFACE 6: CONCENTRIC ORBITS, OPEN DOOR & CALLKIT ALIBI ──
       function renderOrbitsSurface() {
         const o = state.orbits;
-        const peersHtml = o.peers.map(function(p) {
-          return '<div class="sub-card">' +
-            '<div class="sub-card-title">' +
-              '<span>' + esc(p.displayName) + '</span>' +
-              '<span class="badge-chip ' + (p.tier === 'INNER' ? 'accent' : 'telemetry') + '">' + esc(p.tier) + ' ORBIT • ' + p.verifiedCollisions + ' COLLISIONS</span>' +
+        const peersHtml = o.peers.map(function(p, idx) {
+          const grads = [
+            'linear-gradient(135deg,#EC4899,#8B5CF6)',
+            'linear-gradient(135deg,#10B981,#059669)',
+            'linear-gradient(135deg,#0EA5E9,#6366F1)',
+          ];
+          return '<div class="social-card">' +
+            '<div class="card-top">' +
+              '<div class="author-row">' +
+                '<div class="avatar-ring ' + (p.tier === 'INNER' ? '' : 'campus') + '">' +
+                  '<div class="avatar-circle" style="background:' + grads[idx % grads.length] + ';">' + esc(initials(p.displayName)) + '</div>' +
+                  '<span class="status-dot"></span>' +
+                '</div>' +
+                '<div>' +
+                  '<div class="author-name">' + esc(p.displayName) + '</div>' +
+                  '<div class="author-meta">' + esc(p.statusBeacon) + ' • Met ' + p.verifiedCollisions + 'x IRL</div>' +
+                '</div>' +
+              '</div>' +
+              '<span class="pill ' + (p.tier === 'INNER' ? 'accent' : 'blue') + '">' + esc(p.tier) + ' ORBIT</span>' +
             '</div>' +
-            '<p style="font-size:12px;color:var(--txt-secondary);margin:4px 0 10px;">' + esc(p.statusBeacon) + '</p>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-brand btn-sm" onclick="window.flareApp.armOpenDoor(\\'' + p.peerId + '\\')">' +
+                'Signal Open Door (Meet Halfway)' +
+              '</button>' +
               (p.tier !== 'INNER'
-                ? '<button type="button" class="btn ' + (p.nominatedForInner ? 'btn-safe' : '') + '" style="font-size:11px;padding:6px 10px;" onclick="window.flareApp.nominateOrbit(\\'' + p.peerId + '\\')">' +
-                    (p.nominatedForInner ? 'NOMINATION SEALED (ZERO-LEAK)' : 'NOMINATE FOR INNER ORBIT') +
+                ? '<button type="button" class="btn btn-sm ' + (p.nominatedForInner ? 'btn-green' : '') + '" onclick="window.flareApp.nominateOrbit(\\'' + p.peerId + '\\')">' +
+                    (p.nominatedForInner ? 'Inner Invite Sent (Double-Blind)' : 'Add to Inner 15 Orbit') +
                   '</button>'
-                : '<span class="badge-chip safe">MUTUAL INNER ORBIT</span>') +
-              '<button type="button" class="btn btn-primary" style="font-size:11px;padding:6px 10px;" onclick="window.flareApp.armOpenDoor(\\'' + p.peerId + '\\')">ARM BLIND OPEN DOOR</button>' +
+                : '<span class="pill green">In Your Inner 15</span>') +
             '</div>' +
           '</div>';
         }).join('');
 
-        return '<div class="panel-header">' +
-          '<div>' +
-            '<h1 class="panel-title">06. Concentric Orbits (15/150 Dunbar Cap), Blind Open Door &amp; CallKit Alibi</h1>' +
-            '<p class="panel-subtitle">Anti-scroll relationship topology with rotating 15m HMAC Blind Open Door beacons, Isochrone Safe-Haven Midpoints, and 1-tap CallKit Alibi rescue.</p>' +
-          '</div>' +
-          '<span class="badge-chip safe">INNER CAP: ' + o.innerMax + ' • OUTER CAP: ' + o.outerMax + '</span>' +
-        '</div>' +
-        '<div class="grid-3" style="margin-bottom:18px;">' + peersHtml + '</div>' +
-        '<div class="grid-2">' +
-          '<div class="sub-card">' +
-            '<div class="sub-card-title"><span>Double-Blind Open Door &amp; Isochrone Fair Midpoint</span><span class="badge-chip telemetry">15M ROTATING HMAC</span></div>' +
-            (o.activeOpenDoorBeacon
-              ? '<div style="display:flex;flex-direction:column;gap:8px;">' +
-                  '<div><strong>Matched Inner Peer:</strong> ' + esc(o.activeOpenDoorBeacon.peerName) + ' (' + esc(o.activeOpenDoorBeacon.intent) + ')</div>' +
-                  '<div><strong>Isochrone Fair Safe-Haven:</strong> ' + esc(o.activeOpenDoorBeacon.midpointVenueName) + ' — ' + esc(o.activeOpenDoorBeacon.midpointAddress) + '</div>' +
-                  '<div><strong>Your Travel Time:</strong> ' + o.activeOpenDoorBeacon.myTravelMinutes + ' mins walk (Peer coordinates never exposed) • Perk: ' + esc(o.activeOpenDoorBeacon.midpointPerk) + '</div>' +
-                  '<div class="code-box">EPOCH ' + o.activeOpenDoorBeacon.epochSlot + ' | BLIND HMAC: ' + esc(o.activeOpenDoorBeacon.blindTokenHex) + '</div>' +
-                '</div>'
-              : '<p style="font-size:13px;color:var(--txt-secondary);">Click "ARM BLIND OPEN DOOR" on any Orbit peer card above to compute a rotating 15m blind pair token and Isochrone Fair-Midpoint Safe-Haven cafe.</p>') +
-          '</div>' +
-          '<div class="sub-card">' +
-            '<div class="sub-card-title"><span>Guardian Safety Shield &amp; CallKit Alibi Rescue</span><span class="badge-chip accent">&lt;300MS AUDIO</span></div>' +
-            '<p style="font-size:12px;color:var(--txt-secondary);margin:0 0 10px;">Need a graceful exit from any IRL interaction? Trigger a realistic incoming system phone call with contextual voice script.</p>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' +
-              '<button type="button" class="btn btn-primary" onclick="window.flareApp.triggerAlibi(\\'MOM\\')">CALL FROM MOM</button>' +
-              '<button type="button" class="btn btn-telemetry" onclick="window.flareApp.triggerAlibi(\\'ROOMMATE\\')">CALL FROM ROOMMATE</button>' +
-              '<button type="button" class="btn" onclick="window.flareApp.triggerAlibi(\\'TEAM_LEAD\\')">P1 ON-CALL LEAD</button>' +
+        return (
+          /* Open Door Fair Midpoint Result Card */
+          (o.activeOpenDoorBeacon
+            ? '<div class="social-card" style="border-color:var(--green);background:var(--green-soft);">' +
+                '<div class="card-top" style="margin-bottom:6px;">' +
+                  '<div class="author-name">Fair Halfway Spot Unlocked with ' + esc(o.activeOpenDoorBeacon.peerName) + '</div>' +
+                  '<span class="pill green">' + o.activeOpenDoorBeacon.myTravelMinutes + ' min walk for you</span>' +
+                '</div>' +
+                '<div style="font-size:14px;font-weight:600;">' + esc(o.activeOpenDoorBeacon.midpointVenueName) + ' — ' + esc(o.activeOpenDoorBeacon.midpointAddress) + '</div>' +
+                '<div style="font-size:12.5px;color:var(--txt-2);margin-top:4px;">Partner Perk: ' + esc(o.activeOpenDoorBeacon.midpointPerk) + '</div>' +
+              '</div>'
+            : '') +
+
+          /* Guardian Alibi Call Rescue Card */
+          '<div class="social-card">' +
+            '<div class="card-top">' +
+              '<div>' +
+                '<div class="author-name" style="font-size:17px;">Guardian Safety • 1-Tap Alibi Rescue Call</div>' +
+                '<div class="author-meta">Need an excuse to leave an awkward meetup? Trigger a realistic incoming phone call on your screen.</div>' +
+              '</div>' +
+              '<span class="pill accent">Instant Audio</span>' +
+            '</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-brand btn-sm" onclick="window.flareApp.triggerAlibi(\\'MOM\\')">Incoming Call: Mom</button>' +
+              '<button type="button" class="btn btn-blue btn-sm" onclick="window.flareApp.triggerAlibi(\\'ROOMMATE\\')">Incoming Call: Roommate</button>' +
+              '<button type="button" class="btn btn-sm" onclick="window.flareApp.triggerAlibi(\\'TEAM_LEAD\\')">Incoming Call: Work Lead</button>' +
             '</div>' +
             (o.activeAlibiCall
-              ? '<div style="padding:12px;border-radius:10px;background:rgba(249,90,44,0.12);border:1px solid var(--acc-primary);">' +
-                  '<div style="display:flex;justify-content:space-between;font-weight:800;margin-bottom:4px;">' +
-                    '<span>INCOMING CALL: ' + esc(o.activeAlibiCall.callerLabel) + '</span>' +
-                    '<span class="mono-val">' + esc(o.activeAlibiCall.triggeredAtLabel) + '</span>' +
+              ? '<div style="margin-top:14px;padding:16px;border-radius:16px;background:#0F172A;color:#FFFFFF;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
+                  '<div>' +
+                    '<div style="font-size:11px;color:#38BDF8;font-weight:700;">INCOMING CALLKIT AUDIO</div>' +
+                    '<div style="font-size:18px;font-weight:800;">' + esc(o.activeAlibiCall.callerLabel) + '</div>' +
+                    '<div style="font-size:13px;opacity:0.85;margin-top:4px;">"' + esc(o.activeAlibiCall.openingLine) + '"</div>' +
                   '</div>' +
-                  '<div style="font-size:13px;font-style:italic;">"' + esc(o.activeAlibiCall.openingLine) + '"</div>' +
+                  '<span class="pill green">Connected</span>' +
                 '</div>'
               : '') +
           '</div>' +
-        '</div>';
+
+          peersHtml
+        );
       }
 
+      // ── SURFACE 7: B2B PARTNER CAFES & SAFE HAVENS ──
       function renderPartnerSurface() {
         const pp = state.partnerPortal;
         const venueCards = pp.venues.map(function(v) {
           const isOwned = v.ownerUserId === partnerCallerMode;
-          return '<div class="sub-card">' +
-            '<div class="sub-card-title">' +
-              '<span>' + esc(v.venueName) + ' (' + esc(v.metroCode) + ')</span>' +
-              '<span class="badge-chip ' + (isOwned ? 'safe' : 'accent') + '">' + (isOwned ? 'OWNER TENANT' : 'FOREIGN TENANT') + '</span>' +
-            '</div>' +
-            '<div class="mono-val" style="color:var(--txt-secondary);margin-bottom:10px;">' +
-              'CELL ' + esc(v.spatialCellId) + ' • CHECK-INS: ' + v.totalCheckins + ' • FRAUD BLOCKED: ' + v.fraudBlockedCount +
-            '</div>' +
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">' +
-              '<div class="sub-card" style="background:var(--bg-elev1);padding:10px;">' +
-                '<div class="field-label">Active CPA Bid</div>' +
-                '<div style="font-size:18px;font-weight:800;font-family:var(--font-mono);color:var(--acc-primary);">$' + (v.cpaBidCents / 100).toFixed(2) + '</div>' +
+          return '<div class="social-card">' +
+            '<div class="card-top">' +
+              '<div>' +
+                '<div class="author-name" style="font-size:17px;">' + esc(v.venueName) + '</div>' +
+                '<div class="author-meta">' + esc(v.metroCode) + ' • ' + v.totalCheckins + ' Verified Group Check-Ins • ' + v.fraudBlockedCount + ' Bot Scans Blocked</div>' +
               '</div>' +
-              '<div class="sub-card" style="background:var(--bg-elev1);padding:10px;">' +
-                '<div class="field-label">Daily Budget Pacing</div>' +
-                '<div style="font-size:14px;font-weight:800;font-family:var(--font-mono);">$' + (v.dailySpentCents / 100).toFixed(2) + ' / $' + (v.dailyBudgetCents / 100).toFixed(2) + '</div>' +
+              '<span class="pill ' + (isOwned ? 'green' : 'neutral') + '">' + (isOwned ? 'Your Cafe' : 'Other Owner') + '</span>' +
+            '</div>' +
+
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">' +
+              '<div style="padding:12px;border-radius:14px;background:var(--bg-input);">' +
+                '<div style="font-size:11.5px;color:var(--txt-2);">CPA Bid per Verified Arrival</div>' +
+                '<div style="font-family:var(--font-display);font-size:20px;font-weight:800;color:var(--accent);">$' + (v.cpaBidCents / 100).toFixed(2) + '</div>' +
+              '</div>' +
+              '<div style="padding:12px;border-radius:14px;background:var(--bg-input);">' +
+                '<div style="font-size:11.5px;color:var(--txt-2);">Daily Budget Pacing</div>' +
+                '<div style="font-family:var(--font-display);font-size:18px;font-weight:800;">$' + (v.dailySpentCents / 100).toFixed(2) + ' / $' + (v.dailyBudgetCents / 100).toFixed(2) + '</div>' +
               '</div>' +
             '</div>' +
-            '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">' +
-              '<input id="bidInput_' + v.venueId + '" type="number" min="300" max="1000" step="50" class="input-field" value="' + v.cpaBidCents + '" />' +
-              '<button type="button" class="btn btn-primary" onclick="window.flareApp.updatePartnerBid(\\'' + v.venueId + '\\')">UPDATE CPA (CENTS)</button>' +
+
+            '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
+              '<input id="bidInput_' + v.venueId + '" type="number" min="300" max="1000" step="50" class="input-modern" value="' + v.cpaBidCents + '" />' +
+              '<button type="button" class="btn btn-brand" onclick="window.flareApp.updatePartnerBid(\\'' + v.venueId + '\\')">Update CPA (cents)</button>' +
             '</div>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-              '<button type="button" class="btn btn-safe" style="font-size:11px;flex:1;" onclick="window.flareApp.simulateCheckin(\\'' + v.venueId + '\\', 1800)">VALID QR CHECK-IN (1.8S)</button>' +
-              '<button type="button" class="btn btn-danger" style="font-size:11px;flex:1;" onclick="window.flareApp.simulateCheckin(\\'' + v.venueId + '\\', 120)">BOT REPLAY ATTACK (120MS)</button>' +
+              '<button type="button" class="btn btn-green btn-sm" style="flex:1;" onclick="window.flareApp.simulateCheckin(\\'' + v.venueId + '\\', 1800)">Simulate Real Table QR Scan (1.8s)</button>' +
+              '<button type="button" class="btn btn-danger btn-sm" style="flex:1;" onclick="window.flareApp.simulateCheckin(\\'' + v.venueId + '\\', 120)">Simulate Spoofed Bot Scan (120ms)</button>' +
             '</div>' +
           '</div>';
         }).join('');
 
-        return '<div class="panel-header">' +
-          '<div>' +
-            '<h1 class="panel-title">07. B2B Third-Place Safe-Haven CPA Exchange ($3.00 - $10.00)</h1>' +
-            '<p class="panel-subtitle">Zero Surveillance Ads: Cafes, bookstores, and lounges bid solely for verified Dual-Attested IRL foot traffic with strict tenant isolation.</p>' +
-          '</div>' +
-          '<div style="display:flex;gap:8px;align-items:center;">' +
-            '<span class="field-label" style="margin:0;">Active Caller Identity:</span>' +
-            '<select id="partnerCallerSelect" class="select-field" style="width:auto;" onchange="window.flareApp.setPartnerCaller(this.value)">' +
-              '<option value="usr_patron_01" ' + (partnerCallerMode === 'usr_patron_01' ? 'selected' : '') + '>usr_patron_01 (Austin Owner Tenant)</option>' +
-              '<option value="usr_intruder_99" ' + (partnerCallerMode === 'usr_intruder_99' ? 'selected' : '') + '>usr_intruder_99 (Unauthorized Intruder)</option>' +
-            '</select>' +
-          '</div>' +
-        '</div>' +
-        (lastPartnerSimResult
-          ? '<div class="sub-card" style="margin-bottom:16px;border-color:' + (lastPartnerSimResult.isDualAttested ? 'var(--st-safe)' : 'var(--st-danger)') + ';">' +
-              '<div class="sub-card-title">' +
-                '<span>' + (lastPartnerSimResult.isDualAttested ? 'DUAL-ATTESTED IRL CHECK-IN VERIFIED' : 'ANTI-FRAUD BOT TRAP TRIGGERED (&lt;500MS IMPOSSIBLE SCAN)') + '</span>' +
-                '<span class="badge-chip ' + (lastPartnerSimResult.isDualAttested ? 'safe' : 'accent') + '">CPA CHARGED: $' + (lastPartnerSimResult.cpaChargedCents / 100).toFixed(2) + '</span>' +
+        return (
+          '<div class="social-card">' +
+            '<div class="card-top" style="margin-bottom:0;">' +
+              '<div>' +
+                '<div class="author-name" style="font-size:18px;">Partner Cafe &amp; Safe-Haven Exchange</div>' +
+                '<div class="author-meta">Zero behavioral ads. Local cafes sponsor table perks and pay only when a pod arrives in person.</div>' +
               '</div>' +
-              '<div class="mono-val">' +
-                (lastPartnerSimResult.isDualAttested && lastPartnerSimResult.podUnitEconomics
-                  ? 'Pod Gross Revenue: $' + (lastPartnerSimResult.podUnitEconomics.grossRevenueCents / 100).toFixed(2) +
-                    ' | Infra Cost: $' + (lastPartnerSimResult.podUnitEconomics.totalCostCents / 100).toFixed(2) +
-                    ' | Net Margin: ' + (lastPartnerSimResult.podUnitEconomics.grossMarginRatio * 100).toFixed(1) + '%'
-                  : 'Fraud Flags Blocked: ' + esc((lastPartnerSimResult.fraudFlags || []).join(', ')) + ' | Zero CPA billed to partner.') +
-              '</div>' +
-            '</div>'
-          : '') +
-        '<div class="grid-3">' + venueCards + '</div>';
+              '<select id="partnerCallerSelect" class="select-modern" style="width:auto;" onchange="window.flareApp.setPartnerCaller(this.value)">' +
+                '<option value="usr_patron_01" ' + (partnerCallerMode === 'usr_patron_01' ? 'selected' : '') + '>Owner: Patron Vance</option>' +
+                '<option value="usr_intruder_99" ' + (partnerCallerMode === 'usr_intruder_99' ? 'selected' : '') + '>Test Unauthorized User</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          venueCards
+        );
       }
 
       function renderActiveSurface() {
@@ -1464,7 +1788,7 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
       }
 
       function renderAll() {
-        updateChrome();
+        updateNavigationAndChrome();
         renderActiveSurface();
       }
 
@@ -1473,91 +1797,74 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
         setTheme: async function(mode) {
           try {
             await apiPost('/api/theme/set', { mode: mode });
-            await refreshState('Polarity switched to ' + (mode === 'night' ? 'Obsidian Carbon Night' : 'Alabaster Precision Day'));
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState('Switched to ' + (mode === 'night' ? 'Dark Mode' : 'Light Mode'));
+          } catch (e) { showToast(e.message); }
+        },
+        toggleTheme: async function() {
+          try {
+            await apiPost('/api/theme/toggle', {});
+            await refreshState();
+          } catch (e) { showToast(e.message); }
         },
         navigate: async function(surfaceId) {
           try {
             await apiPost('/api/navigate', { surfaceId: surfaceId });
             await refreshState();
-          } catch (e) {
-            showToast(e.message, true);
-          }
+          } catch (e) { showToast(e.message); }
         },
         toggleCampusRing: async function() {
           try {
             const r = await apiPost('/api/radar/campus-ring', {});
-            await refreshState('.EDU Campus Ring ' + (r.campusRingActive ? 'enabled (utexas.edu filter)' : 'disabled (full metro radar)'));
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState(r.campusRingActive ? 'Filtered to UT Austin .edu Campus Ring' : 'Showing all Austin nearby pods');
+          } catch (e) { showToast(e.message); }
         },
         toggleCuriosityGate: async function(unlocked) {
           try {
             await apiPost('/api/radar/curiosity-gate', { unlocked: unlocked });
-            await refreshState(unlocked ? '3-Second Mutual Curiosity Gate unlocked — nearby capsules revealed' : 'Curiosity Gate re-masked');
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState(unlocked ? 'Mutual Curiosity Gate unlocked!' : 'Feed masked');
+          } catch (e) { showToast(e.message); }
         },
         submitFlareDrop: async function() {
           try {
             const topicEl = document.getElementById('flareDropTopic');
             const modEl = document.getElementById('flareDropModality');
             const scopeEl = document.getElementById('flareDropScope');
-            const topicText = topicEl ? topicEl.value : '';
-            const modality = modEl ? modEl.value : 'VOICE_WAVEFORM';
-            const campusOnly = scopeEl ? scopeEl.value === 'campus' : false;
             await apiPost('/api/radar/drop-flare', {
-              topicText: topicText,
-              modality: modality,
-              campusOnly: campusOnly,
+              topicText: topicEl ? topicEl.value : '',
+              modality: modEl ? modEl.value : 'VOICE_WAVEFORM',
+              campusOnly: scopeEl ? scopeEl.value === 'campus' : false,
             });
-            await refreshState('Live Zero-Slop Flare emitted onto H3 Hex Radar & Mutual Curiosity Gate unlocked');
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState('Your live Flare is now pulsing on the radar!');
+          } catch (e) { showToast(e.message); }
         },
         triggerQuorumHold: async function() {
           try {
-            const r = await apiPost('/api/pod/quorum-hold', {});
-            await refreshState('Binary FH Quorum frame verified (' + r.wireHexPreview + ') — Pod extended by +15:00');
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await apiPost('/api/pod/quorum-hold', {});
+            await refreshState('Campfire Pod extended by +15:00 minutes!');
+          } catch (e) { showToast(e.message); }
         },
         sendPodMessage: async function() {
           try {
             const el = document.getElementById('podChatInput');
-            const text = el ? el.value : '';
-            await apiPost('/api/pod/message', { text: text });
-            await refreshState('Kinematics-verified message appended to ephemeral Campfire stream');
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await apiPost('/api/pod/message', { text: el ? el.value : '' });
+            await refreshState();
+          } catch (e) { showToast(e.message); }
         },
         castResonate: async function(targetUserId) {
           try {
             const r = await apiPost('/api/pod/resonate', { targetUserId: targetUserId });
             await refreshState(
               r.isMutualSpark
-                ? 'MUTUAL SPARK MINTED! Both participants resonated — Constellation connection unlocked.'
-                : 'Double-Blind Resonate ballot sealed in hardware enclave (Zero unilateral leak).'
+                ? 'Mutual Spark! You and Maya both resonated.'
+                : 'Resonate sent privately (Double-Blind).'
             );
-          } catch (e) {
-            showToast(e.message, true);
-          }
+          } catch (e) { showToast(e.message); }
         },
         evaluateSoundtrack: async function() {
           try {
-            const isrcEl = document.getElementById('syncMyIsrc');
-            const myOffEl = document.getElementById('syncMyOffset');
-            const peerOffEl = document.getElementById('syncPeerOffset');
-            const isrc = isrcEl ? isrcEl.value : 'USRC17607839';
-            const myOffsetSec = Number(myOffEl ? myOffEl.value : 132.4);
-            const peerOffsetSec = Number(peerOffEl ? peerOffEl.value : 134.2);
+            const isrc = (document.getElementById('syncMyIsrc') || {}).value || 'USRC17607839';
+            const myOffsetSec = Number((document.getElementById('syncMyOffset') || {}).value || 132.4);
+            const peerOffsetSec = Number((document.getElementById('syncPeerOffset') || {}).value || 134.2);
             syncState = await apiPost('/api/sync/evaluate', {
               myIsrc: isrc,
               myOffsetSec: myOffsetSec,
@@ -1565,129 +1872,84 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
               peerOffsetSec: peerOffsetSec,
             });
             renderActiveSurface();
-            showToast(
-              syncState.isSynced
-                ? 'Soundtrack Sync Locked! Offset delta ' + syncState.offsetDeltaSec.toFixed(2) + 's is within +-5.0s.'
-                : 'Offset delta ' + syncState.offsetDeltaSec.toFixed(2) + 's exceeds +-5.0s window.',
-              !syncState.isSynced
-            );
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            showToast(syncState.isSynced ? 'Music Twin matched within +-5 seconds!' : 'Outside +-5s sync window');
+          } catch (e) { showToast(e.message); }
         },
         voteShowdown: async function(choice) {
           try {
             await apiPost('/api/showdown/vote', { choice: choice });
-            await refreshState('9:09 PM Showdown ballot recorded for Option ' + choice + ' — Golden Split updated');
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState('Voted Option ' + choice + ' in tonight\\'s 9:09 Showdown!');
+          } catch (e) { showToast(e.message); }
         },
         mintPodPass: async function() {
           try {
             await apiPost('/api/showdown/pod-pass/mint', {});
-            await refreshState('60-second single-use App Clip Pod Pass minted');
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState('60-second instant friend invite link created!');
+          } catch (e) { showToast(e.message); }
         },
         redeemPodPass: async function() {
           try {
             const r = await apiPost('/api/showdown/pod-pass/redeem', {});
-            await refreshState();
-            showToast(
-              r.isValid
-                ? 'Pod Pass redeemed successfully! Subsequent replays will now be blocked.'
-                : 'Pod Pass Redemption Blocked: ' + (r.reason || 'Single-use token already consumed'),
-              !r.isValid
-            );
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState(r.isValid ? 'Invite pass redeemed!' : ('Blocked: ' + (r.reason || 'Already used')));
+          } catch (e) { showToast(e.message); }
         },
         sealVaultCapsule: async function() {
           try {
-            const peerEl = document.getElementById('vaultPeerName');
-            const venueEl = document.getElementById('vaultVenueName');
-            const refEl = document.getElementById('vaultReflection');
             await apiPost('/api/vault/seal', {
-              peerDisplayName: peerEl ? peerEl.value : 'Maya Lin',
-              venueName: venueEl ? venueEl.value : 'Halcyon Coffee',
+              peerDisplayName: (document.getElementById('vaultPeerName') || {}).value || 'Maya Lin',
+              venueName: (document.getElementById('vaultVenueName') || {}).value || 'Halcyon Coffee',
               memoryKind: 'pod_communion',
-              reflectionsText: refEl ? refEl.value : 'Encrypted memory',
+              reflectionsText: (document.getElementById('vaultReflection') || {}).value || 'Great meetup!',
             });
-            await refreshState('New Constellation Memory sealed with AES-256-GCM');
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState('Encrypted memory saved to your vault!');
+          } catch (e) { showToast(e.message); }
         },
         openVaultCapsule: async function(memoryId) {
           try {
             lastDecryptedMemory = await apiPost('/api/vault/open', { memoryId: memoryId });
             renderActiveSurface();
-            showToast('AES-256-GCM Auth-Tag verified — memory capsule decrypted in-memory', false);
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            showToast('Memory note unlocked!');
+          } catch (e) { showToast(e.message); }
         },
         shredVault: async function() {
           try {
             lastDecryptedMemory = null;
-            const r = await apiPost('/api/vault/shred', {});
-            await refreshState('CCPA/PIPEDA Crypto-Shredding complete: ' + r.shreddedCapsulesCount + ' capsules zeroed');
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await apiPost('/api/vault/shred', {});
+            await refreshState('All encryption keys permanently shredded.');
+          } catch (e) { showToast(e.message); }
         },
         nominateOrbit: async function(peerId) {
           try {
             const r = await apiPost('/api/orbits/nominate', { peerId: peerId });
-            await refreshState(
-              r.tier === 'INNER'
-                ? 'Mutual Inner Orbit Match! ' + r.displayName + ' had also nominated you.'
-                : 'Double-Blind Inner Orbit nomination sealed for ' + r.displayName + ' (Zero leak).'
-            );
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState(r.tier === 'INNER' ? ('Mutual Inner Orbit match with ' + r.displayName + '!') : 'Inner Orbit invite saved privately.');
+          } catch (e) { showToast(e.message); }
         },
         armOpenDoor: async function(peerId) {
           try {
-            await apiPost('/api/orbits/open-door', {
-              peerId: peerId,
-              intent: 'Spontaneous Espresso / Walk (Next 45m)',
-            });
-            await refreshState('15m Rotating Blind Open Door HMAC & Isochrone Fair Midpoint computed');
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await apiPost('/api/orbits/open-door', { peerId: peerId, intent: 'Coffee / Walk (Next 45m)' });
+            await refreshState('Halfway Safe-Haven cafe calculated!');
+          } catch (e) { showToast(e.message); }
         },
         triggerAlibi: async function(persona) {
           try {
             await apiPost('/api/orbits/alibi', { persona: persona });
-            await refreshState('CallKit Alibi Rescue audio triggered (' + persona + ')');
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState('Incoming Alibi Rescue Call triggered!');
+          } catch (e) { showToast(e.message); }
         },
         setPartnerCaller: function(callerId) {
           partnerCallerMode = callerId;
           renderActiveSurface();
-          showToast('Active B2B caller switched to ' + callerId, false);
         },
         updatePartnerBid: async function(venueId) {
           try {
-            const el = document.getElementById('bidInput_' + venueId);
-            const bidCents = Number(el ? el.value : 650);
+            const bidCents = Number((document.getElementById('bidInput_' + venueId) || {}).value || 650);
             await apiPost('/api/partner/bid', {
               venueId: venueId,
               bidCents: bidCents,
               callerUserId: partnerCallerMode,
             });
-            await refreshState('CPA Bid updated to $' + (bidCents / 100).toFixed(2) + ' for ' + venueId);
-          } catch (e) {
-            showToast(e.message, true);
-          }
+            await refreshState('Cafe CPA bid updated to $' + (bidCents / 100).toFixed(2));
+          } catch (e) { showToast(e.message); }
         },
         simulateCheckin: async function(venueId, timeDeltaMs) {
           try {
@@ -1695,16 +1957,12 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
               venueId: venueId,
               timeDeltaMs: timeDeltaMs,
             });
-            await refreshState();
-            showToast(
+            await refreshState(
               lastPartnerSimResult.isDualAttested
-                ? 'Dual-Attested Check-In verified (' + timeDeltaMs + 'ms) — CPA billed: $' + (lastPartnerSimResult.cpaChargedCents / 100).toFixed(2)
-                : 'Anti-Fraud Bot Trap blocked impossible scan (' + timeDeltaMs + 'ms < 500ms threshold)',
-              !lastPartnerSimResult.isDualAttested
+                ? 'Verified table check-in! Cafe billed $' + (lastPartnerSimResult.cpaChargedCents / 100).toFixed(2)
+                : 'Bot scan blocked (<500ms)! $0.00 charged.'
             );
-          } catch (e) {
-            showToast(e.message, true);
-          }
+          } catch (e) { showToast(e.message); }
         },
       };
 

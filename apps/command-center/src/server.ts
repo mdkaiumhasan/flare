@@ -228,8 +228,11 @@ export function renderOverwatchConsoleHtml(
 <html lang="en" data-theme="${theme.mode}" data-surface="overwatch">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
   <title>FLARE SOVEREIGN OVERWATCH — 13-Module Tactical Command Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg-canvas: ${theme.colors.canvasBase};
@@ -247,169 +250,173 @@ export function renderOverwatchConsoleHtml(
       --st-safe: ${theme.colors.statusSafe};
       --st-warn: ${theme.colors.statusWarning};
       --st-danger: ${theme.colors.statusDanger};
-      --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+      --flare-gradient: linear-gradient(135deg, #F95A2C 0%, #FF2E63 100%);
     }
 
     html[data-theme="night"] {
-      --bg-canvas: #05070B;
-      --bg-elev0: #0A0D14;
-      --bg-elev1: #101521;
-      --bg-elev2: #171E2E;
+      --bg-canvas: #06090F;
+      --bg-elev0: #0C101A;
+      --bg-elev1: #121826;
+      --bg-elev2: #1A2234;
       --txt-primary: #F8FAFC;
       --txt-secondary: #94A3B8;
       --txt-muted: #64748B;
-      --bdr-subtle: rgba(148, 163, 184, 0.15);
-      --bdr-strong: rgba(148, 163, 184, 0.30);
+      --bdr-subtle: rgba(255, 255, 255, 0.08);
+      --bdr-strong: rgba(255, 255, 255, 0.16);
       --acc-primary: #F95A2C;
       --acc-telemetry: #0EA5E9;
-      --acc-showdown: #9333EA;
+      --acc-showdown: #A855F7;
       --st-safe: #10B981;
       --st-warn: #F59E0B;
       --st-danger: #EF4444;
+      --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.35);
     }
 
     html[data-theme="day"] {
-      --bg-canvas: #F1F5F9;
+      --bg-canvas: #F8FAFC;
       --bg-elev0: #FFFFFF;
-      --bg-elev1: #F8FAFC;
-      --bg-elev2: #E2E8F0;
+      --bg-elev1: #FFFFFF;
+      --bg-elev2: #F1F5F9;
       --txt-primary: #0F172A;
-      --txt-secondary: #334155;
-      --txt-muted: #64748B;
-      --bdr-subtle: #CBD5E1;
-      --bdr-strong: #94A3B8;
-      --acc-primary: #D9380B;
+      --txt-secondary: #475569;
+      --txt-muted: #94A3B8;
+      --bdr-subtle: #E2E8F0;
+      --bdr-strong: #CBD5E1;
+      --acc-primary: #E04819;
       --acc-telemetry: #0284C7;
       --acc-showdown: #7E22CE;
       --st-safe: #059669;
       --st-warn: #D97706;
       --st-danger: #DC2626;
+      --shadow-card: 0 4px 20px rgba(15, 23, 42, 0.05);
     }
 
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0;
       background: var(--bg-canvas);
       color: var(--txt-primary);
       font-family: var(--font-sans);
-      line-height: 1.45;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
 
     /* Two-Key Nuclear Top Alert Strip */
     .nuclear-bar {
-      background: linear-gradient(90deg, rgba(239, 68, 68, 0.18), rgba(245, 158, 11, 0.14));
-      border-bottom: 1px solid var(--st-danger);
-      padding: 8px 20px;
+      background: linear-gradient(90deg, rgba(239, 68, 68, 0.14), rgba(249, 90, 44, 0.10));
+      border-bottom: 1px solid rgba(239, 68, 68, 0.35);
+      padding: 10px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
       flex-wrap: wrap;
-      font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 12.5px;
+      font-weight: 600;
     }
 
     .top-header {
+      position: sticky;
+      top: 0;
+      z-index: 90;
       background: var(--bg-elev0);
       border-bottom: 1px solid var(--bdr-subtle);
-      padding: 11px 20px;
+      padding: 14px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 16px;
       flex-wrap: wrap;
     }
 
     .brand-row {
       display: flex;
       align-items: center;
-      gap: 11px;
+      gap: 12px;
     }
 
     .brand-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 8px;
-      background: var(--bg-elev2);
-      border: 1px solid var(--acc-primary);
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: var(--flare-gradient);
       display: flex;
       align-items: center;
       justify-content: center;
-      color: var(--acc-primary);
+      color: #FFFFFF;
+      box-shadow: 0 6px 16px rgba(249, 90, 44, 0.30);
     }
 
     .chip {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 9px;
-      border-radius: 6px;
-      font-family: var(--font-mono);
+      padding: 4px 10px;
+      border-radius: 999px;
       font-size: 11px;
       font-weight: 700;
-      background: var(--bg-elev1);
+      background: var(--bg-elev2);
       border: 1px solid var(--bdr-subtle);
       color: var(--txt-secondary);
     }
 
-    .chip.safe { color: var(--st-safe); border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.09); }
-    .chip.warn { color: var(--st-warn); border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.09); }
-    .chip.danger { color: var(--st-danger); border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.09); }
-    .chip.telemetry { color: var(--acc-telemetry); border-color: rgba(14, 165, 233, 0.4); background: rgba(14, 165, 233, 0.09); }
-    .chip.accent { color: var(--acc-primary); border-color: rgba(249, 90, 44, 0.4); background: rgba(249, 90, 44, 0.09); }
+    .chip.safe { color: var(--st-safe); border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.12); }
+    .chip.warn { color: var(--st-warn); border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.12); }
+    .chip.danger { color: var(--st-danger); border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.12); }
+    .chip.telemetry { color: var(--acc-telemetry); border-color: rgba(14, 165, 233, 0.35); background: rgba(14, 165, 233, 0.12); }
+    .chip.accent { color: var(--acc-primary); border-color: rgba(249, 90, 44, 0.35); background: rgba(249, 90, 44, 0.12); }
 
     .btn {
       border: 1px solid var(--bdr-strong);
       background: var(--bg-elev2);
       color: var(--txt-primary);
-      padding: 7px 13px;
-      border-radius: 7px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 700;
+      padding: 9px 15px;
+      border-radius: 11px;
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      transition: all 120ms ease;
+      gap: 7px;
+      transition: all 140ms ease;
     }
 
-    .btn:hover { border-color: var(--acc-primary); }
-    .btn-primary { background: var(--acc-primary); border-color: var(--acc-primary); color: #FFFFFF; }
-    .btn-safe { background: rgba(16, 185, 129, 0.15); border-color: var(--st-safe); color: var(--st-safe); }
-    .btn-danger { background: rgba(239, 68, 68, 0.15); border-color: var(--st-danger); color: var(--st-danger); }
-    .btn-telemetry { background: rgba(14, 165, 233, 0.15); border-color: var(--acc-telemetry); color: var(--acc-telemetry); }
+    .btn:hover { border-color: var(--acc-primary); transform: translateY(-1px); }
+    .btn-primary { background: var(--flare-gradient); border: none; color: #FFFFFF; font-weight: 700; box-shadow: 0 4px 14px rgba(249, 90, 44, 0.28); }
+    .btn-safe { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.4); color: var(--st-safe); font-weight: 700; }
+    .btn-danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); color: var(--st-danger); font-weight: 700; }
+    .btn-telemetry { background: rgba(14, 165, 233, 0.14); border-color: rgba(14, 165, 233, 0.4); color: var(--acc-telemetry); font-weight: 700; }
 
-    /* 3-Column Tactical Layout */
+    /* 3-Column Responsive Workspace */
     .overwatch-grid {
+      max-width: 1600px;
+      margin: 0 auto;
       display: grid;
-      grid-template-columns: 255px minmax(0, 1fr) 350px;
-      min-height: calc(100vh - 105px);
-    }
-
-    @media (max-width: 1180px) {
-      .overwatch-grid {
-        grid-template-columns: 1fr;
-      }
+      grid-template-columns: 270px minmax(0, 1fr) 340px;
+      min-height: calc(100vh - 115px);
     }
 
     .left-rail {
       background: var(--bg-elev0);
       border-right: 1px solid var(--bdr-subtle);
-      padding: 14px 12px;
+      padding: 18px 14px;
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
 
     .rail-heading {
-      font-family: var(--font-mono);
-      font-size: 10px;
+      font-family: var(--font-display);
+      font-size: 11px;
+      font-weight: 800;
       color: var(--txt-muted);
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
-      padding: 4px 8px;
+      padding: 4px 10px 8px;
     }
 
     .mod-btn {
@@ -417,47 +424,54 @@ export function renderOverwatchConsoleHtml(
       border: 1px solid transparent;
       background: transparent;
       color: var(--txt-secondary);
-      padding: 8px 10px;
-      border-radius: 8px;
+      padding: 10px 12px;
+      border-radius: 12px;
       cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 9px;
+      gap: 10px;
       text-align: left;
       font-family: var(--font-sans);
-      font-size: 12px;
-      font-weight: 700;
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: all 140ms ease;
     }
 
     .mod-btn:hover {
-      background: var(--bg-elev1);
+      background: var(--bg-elev2);
       color: var(--txt-primary);
     }
 
     .mod-btn.active {
-      background: var(--bg-elev2);
-      color: var(--txt-primary);
-      border-color: var(--acc-primary);
+      background: rgba(249, 90, 44, 0.12);
+      color: var(--acc-primary);
+      font-weight: 700;
     }
 
     .mod-code {
       font-family: var(--font-mono);
-      font-size: 10px;
-      padding: 2px 5px;
-      border-radius: 4px;
-      background: rgba(249, 90, 44, 0.16);
-      color: var(--acc-primary);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--bg-elev2);
+      color: var(--txt-secondary);
+    }
+
+    .mod-btn.active .mod-code {
+      background: var(--acc-primary);
+      color: #FFFFFF;
     }
 
     .center-stage {
-      padding: 20px;
+      padding: 24px;
       overflow-y: auto;
     }
 
     .right-rail {
       background: var(--bg-elev0);
       border-left: 1px solid var(--bdr-subtle);
-      padding: 16px;
+      padding: 20px 16px;
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -466,15 +480,48 @@ export function renderOverwatchConsoleHtml(
     .card {
       background: var(--bg-elev1);
       border: 1px solid var(--bdr-subtle);
-      border-radius: 12px;
-      padding: 16px;
+      border-radius: 20px;
+      padding: 22px;
+      box-shadow: var(--shadow-card);
     }
 
     .sub-box {
       background: var(--bg-elev0);
       border: 1px solid var(--bdr-subtle);
-      border-radius: 10px;
-      padding: 13px;
+      border-radius: 16px;
+      padding: 16px;
+    }
+
+    @media (max-width: 1220px) {
+      .overwatch-grid {
+        grid-template-columns: 250px minmax(0, 1fr);
+      }
+      .right-rail {
+        display: none;
+      }
+    }
+
+    @media (max-width: 860px) {
+      .overwatch-grid {
+        grid-template-columns: 1fr;
+      }
+      .left-rail {
+        border-right: none;
+        border-bottom: 1px solid var(--bdr-subtle);
+        padding: 12px 16px;
+      }
+      #moduleNavList {
+        flex-direction: row !important;
+        overflow-x: auto;
+        padding-bottom: 4px;
+      }
+      .mod-btn {
+        white-space: nowrap;
+        width: auto;
+      }
+      .center-stage {
+        padding: 16px 12px 48px;
+      }
     }
 
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
