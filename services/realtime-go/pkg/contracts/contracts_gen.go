@@ -342,3 +342,48 @@ type RealityVortexPillar struct {
 	IgnitedAtUnixMs int64 `json:"ignitedAtUnixMs"`
 	DecaysAtUnixMs int64 `json:"decaysAtUnixMs"`
 }
+
+type SoundtrackSyncMatch struct {
+	SyncId string `json:"syncId"`
+	UserAId string `json:"userAId"`
+	UserBId string `json:"userBId"`
+	ActiveTrackIsrc string `json:"activeTrackIsrc"`
+	TrackOffsetSec int32 `json:"trackOffsetSec"`
+	MatchedAtUnixMs int64 `json:"matchedAtUnixMs"`
+}
+
+type CityShowdownState struct {
+	ShowdownId string `json:"showdownId"`
+	MetroCode string `json:"metroCode"`
+	ScheduledAtUnixMs int64 `json:"scheduledAtUnixMs"`
+	PromptText string `json:"promptText"`
+	ChoiceALabel string `json:"choiceALabel"`
+	ChoiceBLabel string `json:"choiceBLabel"`
+	VotesA int32 `json:"votesA"`
+	VotesB int32 `json:"votesB"`
+	GoldenSplitBalance float64 `json:"goldenSplitBalance"`
+	IsActive bool `json:"isActive"`
+}
+
+type ConstellationMemorySnapshot struct {
+	MemoryId string `json:"memoryId"`
+	UserId string `json:"userId"`
+	PeerUserId string `json:"peerUserId"`
+	MemoryKind string `json:"memoryKind"`
+	VenueName string `json:"venueName"`
+	SpatialCellId string `json:"spatialCellId"`
+	EncryptedPayloadB64 string `json:"encryptedPayloadB64"`
+	KmsKeyVersion string `json:"kmsKeyVersion"`
+	IvHex string `json:"ivHex"`
+	AuthTagHex string `json:"authTagHex"`
+	CreatedAtUnixMs int64 `json:"createdAtUnixMs"`
+}
+
+type EphemeralPodPass struct {
+	PassId string `json:"passId"`
+	IssuerUserId string `json:"issuerUserId"`
+	TargetPodId string `json:"targetPodId"`
+	PassTokenHash string `json:"passTokenHash"`
+	ExpiresAtUnixMs int64 `json:"expiresAtUnixMs"`
+	IsRedeemed bool `json:"isRedeemed"`
+}

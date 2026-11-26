@@ -1323,3 +1323,251 @@ test('Phase 07: Concentric Orbits, Double-Blind Open Door, Safe Haven Midpoints,
   }
 });
 
+test('Phase 08 E2E: Serendipity, Cosmic Glitch, 9:09 PM Showdown, Constellation Vault & Pod Pass', async () => {
+  const app = await createCoreApiFastifyApp({ config: TEST_CFG });
+
+  async function registerUser(name: string, suffix: string, lat: number, lng: number) {
+    const pk = createEd25519Identity();
+    const enc = createEd25519Identity();
+    const ch = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
+    const cid = `cred_${suffix}`;
+    const eid = `enclave_${suffix}`;
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/passkey/register',
+      payload: {
+        displayName: name,
+        approxLat: lat,
+        approxLng: lng,
+        challenge: ch.challenge,
+        credentialId: cid,
+        publicKeyPem: pk.publicKeyPem,
+        algorithm: 'Ed25519',
+        signatureBase64Url: pk.sign(`passkey-reg:v1:${ch.challenge}:${TEST_CFG.WEBAUTHN_RP_ID}:${cid}`),
+        deviceLabel: 'Test Phone',
+        attestation: {
+          deviceEnclaveId: eid,
+          platform: 'android_play_integrity',
+          enclavePublicKeyPem: enc.publicKeyPem,
+          enclaveSignatureBase64Url: enc.sign(`enclave:v1:${ch.challenge}:${eid}:android_play_integrity`),
+        },
+      },
+    });
+    assert.equal(res.statusCode, 201);
+    const body = res.json();
+    const token = body.accessToken as string;
+    const nowMs = Date.now();
+    const zkSig = createHmac('sha256', Buffer.from(TEST_CFG.AGE_PROVIDER_SIGNING_SECRET, 'hex'))
+      .update(`zk-age:v1:${body.user.userId}:over18=true:liveness=true:${nowMs}`, 'utf8')
+      .digest('hex');
+    await app.inject({
+      method: 'POST',
+      url: '/v1/eligibility/age-assurance',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { over18Claim: true, livenessPassed: true, issuedAtUnixMs: nowMs, providerAttestationSig: zkSig },
+    });
+    return { user: body.user, token, authHdr: `Bearer ${token}` };
+  }
+
+  try {
+    const alice = await registerUser('Alice Eight', 'p8_alice', 30.2672, -97.7431);
+    const bob = await registerUser('Bob Eight', 'p8_bob', 30.2673, -97.7430);
+
+    // 1. Cosmic Glitch Micro-Hex Beacon Crossing Detector (<15ft, r10)
+    const nowMs = Date.now();
+    const aliceNonce = issueAttestationChallenge(TEST_CFG.ATTESTATION_CHALLENGE_SECRET, alice.user.userId, nowMs);
+
+    // Alice reports beacon at Downtown Austin coffee spot
+    const aliceBeacon = await app.inject({
+      method: 'POST',
+      url: '/v1/serendipity/glitches/report',
+      headers: { authorization: alice.authHdr },
+      payload: {
+        lat: 30.267200,
+        lng: -97.743100,
+        challengeNonce: aliceNonce,
+        capturedAtUnixMs: nowMs,
+      },
+    });
+    assert.equal(aliceBeacon.statusCode, 200);
+    assert.equal(aliceBeacon.json().recorded, true);
+    assert.equal(aliceBeacon.json().glitchDiscovered, null);
+
+    // Bob crosses the exact same micro-hex (~1.5m away) within the 12h epoch
+    const bobNonce = issueAttestationChallenge(TEST_CFG.ATTESTATION_CHALLENGE_SECRET, bob.user.userId, nowMs + 1000);
+    const bobBeacon = await app.inject({
+      method: 'POST',
+      url: '/v1/serendipity/glitches/report',
+      headers: { authorization: bob.authHdr },
+      payload: {
+        lat: 30.267208,
+        lng: -97.743105,
+        challengeNonce: bobNonce,
+        capturedAtUnixMs: nowMs + 1000,
+      },
+    });
+    assert.equal(bobBeacon.statusCode, 200);
+    assert.equal(bobBeacon.json().recorded, true);
+    const glitch = bobBeacon.json().glitchDiscovered;
+    assert.ok(glitch);
+    assert.ok(glitch.glitchId);
+
+    // Alice queries her discovered glitches
+    const aliceGlitches = await app.inject({
+      method: 'GET',
+      url: '/v1/serendipity/glitches',
+      headers: { authorization: alice.authHdr },
+    });
+    assert.equal(aliceGlitches.statusCode, 200);
+    const glitchList = aliceGlitches.json().glitches;
+    assert.ok(glitchList.length >= 1);
+    assert.equal(glitchList[0].glitchId, glitch.glitchId);
+
+    // 2. 9:09 PM City Showdown & Beta-Binomial Golden Split
+    const showdownRes = await app.inject({
+      method: 'GET',
+      url: '/v1/serendipity/showdown/active?metro=us-atx',
+    });
+    assert.equal(showdownRes.statusCode, 200);
+    const showdown = showdownRes.json();
+    assert.ok(showdown.showdownId);
+    assert.equal(showdown.metroCode, 'us-atx');
+
+    // Alice votes for Choice A in District 1
+    const voteAlice = await app.inject({
+      method: 'POST',
+      url: '/v1/serendipity/showdown/vote',
+      headers: { authorization: alice.authHdr },
+      payload: {
+        showdownId: showdown.showdownId,
+        districtId: 'dist_downtown',
+        selectedChoice: 'A',
+      },
+    });
+    assert.equal(voteAlice.statusCode, 200);
+    assert.equal(voteAlice.json().showdown.votesA, 1);
+
+    // Bob votes for Choice B in District 1
+    const voteBob = await app.inject({
+      method: 'POST',
+      url: '/v1/serendipity/showdown/vote',
+      headers: { authorization: bob.authHdr },
+      payload: {
+        showdownId: showdown.showdownId,
+        districtId: 'dist_downtown',
+        selectedChoice: 'B',
+      },
+    });
+    assert.equal(voteBob.statusCode, 200);
+    assert.equal(voteBob.json().showdown.votesB, 1);
+    assert.ok(voteBob.json().goldenBalanceScore >= 0.9); // Balanced split!
+
+    // Heatmap query
+    const heatmapRes = await app.inject({
+      method: 'GET',
+      url: `/v1/serendipity/showdown/${showdown.showdownId}/heatmap`,
+    });
+    assert.equal(heatmapRes.statusCode, 200);
+    const heatmap = heatmapRes.json();
+    assert.ok(heatmap.districts.length >= 1);
+    assert.equal(heatmap.districts[0].districtId, 'dist_downtown');
+
+    // 3. Private Constellation Memory Vault (AES-256-GCM Envelope & Instant Crypto-Shredding)
+    const sealRes = await app.inject({
+      method: 'POST',
+      url: '/v1/serendipity/memories/seal',
+      headers: { authorization: alice.authHdr },
+      payload: {
+        peerUserId: bob.user.userId,
+        memoryKind: 'cosmic_glitch',
+        venueName: 'Epoch Coffee - North Loop',
+        spatialCellId: glitch.spatialCellId,
+        reflectionsText: 'Midnight epiphany under the neon glow',
+      },
+    });
+    assert.equal(sealRes.statusCode, 201);
+    const memory = sealRes.json();
+    assert.ok(memory.memoryId);
+    assert.ok(memory.encryptedPayloadB64);
+    assert.ok(memory.ivHex);
+    assert.ok(memory.authTagHex);
+
+    // Alice queries memories
+    const listMemRes = await app.inject({
+      method: 'GET',
+      url: '/v1/serendipity/memories',
+      headers: { authorization: alice.authHdr },
+    });
+    assert.equal(listMemRes.statusCode, 200);
+    assert.ok(listMemRes.json().memories.length >= 1);
+
+    // Instant CCPA/PIPEDA Crypto-Shredding
+    const shredRes = await app.inject({
+      method: 'POST',
+      url: '/v1/serendipity/memories/shred',
+      headers: { authorization: alice.authHdr },
+    });
+    assert.equal(shredRes.statusCode, 200);
+    assert.ok(shredRes.json().shreddedCount >= 1);
+
+    // Memories are instantly wiped
+    const postShredList = await app.inject({
+      method: 'GET',
+      url: '/v1/serendipity/memories',
+      headers: { authorization: alice.authHdr },
+    });
+    assert.equal(postShredList.statusCode, 200);
+    assert.equal(postShredList.json().memories.length, 0);
+
+    // 4. Ephemeral 60-Second Pod Pass
+    const passRes = await app.inject({
+      method: 'POST',
+      url: '/v1/serendipity/pod-pass/create',
+      headers: { authorization: alice.authHdr },
+      payload: { targetPodId: 'pod_omega_77' },
+    });
+    assert.equal(passRes.statusCode, 201);
+    const passData = passRes.json();
+    assert.ok(passData.passId);
+    assert.ok(passData.passToken);
+
+    // Bob redeems pass
+    const redeemRes = await app.inject({
+      method: 'POST',
+      url: '/v1/serendipity/pod-pass/redeem',
+      headers: { authorization: bob.authHdr },
+      payload: { passToken: passData.passToken },
+    });
+    assert.equal(redeemRes.statusCode, 200);
+    assert.equal(redeemRes.json().success, true);
+
+    // Double redemption fails with 400
+    const doubleRedeem = await app.inject({
+      method: 'POST',
+      url: '/v1/serendipity/pod-pass/redeem',
+      headers: { authorization: bob.authHdr },
+      payload: { passToken: passData.passToken },
+    });
+    assert.equal(doubleRedeem.statusCode, 400);
+
+    // 5. Campus Waitlist Unlock Status
+    const waitlistRes = await app.inject({
+      method: 'GET',
+      url: '/v1/serendipity/waitlist/status?campusDomain=utexas.edu',
+    });
+    assert.equal(waitlistRes.statusCode, 200);
+    assert.equal(waitlistRes.json().campusDomain, 'utexas.edu');
+
+    const incRes = await app.inject({
+      method: 'POST',
+      url: '/v1/serendipity/waitlist/increment',
+      payload: { campusDomain: 'utexas.edu' },
+    });
+    assert.equal(incRes.statusCode, 200);
+    assert.ok(incRes.json().verifiedStudentCount >= 1);
+  } finally {
+    await app.close();
+  }
+});
+
+

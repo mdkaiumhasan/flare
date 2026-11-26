@@ -6,6 +6,7 @@ import {
   DUNBAR_INNER_ORBIT_MAX,
   DUNBAR_OUTER_ORBIT_MAX,
   GENESIS_AUDIT_HASH,
+  computeGoldenSplitBalance,
   computeMerkleAuditHash,
   computeUpdatedTrustAura,
   type MerkleAuditRecord,
@@ -14,9 +15,16 @@ import {
 import type {
   AuthSessionEntity,
   CampusMembershipEntity,
+  CampusWaitlistEntity,
+  CityShowdownSessionEntity,
+  CityShowdownVoteInput,
+  ConstellationMemoryEntity,
   CoreControlStore,
+  CosmicGlitchEntity,
   CryptoShreddingReceiptEntity,
   DeviceAttestationEntity,
+  DistrictShowdownSummary,
+  EphemeralPodPassEntity,
   GuardianCheckinSessionEntity,
   InnerOrbitNominationResult,
   NuclearDirectiveEntity,
@@ -61,6 +69,12 @@ export class InMemoryCoreStore implements CoreControlStore {
   private readonly safeHavenVenues = new Map<string, SafeHavenVenueRecord>();
   private readonly guardianSessions = new Map<string, GuardianCheckinSessionEntity>();
   private readonly safeHavenArrivals = new Map<string, InMemoryArrivalState>();
+  private readonly cosmicGlitches = new Map<string, CosmicGlitchEntity>();
+  private readonly cityShowdowns = new Map<string, CityShowdownSessionEntity>();
+  private readonly cityShowdownVotes = new Map<string, CityShowdownVoteInput>();
+  private readonly constellationMemories = new Map<string, ConstellationMemoryEntity>();
+  private readonly podPasses = new Map<string, EphemeralPodPassEntity>();
+  private readonly campusWaitlists = new Map<string, CampusWaitlistEntity>();
 
   constructor() {
     for (const seed of DEFAULT_NORTH_AMERICA_SAFE_HAVENS) {
@@ -853,5 +867,186 @@ export class InMemoryCoreStore implements CoreControlStore {
       }
     }
     return escalated;
+  }
+
+  async recordCosmicGlitch(glitch: CosmicGlitchEntity): Promise<CosmicGlitchEntity> {
+    const existing = this.cosmicGlitches.get(glitch.glitchId);
+    if (existing) return existing;
+    const frozen = Object.freeze({ ...glitch });
+    this.cosmicGlitches.set(glitch.glitchId, frozen);
+    return frozen;
+  }
+
+  async getCosmicGlitchesForUser(userId: string): Promise<readonly CosmicGlitchEntity[]> {
+    const results: CosmicGlitchEntity[] = [];
+    for (const g of this.cosmicGlitches.values()) {
+      if (g.userAId === userId || g.userBId === userId) {
+        results.push(g);
+      }
+    }
+    return results.sort((a, b) => b.createdAtUnixMs - a.createdAtUnixMs);
+  }
+
+  async createCityShowdownSession(session: CityShowdownSessionEntity): Promise<CityShowdownSessionEntity> {
+    const frozen = Object.freeze({ ...session });
+    this.cityShowdowns.set(session.showdownId, frozen);
+    return frozen;
+  }
+
+  async getActiveCityShowdown(metroCode: string, nowUnixMs: number): Promise<CityShowdownSessionEntity | null> {
+    const clean = metroCode.trim().toLowerCase();
+    for (const s of this.cityShowdowns.values()) {
+      if (s.metroCode.toLowerCase() === clean && s.isActive && s.scheduledAtUnixMs <= nowUnixMs && s.closesAtUnixMs > nowUnixMs) {
+        return s;
+      }
+    }
+    for (const s of this.cityShowdowns.values()) {
+      if (s.metroCode.toLowerCase() === clean && s.isActive) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  async castCityShowdownVote(input: CityShowdownVoteInput): Promise<{ showdown: CityShowdownSessionEntity; goldenBalanceScore: number }> {
+    const s = this.cityShowdowns.get(input.showdownId);
+    if (!s) throw new Error('SHOWDOWN_NOT_FOUND');
+    const voteKey = `${input.showdownId}:${input.userId}`;
+    if (this.cityShowdownVotes.has(voteKey)) {
+      throw new Error('ALREADY_VOTED');
+    }
+    this.cityShowdownVotes.set(voteKey, Object.freeze({ ...input }));
+
+    const nextVotesA = input.selectedChoice === 'A' ? s.votesA + 1 : s.votesA;
+    const nextVotesB = input.selectedChoice === 'B' ? s.votesB + 1 : s.votesB;
+    const balance = computeGoldenSplitBalance(nextVotesA, nextVotesB);
+
+    const updated: CityShowdownSessionEntity = Object.freeze({
+      ...s,
+      votesA: nextVotesA,
+      votesB: nextVotesB,
+      goldenSplitBalance: balance.goldenBalanceScore,
+    });
+    this.cityShowdowns.set(s.showdownId, updated);
+    return { showdown: updated, goldenBalanceScore: balance.goldenBalanceScore };
+  }
+
+  async getCityShowdownHeatmap(showdownId: string): Promise<readonly DistrictShowdownSummary[]> {
+    const districtMap = new Map<string, { votesA: number; votesB: number }>();
+    for (const v of this.cityShowdownVotes.values()) {
+      if (v.showdownId !== showdownId) continue;
+      const cur = districtMap.get(v.districtId) ?? { votesA: 0, votesB: 0 };
+      if (v.selectedChoice === 'A') cur.votesA++;
+      else cur.votesB++;
+      districtMap.set(v.districtId, cur);
+    }
+    const summaries: DistrictShowdownSummary[] = [];
+    for (const [districtId, counts] of districtMap.entries()) {
+      const tot = counts.votesA + counts.votesB;
+      summaries.push({
+        districtId,
+        votesA: counts.votesA,
+        votesB: counts.votesB,
+        ratioA: tot > 0 ? Math.round((counts.votesA / tot) * 1000) / 1000 : 0.5,
+      });
+    }
+    return summaries;
+  }
+
+  async saveConstellationMemory(memory: ConstellationMemoryEntity): Promise<ConstellationMemoryEntity> {
+    const frozen = Object.freeze({ ...memory });
+    this.constellationMemories.set(memory.memoryId, frozen);
+    return frozen;
+  }
+
+  async getConstellationMemoriesForUser(userId: string): Promise<readonly ConstellationMemoryEntity[]> {
+    const results: ConstellationMemoryEntity[] = [];
+    for (const m of this.constellationMemories.values()) {
+      if ((m.userId === userId || m.peerUserId === userId) && !m.isCryptoShredded) {
+        results.push(m);
+      }
+    }
+    return results.sort((a, b) => b.createdAtUnixMs - a.createdAtUnixMs);
+  }
+
+  async shredConstellationMemories(userId: string, nowUnixMs: number): Promise<number> {
+    let count = 0;
+    for (const [id, m] of this.constellationMemories.entries()) {
+      if (m.userId === userId && !m.isCryptoShredded) {
+        const shredded: ConstellationMemoryEntity = Object.freeze({
+          ...m,
+          isCryptoShredded: true,
+          shreddedAtUnixMs: nowUnixMs,
+          encryptedPayloadB64: '',
+          authTagHex: '',
+        });
+        this.constellationMemories.set(id, shredded);
+        count++;
+      }
+    }
+    return count;
+  }
+
+  async createEphemeralPodPass(pass: EphemeralPodPassEntity): Promise<EphemeralPodPassEntity> {
+    const frozen = Object.freeze({ ...pass });
+    this.podPasses.set(pass.passTokenHash, frozen);
+    return frozen;
+  }
+
+  async redeemEphemeralPodPass(
+    passTokenHash: string,
+    redeemerUserId: string,
+    nowUnixMs: number,
+  ): Promise<{ pass: EphemeralPodPassEntity | null; success: boolean; reason?: string }> {
+    const pass = this.podPasses.get(passTokenHash);
+    if (!pass) {
+      return { pass: null, success: false, reason: 'Pass not found' };
+    }
+    if (pass.isRedeemed) {
+      return { pass, success: false, reason: 'Pass has already been redeemed' };
+    }
+    if (nowUnixMs > pass.expiresAtUnixMs) {
+      return { pass, success: false, reason: 'Pass has expired' };
+    }
+    const redeemed: EphemeralPodPassEntity = Object.freeze({
+      ...pass,
+      isRedeemed: true,
+      redeemedByUserId: redeemerUserId,
+    });
+    this.podPasses.set(passTokenHash, redeemed);
+    return { pass: redeemed, success: true };
+  }
+
+  async getCampusWaitlistStatus(campusDomain: string): Promise<CampusWaitlistEntity> {
+    const clean = campusDomain.trim().toLowerCase();
+    const cur = this.campusWaitlists.get(clean);
+    if (cur) return cur;
+    const initial: CampusWaitlistEntity = Object.freeze({
+      campusDomain: clean,
+      verifiedStudentCount: 0,
+      unlockThreshold: 500,
+      isUnlocked: false,
+      updatedAtUnixMs: Date.now(),
+    });
+    this.campusWaitlists.set(clean, initial);
+    return initial;
+  }
+
+  async incrementCampusWaitlist(campusDomain: string, unlockThreshold = 500): Promise<CampusWaitlistEntity> {
+    const clean = campusDomain.trim().toLowerCase();
+    const cur = await this.getCampusWaitlistStatus(clean);
+    const count = cur.verifiedStudentCount + 1;
+    const threshold = unlockThreshold || cur.unlockThreshold;
+    const isUnlocked = count >= threshold;
+    const updated: CampusWaitlistEntity = Object.freeze({
+      campusDomain: clean,
+      verifiedStudentCount: count,
+      unlockThreshold: threshold,
+      isUnlocked,
+      unlockedAtUnixMs: isUnlocked && !cur.isUnlocked ? Date.now() : cur.unlockedAtUnixMs,
+      updatedAtUnixMs: Date.now(),
+    });
+    this.campusWaitlists.set(clean, updated);
+    return updated;
   }
 }

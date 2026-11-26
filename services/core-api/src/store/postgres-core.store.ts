@@ -6,6 +6,7 @@ import {
   DUNBAR_INNER_ORBIT_MAX,
   DUNBAR_OUTER_ORBIT_MAX,
   GENESIS_AUDIT_HASH,
+  computeGoldenSplitBalance,
   computeMerkleAuditHash,
   computeUpdatedTrustAura,
   type MerkleAuditRecord,
@@ -14,9 +15,16 @@ import {
 import type {
   AuthSessionEntity,
   CampusMembershipEntity,
+  CampusWaitlistEntity,
+  CityShowdownSessionEntity,
+  CityShowdownVoteInput,
+  ConstellationMemoryEntity,
   CoreControlStore,
+  CosmicGlitchEntity,
   CryptoShreddingReceiptEntity,
   DeviceAttestationEntity,
+  DistrictShowdownSummary,
+  EphemeralPodPassEntity,
   GuardianCheckinSessionEntity,
   GuardianSessionStatus,
   InnerOrbitNominationResult,
@@ -1317,5 +1325,362 @@ export class PostgresCoreStore implements CoreControlStore {
       [nowUnixMs],
     );
     return res.rows.map((r) => this.mapGuardianRow(r));
+  }
+
+  async recordCosmicGlitch(glitch: CosmicGlitchEntity): Promise<CosmicGlitchEntity> {
+    const [uA, uB] = glitch.userAId < glitch.userBId ? [glitch.userAId, glitch.userBId] : [glitch.userBId, glitch.userAId];
+    await this.pool.query(
+      `INSERT INTO core.cosmic_glitches (
+        glitch_id, user_a_id, user_b_id, spatial_cell_id, epoch_slot, time_delta_ms, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7 / 1000.0))
+      ON CONFLICT (user_a_id, user_b_id, epoch_slot) DO NOTHING`,
+      [glitch.glitchId, uA, uB, glitch.spatialCellId, glitch.epochSlot, glitch.timeDeltaMs, glitch.createdAtUnixMs],
+    );
+    return glitch;
+  }
+
+  async getCosmicGlitchesForUser(userId: string): Promise<readonly CosmicGlitchEntity[]> {
+    const res = await this.pool.query(
+      `SELECT glitch_id, user_a_id, user_b_id, spatial_cell_id, epoch_slot, time_delta_ms,
+              EXTRACT(EPOCH FROM revealed_at)*1000 AS rev_ms,
+              EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms
+       FROM core.cosmic_glitches
+       WHERE user_a_id = $1 OR user_b_id = $1
+       ORDER BY created_at DESC`,
+      [userId],
+    );
+    return res.rows.map((r: Record<string, unknown>) => ({
+      glitchId: String(r['glitch_id']),
+      userAId: String(r['user_a_id']),
+      userBId: String(r['user_b_id']),
+      spatialCellId: String(r['spatial_cell_id']),
+      epochSlot: Number(r['epoch_slot']),
+      timeDeltaMs: Number(r['time_delta_ms']),
+      revealedAtUnixMs: r['rev_ms'] != null ? Number(r['rev_ms']) : null,
+      createdAtUnixMs: Number(r['crt_ms']),
+    }));
+  }
+
+  async createCityShowdownSession(session: CityShowdownSessionEntity): Promise<CityShowdownSessionEntity> {
+    await this.pool.query(
+      `INSERT INTO core.city_showdown_sessions (
+        showdown_id, metro_code, prompt_text, choice_a_label, choice_b_label,
+        scheduled_at, closes_at, votes_a, votes_b, golden_split_balance, is_active, created_at
+      ) VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0), to_timestamp($7 / 1000.0), $8, $9, $10, $11, to_timestamp($12 / 1000.0))`,
+      [
+        session.showdownId,
+        session.metroCode,
+        session.promptText,
+        session.choiceALabel,
+        session.choiceBLabel,
+        session.scheduledAtUnixMs,
+        session.closesAtUnixMs,
+        session.votesA,
+        session.votesB,
+        session.goldenSplitBalance,
+        session.isActive,
+        session.createdAtUnixMs,
+      ],
+    );
+    return session;
+  }
+
+  async getActiveCityShowdown(metroCode: string, nowUnixMs: number): Promise<CityShowdownSessionEntity | null> {
+    const res = await this.pool.query(
+      `SELECT showdown_id, metro_code, prompt_text, choice_a_label, choice_b_label,
+              EXTRACT(EPOCH FROM scheduled_at)*1000 AS sched_ms,
+              EXTRACT(EPOCH FROM closes_at)*1000 AS close_ms,
+              votes_a, votes_b, golden_split_balance, is_active,
+              EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms
+       FROM core.city_showdown_sessions
+       WHERE LOWER(metro_code) = LOWER($1) AND is_active = TRUE
+       ORDER BY scheduled_at DESC
+       LIMIT 1`,
+      [metroCode.trim()],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      showdownId: String(r['showdown_id']),
+      metroCode: String(r['metro_code']),
+      promptText: String(r['prompt_text']),
+      choiceALabel: String(r['choice_a_label']),
+      choiceBLabel: String(r['choice_b_label']),
+      scheduledAtUnixMs: Number(r['sched_ms']),
+      closesAtUnixMs: Number(r['close_ms']),
+      votesA: Number(r['votes_a']),
+      votesB: Number(r['votes_b']),
+      goldenSplitBalance: Number(r['golden_split_balance']),
+      isActive: Boolean(r['is_active']),
+      createdAtUnixMs: Number(r['crt_ms']),
+    };
+  }
+
+  async castCityShowdownVote(input: CityShowdownVoteInput): Promise<{ showdown: CityShowdownSessionEntity; goldenBalanceScore: number }> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const curRes = await client.query(
+        `SELECT showdown_id, metro_code, prompt_text, choice_a_label, choice_b_label,
+                EXTRACT(EPOCH FROM scheduled_at)*1000 AS sched_ms,
+                EXTRACT(EPOCH FROM closes_at)*1000 AS close_ms,
+                votes_a, votes_b, is_active,
+                EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms
+         FROM core.city_showdown_sessions WHERE showdown_id = $1 FOR UPDATE`,
+        [input.showdownId],
+      );
+      const cur = curRes.rows[0];
+      if (!cur) throw new Error('SHOWDOWN_NOT_FOUND');
+
+      await client.query(
+        `INSERT INTO core.city_showdown_votes (vote_id, showdown_id, user_id, district_id, selected_choice, voted_at)
+         VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0))`,
+        [input.voteId, input.showdownId, input.userId, input.districtId, input.selectedChoice, input.nowUnixMs],
+      );
+
+      const nextVotesA = input.selectedChoice === 'A' ? Number(cur['votes_a']) + 1 : Number(cur['votes_a']);
+      const nextVotesB = input.selectedChoice === 'B' ? Number(cur['votes_b']) + 1 : Number(cur['votes_b']);
+      const balance = computeGoldenSplitBalance(nextVotesA, nextVotesB);
+
+      await client.query(
+        `UPDATE core.city_showdown_sessions
+         SET votes_a = $2, votes_b = $3, golden_split_balance = $4
+         WHERE showdown_id = $1`,
+        [input.showdownId, nextVotesA, nextVotesB, balance.goldenBalanceScore],
+      );
+      await client.query('COMMIT');
+
+      return {
+        showdown: {
+          showdownId: String(cur['showdown_id']),
+          metroCode: String(cur['metro_code']),
+          promptText: String(cur['prompt_text']),
+          choiceALabel: String(cur['choice_a_label']),
+          choiceBLabel: String(cur['choice_b_label']),
+          scheduledAtUnixMs: Number(cur['sched_ms']),
+          closesAtUnixMs: Number(cur['close_ms']),
+          votesA: nextVotesA,
+          votesB: nextVotesB,
+          goldenSplitBalance: balance.goldenBalanceScore,
+          isActive: Boolean(cur['is_active']),
+          createdAtUnixMs: Number(cur['crt_ms']),
+        },
+        goldenBalanceScore: balance.goldenBalanceScore,
+      };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async getCityShowdownHeatmap(showdownId: string): Promise<readonly DistrictShowdownSummary[]> {
+    const res = await this.pool.query(
+      `SELECT district_id,
+              COUNT(*) FILTER (WHERE selected_choice = 'A') AS votes_a,
+              COUNT(*) FILTER (WHERE selected_choice = 'B') AS votes_b
+       FROM core.city_showdown_votes
+       WHERE showdown_id = $1
+       GROUP BY district_id`,
+      [showdownId],
+    );
+    return res.rows.map((r: Record<string, unknown>) => {
+      const vA = Number(r['votes_a']);
+      const vB = Number(r['votes_b']);
+      const tot = vA + vB;
+      return {
+        districtId: String(r['district_id']),
+        votesA: vA,
+        votesB: vB,
+        ratioA: tot > 0 ? Math.round((vA / tot) * 1000) / 1000 : 0.5,
+      };
+    });
+  }
+
+  async saveConstellationMemory(memory: ConstellationMemoryEntity): Promise<ConstellationMemoryEntity> {
+    await this.pool.query(
+      `INSERT INTO core.constellation_memory_vault (
+        memory_id, user_id, peer_user_id, memory_kind, venue_name, spatial_cell_id,
+        encrypted_payload_b64, kms_key_version, iv_hex, auth_tag_hex, is_crypto_shredded, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, to_timestamp($12 / 1000.0))`,
+      [
+        memory.memoryId,
+        memory.userId,
+        memory.peerUserId,
+        memory.memoryKind,
+        memory.venueName ?? null,
+        memory.spatialCellId,
+        memory.encryptedPayloadB64,
+        memory.kmsKeyVersion,
+        memory.ivHex,
+        memory.authTagHex,
+        memory.isCryptoShredded,
+        memory.createdAtUnixMs,
+      ],
+    );
+    return memory;
+  }
+
+  async getConstellationMemoriesForUser(userId: string): Promise<readonly ConstellationMemoryEntity[]> {
+    const res = await this.pool.query(
+      `SELECT memory_id, user_id, peer_user_id, memory_kind, venue_name, spatial_cell_id,
+              encrypted_payload_b64, kms_key_version, iv_hex, auth_tag_hex, is_crypto_shredded,
+              EXTRACT(EPOCH FROM shredded_at)*1000 AS shred_ms,
+              EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms
+       FROM core.constellation_memory_vault
+       WHERE (user_id = $1 OR peer_user_id = $1) AND is_crypto_shredded = FALSE
+       ORDER BY created_at DESC`,
+      [userId],
+    );
+    return res.rows.map((r: Record<string, unknown>) => ({
+      memoryId: String(r['memory_id']),
+      userId: String(r['user_id']),
+      peerUserId: String(r['peer_user_id']),
+      memoryKind: r['memory_kind'] as ConstellationMemoryEntity['memoryKind'],
+      venueName: r['venue_name'] ? String(r['venue_name']) : null,
+      spatialCellId: String(r['spatial_cell_id']),
+      encryptedPayloadB64: String(r['encrypted_payload_b64']),
+      kmsKeyVersion: String(r['kms_key_version']),
+      ivHex: String(r['iv_hex']),
+      authTagHex: String(r['auth_tag_hex']),
+      isCryptoShredded: Boolean(r['is_crypto_shredded']),
+      shreddedAtUnixMs: r['shred_ms'] != null ? Number(r['shred_ms']) : null,
+      createdAtUnixMs: Number(r['crt_ms']),
+    }));
+  }
+
+  async shredConstellationMemories(userId: string, nowUnixMs: number): Promise<number> {
+    const res = await this.pool.query(
+      `UPDATE core.constellation_memory_vault
+       SET is_crypto_shredded = TRUE,
+           shredded_at = to_timestamp($2 / 1000.0),
+           encrypted_payload_b64 = '',
+           auth_tag_hex = ''
+       WHERE user_id = $1 AND is_crypto_shredded = FALSE`,
+      [userId, nowUnixMs],
+    );
+    return res.rowCount ?? 0;
+  }
+
+  async createEphemeralPodPass(pass: EphemeralPodPassEntity): Promise<EphemeralPodPassEntity> {
+    await this.pool.query(
+      `INSERT INTO core.ephemeral_pod_passes (
+        pass_id, issuer_user_id, target_pod_id, pass_token_hash, is_redeemed, expires_at, created_at
+      ) VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0), to_timestamp($7 / 1000.0))`,
+      [
+        pass.passId,
+        pass.issuerUserId,
+        pass.targetPodId,
+        pass.passTokenHash,
+        pass.isRedeemed,
+        pass.expiresAtUnixMs,
+        pass.createdAtUnixMs,
+      ],
+    );
+    return pass;
+  }
+
+  async redeemEphemeralPodPass(
+    passTokenHash: string,
+    redeemerUserId: string,
+    nowUnixMs: number,
+  ): Promise<{ pass: EphemeralPodPassEntity | null; success: boolean; reason?: string }> {
+    const res = await this.pool.query(
+      `SELECT pass_id, issuer_user_id, target_pod_id, pass_token_hash, redeemed_by_user_id, is_redeemed,
+              EXTRACT(EPOCH FROM expires_at)*1000 AS exp_ms,
+              EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms
+       FROM core.ephemeral_pod_passes WHERE pass_token_hash = $1`,
+      [passTokenHash],
+    );
+    const r = res.rows[0];
+    if (!r) return { pass: null, success: false, reason: 'Pass not found' };
+
+    const entity: EphemeralPodPassEntity = {
+      passId: String(r['pass_id']),
+      issuerUserId: String(r['issuer_user_id']),
+      targetPodId: String(r['target_pod_id']),
+      passTokenHash: String(r['pass_token_hash']),
+      redeemedByUserId: r['redeemed_by_user_id'] ? String(r['redeemed_by_user_id']) : null,
+      isRedeemed: Boolean(r['is_redeemed']),
+      expiresAtUnixMs: Number(r['exp_ms']),
+      createdAtUnixMs: Number(r['crt_ms']),
+    };
+
+    if (entity.isRedeemed) {
+      return { pass: entity, success: false, reason: 'Pass has already been redeemed' };
+    }
+    if (nowUnixMs > entity.expiresAtUnixMs) {
+      return { pass: entity, success: false, reason: 'Pass has expired' };
+    }
+
+    await this.pool.query(
+      `UPDATE core.ephemeral_pod_passes SET is_redeemed = TRUE, redeemed_by_user_id = $2 WHERE pass_token_hash = $1`,
+      [passTokenHash, redeemerUserId],
+    );
+
+    return {
+      pass: { ...entity, isRedeemed: true, redeemedByUserId: redeemerUserId },
+      success: true,
+    };
+  }
+
+  async getCampusWaitlistStatus(campusDomain: string): Promise<CampusWaitlistEntity> {
+    const clean = campusDomain.trim().toLowerCase();
+    const res = await this.pool.query(
+      `SELECT campus_domain, verified_student_count, unlock_threshold, is_unlocked,
+              EXTRACT(EPOCH FROM unlocked_at)*1000 AS unl_ms,
+              EXTRACT(EPOCH FROM updated_at)*1000 AS upd_ms
+       FROM core.campus_waitlist_unlocks WHERE LOWER(campus_domain) = LOWER($1)`,
+      [clean],
+    );
+    const r = res.rows[0];
+    if (!r) {
+      return {
+        campusDomain: clean,
+        verifiedStudentCount: 0,
+        unlockThreshold: 500,
+        isUnlocked: false,
+        updatedAtUnixMs: Date.now(),
+      };
+    }
+    return {
+      campusDomain: String(r['campus_domain']),
+      verifiedStudentCount: Number(r['verified_student_count']),
+      unlockThreshold: Number(r['unlock_threshold']),
+      isUnlocked: Boolean(r['is_unlocked']),
+      unlockedAtUnixMs: r['unl_ms'] != null ? Number(r['unl_ms']) : null,
+      updatedAtUnixMs: Number(r['upd_ms']),
+    };
+  }
+
+  async incrementCampusWaitlist(campusDomain: string, unlockThreshold = 500): Promise<CampusWaitlistEntity> {
+    const clean = campusDomain.trim().toLowerCase();
+    const threshold = unlockThreshold || 500;
+    const res = await this.pool.query(
+      `INSERT INTO core.campus_waitlist_unlocks (campus_domain, verified_student_count, unlock_threshold, is_unlocked, updated_at)
+       VALUES ($1, 1, $2, (1 >= $2), NOW())
+       ON CONFLICT (campus_domain) DO UPDATE
+       SET verified_student_count = core.campus_waitlist_unlocks.verified_student_count + 1,
+           is_unlocked = (core.campus_waitlist_unlocks.verified_student_count + 1 >= core.campus_waitlist_unlocks.unlock_threshold),
+           unlocked_at = CASE WHEN core.campus_waitlist_unlocks.is_unlocked = FALSE AND (core.campus_waitlist_unlocks.verified_student_count + 1 >= core.campus_waitlist_unlocks.unlock_threshold) THEN NOW() ELSE core.campus_waitlist_unlocks.unlocked_at END,
+           updated_at = NOW()
+       RETURNING campus_domain, verified_student_count, unlock_threshold, is_unlocked,
+                 EXTRACT(EPOCH FROM unlocked_at)*1000 AS unl_ms,
+                 EXTRACT(EPOCH FROM updated_at)*1000 AS upd_ms`,
+      [clean, threshold],
+    );
+    const r = res.rows[0];
+    if (!r) {
+      throw new Error(`Failed to increment campus waitlist for domain ${clean}`);
+    }
+    return {
+      campusDomain: String(r['campus_domain']),
+      verifiedStudentCount: Number(r['verified_student_count']),
+      unlockThreshold: Number(r['unlock_threshold']),
+      isUnlocked: Boolean(r['is_unlocked']),
+      unlockedAtUnixMs: r['unl_ms'] != null ? Number(r['unl_ms']) : null,
+      updatedAtUnixMs: Number(r['upd_ms']),
+    };
   }
 }

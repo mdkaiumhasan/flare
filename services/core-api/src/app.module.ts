@@ -17,6 +17,8 @@ import { PodsController } from './modules/pods/pods.controller.js';
 import { PodsService } from './modules/pods/pods.service.js';
 import { PrivacyController } from './modules/privacy/privacy.controller.js';
 import { PrivacyService } from './modules/privacy/privacy.service.js';
+import { SerendipityController } from './modules/serendipity/serendipity.controller.js';
+import { SerendipityService } from './modules/serendipity/serendipity.service.js';
 import { CORE_CONTROL_STORE, type CoreControlStore } from './store/core-store.interface.js';
 import { InMemoryCoreStore } from './store/in-memory-core.store.js';
 import { PostgresCoreStore } from './store/postgres-core.store.js';
@@ -59,6 +61,7 @@ export class CoreApiAppModule {
         PrivacyController,
         PodsController,
         OrbitsController,
+        SerendipityController,
       ],
       providers: [
         { provide: CORE_API_CONFIG, useValue: config },
@@ -71,6 +74,7 @@ export class CoreApiAppModule {
         PrivacyService,
         PodsService,
         OrbitsService,
+        SerendipityService,
       ],
       exports: [
         CORE_CONTROL_STORE,
@@ -82,6 +86,7 @@ export class CoreApiAppModule {
         PrivacyService,
         PodsService,
         OrbitsService,
+        SerendipityService,
       ],
     };
   }

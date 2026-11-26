@@ -68,3 +68,48 @@ message RealityVortexPillar {
   int64 ignited_at_unix_ms = 5;
   int64 decays_at_unix_ms = 6;
 }
+
+message SoundtrackSyncMatch {
+  string sync_id = 1;
+  string user_a_id = 2;
+  string user_b_id = 3;
+  string active_track_isrc = 4;
+  int32 track_offset_sec = 5;
+  int64 matched_at_unix_ms = 6;
+}
+
+message CityShowdownState {
+  string showdown_id = 1;
+  string metro_code = 2;
+  int64 scheduled_at_unix_ms = 3;
+  string prompt_text = 4;
+  string choice_a_label = 5;
+  string choice_b_label = 6;
+  int32 votes_a = 7;
+  int32 votes_b = 8;
+  double golden_split_balance = 9;
+  bool is_active = 10;
+}
+
+message ConstellationMemorySnapshot {
+  string memory_id = 1;
+  string user_id = 2;
+  string peer_user_id = 3;
+  string memory_kind = 4;
+  string venue_name = 5;
+  string spatial_cell_id = 6;
+  string encrypted_payload_b64 = 7;
+  string kms_key_version = 8;
+  string iv_hex = 9;
+  string auth_tag_hex = 10;
+  int64 created_at_unix_ms = 11;
+}
+
+message EphemeralPodPass {
+  string pass_id = 1;
+  string issuer_user_id = 2;
+  string target_pod_id = 3;
+  string pass_token_hash = 4;
+  int64 expires_at_unix_ms = 5;
+  bool is_redeemed = 6;
+}

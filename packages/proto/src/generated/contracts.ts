@@ -330,3 +330,48 @@ export interface RealityVortexPillar {
   readonly ignitedAtUnixMs: number;
   readonly decaysAtUnixMs: number;
 }
+
+export interface SoundtrackSyncMatch {
+  readonly syncId: string;
+  readonly userAId: string;
+  readonly userBId: string;
+  readonly activeTrackIsrc: string;
+  readonly trackOffsetSec: number;
+  readonly matchedAtUnixMs: number;
+}
+
+export interface CityShowdownState {
+  readonly showdownId: string;
+  readonly metroCode: string;
+  readonly scheduledAtUnixMs: number;
+  readonly promptText: string;
+  readonly choiceALabel: string;
+  readonly choiceBLabel: string;
+  readonly votesA: number;
+  readonly votesB: number;
+  readonly goldenSplitBalance: number;
+  readonly isActive: boolean;
+}
+
+export interface ConstellationMemorySnapshot {
+  readonly memoryId: string;
+  readonly userId: string;
+  readonly peerUserId: string;
+  readonly memoryKind: string;
+  readonly venueName: string;
+  readonly spatialCellId: string;
+  readonly encryptedPayloadB64: string;
+  readonly kmsKeyVersion: string;
+  readonly ivHex: string;
+  readonly authTagHex: string;
+  readonly createdAtUnixMs: number;
+}
+
+export interface EphemeralPodPass {
+  readonly passId: string;
+  readonly issuerUserId: string;
+  readonly targetPodId: string;
+  readonly passTokenHash: string;
+  readonly expiresAtUnixMs: number;
+  readonly isRedeemed: boolean;
+}

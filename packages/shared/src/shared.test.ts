@@ -44,6 +44,21 @@ import {
   verifyAttestationChallenge,
   verifyKeystrokeKinematics,
   verifyMerkleAuditChain,
+  deriveGlitchEpochSlot,
+  computeGlitchCell,
+  computeGlitchBeaconToken,
+  evaluateGlitchCrossings,
+  normalizeIsrc,
+  evaluateSoundtrackSync,
+  findSoundtrackClusters,
+  calculateNextShowdownTime,
+  computeGoldenSplitBalance,
+  computeJensenShannonDivergence,
+  sealConstellationMemory,
+  openConstellationMemory,
+  computeCampusUnlockStatus,
+  createEphemeralPodPass,
+  verifyPodPassRedemption,
 } from './index.js';
 
 const MASTER_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -656,3 +671,167 @@ test('Phase 07: Safe-Haven Isochrone Fair Midpoints, Anti-Triangulation Shield, 
   assert.ok(lateNightSolved);
   assert.equal(lateNightSolved.venue.is24Hours, true);
 });
+
+test('Phase 08: Cosmic Glitch (<15ft micro-hex path crossing detector)', () => {
+  const epochSlot = deriveGlitchEpochSlot(1700000000000);
+  assert.ok(epochSlot > 0);
+
+  // Micro-hex resolution 10 (~4.5m)
+  const cellAustin1 = computeGlitchCell(30.267200, -97.743100);
+  const cellAustinClose = computeGlitchCell(30.267205, -97.743103); // within 1 meter
+  const cellAustinFar = computeGlitchCell(30.284900, -97.734100); // 2km away
+
+  assert.equal(cellAustin1.resolution, 10);
+  assert.equal(cellAustin1.cellId, cellAustinClose.cellId);
+  assert.notEqual(cellAustin1.cellId, cellAustinFar.cellId);
+
+  // HMAC blind token generation
+  const tokenA = computeGlitchBeaconToken(MASTER_KEY, epochSlot, cellAustin1.cellId);
+  const tokenB = computeGlitchBeaconToken(MASTER_KEY, epochSlot, cellAustinClose.cellId);
+  const tokenFar = computeGlitchBeaconToken(MASTER_KEY, epochSlot, cellAustinFar.cellId);
+
+  assert.equal(tokenA, tokenB);
+  assert.notEqual(tokenA, tokenFar);
+
+  // Trajectory invariance & Crossing detector
+  const records = [
+    { userId: 'user_alpha', glitchToken: tokenA, cellId: cellAustin1.cellId, epochSlot, recordedAtUnixMs: 1700000000000 },
+    { userId: 'user_bravo', glitchToken: tokenB, cellId: cellAustinClose.cellId, epochSlot, recordedAtUnixMs: 1700000060000 },
+    { userId: 'user_charlie', glitchToken: tokenFar, cellId: cellAustinFar.cellId, epochSlot, recordedAtUnixMs: 1700000070000 },
+  ];
+
+  const matches = evaluateGlitchCrossings(records);
+  assert.equal(matches.length, 1);
+  const m0 = matches[0];
+  assert.ok(m0);
+  assert.equal(m0.userAId, 'user_alpha');
+  assert.equal(m0.userBId, 'user_bravo');
+  assert.equal(m0.timeDeltaMs, 60000);
+});
+
+test('Phase 08: Soundtrack Synchronicity (±5s playback alignment & pods)', () => {
+  const isrc = 'USAT29900010';
+  assert.equal(normalizeIsrc(' us-at2-9900010 '), isrc);
+
+  // Exact sync within ±5s
+  const syncMatch = evaluateSoundtrackSync(
+    { isrc, offsetSec: 42.0 },
+    { isrc, offsetSec: 45.5 },
+  );
+  assert.equal(syncMatch.isSynced, true);
+  assert.equal(syncMatch.offsetDiffSec, 3.5);
+
+  // Out of sync (> 5s delta)
+  const unsyncedMatch = evaluateSoundtrackSync(
+    { isrc, offsetSec: 42.0 },
+    { isrc, offsetSec: 50.0 },
+  );
+  assert.equal(unsyncedMatch.isSynced, false);
+  assert.equal(unsyncedMatch.offsetDiffSec, 8.0);
+
+  // Music pod clustering
+  const listeners = [
+    { userId: 'u1', isrc, offsetSec: 10, reportedAtUnixMs: 1000 },
+    { userId: 'u2', isrc, offsetSec: 13, reportedAtUnixMs: 1000 },
+    { userId: 'u3', isrc, offsetSec: 75, reportedAtUnixMs: 1000 },
+    { userId: 'u4', isrc: 'GBAYE0601477', offsetSec: 12, reportedAtUnixMs: 1000 },
+  ];
+  const clusters = findSoundtrackClusters(listeners);
+  assert.equal(clusters.length, 1);
+  const c0 = clusters[0];
+  assert.ok(c0);
+  assert.equal(c0.isrc, isrc);
+  assert.deepEqual(c0.userIds, ['u1', 'u2']);
+});
+
+test('Phase 08: 9:09 PM City Showdown & Beta-Binomial Golden-Split Optimizer', () => {
+  // Showdown scheduler
+  const schedule = calculateNextShowdownTime(-6); // US Central Time (UTC-6)
+  assert.ok(schedule.scheduledAtUnixMs > 0);
+  assert.ok(schedule.closesAtUnixMs > schedule.scheduledAtUnixMs);
+
+  // Empirical-Bayes Beta-Binomial Golden Split (close to 48%/52% zone)
+  const balanced = computeGoldenSplitBalance(480, 520);
+  assert.equal(balanced.isGoldenSplit, true);
+  assert.ok(balanced.goldenBalanceScore >= 0.9);
+
+  // Unbalanced showdown (e.g. 900 vs 100)
+  const landslide = computeGoldenSplitBalance(900, 100);
+  assert.equal(landslide.isGoldenSplit, false);
+  assert.ok(landslide.goldenBalanceScore < 0.5);
+
+  // Jensen-Shannon Divergence
+  const distP = [0.5, 0.5];
+  const distQ = [0.5, 0.5];
+  assert.equal(computeJensenShannonDivergence(distP, distQ), 0);
+
+  const divergent = computeJensenShannonDivergence([0.9, 0.1], [0.1, 0.9]);
+  assert.ok(divergent > 0.5);
+});
+
+test('Phase 08: Private Constellation Memory Vault (AES-256-GCM & Crypto-Shredding)', () => {
+  const userSalt = 'user_salt_987654321_alpha';
+  const memoryPayload = {
+    memoryId: 'mem_12345',
+    userAId: 'user_alpha',
+    userBId: 'user_bravo',
+    memoryKind: 'cosmic_glitch' as const,
+    venueName: 'Epoch Coffee - North Loop',
+    spatialCellId: 'fh3:r10:123:456',
+    reflectionsText: 'Late night serendipity under the neon flare',
+    recordedAtUnixMs: 1700000000000,
+  };
+
+  // Seal envelope
+  const sealed = sealConstellationMemory(MASTER_KEY, userSalt, memoryPayload);
+  assert.ok(sealed.encryptedPayloadB64);
+  assert.ok(sealed.ivHex);
+  assert.ok(sealed.authTagHex);
+
+  // Open envelope with matching keys
+  const opened = openConstellationMemory(MASTER_KEY, userSalt, sealed);
+  assert.equal(opened.memoryId, memoryPayload.memoryId);
+  assert.equal(opened.reflectionsText, memoryPayload.reflectionsText);
+
+  // Instant crypto-shredding verification: shredded salt permanently prevents decryption
+  assert.throws(() => {
+    openConstellationMemory(MASTER_KEY, 'shredded_salt_zeroed', sealed);
+  });
+});
+
+test('Phase 08: Campus/City Waitlist Unlock Race & 60-Second Ephemeral Pod Pass', () => {
+  // Campus unlock ratio
+  const lockedCampus = computeCampusUnlockStatus('utexas.edu', 250, 500);
+  assert.equal(lockedCampus.isUnlocked, false);
+  assert.equal(lockedCampus.unlockRatio, 0.5);
+
+  const unlockedCampus = computeCampusUnlockStatus('utexas.edu', 520, 500);
+  assert.equal(unlockedCampus.isUnlocked, true);
+  assert.equal(unlockedCampus.unlockRatio, 1.0);
+
+  // 60-Second Ephemeral Pod Pass creation
+  const nowMs = 1700000000000;
+  const pass = createEphemeralPodPass('user_issuer', 'pod_omega_77', 60000, nowMs);
+  assert.ok(pass.passToken.startsWith('flare_pass_'));
+  assert.equal(pass.expiresAtUnixMs, nowMs + 60000);
+
+  // Valid redemption
+  const validCheck = verifyPodPassRedemption(pass.passToken, pass.passTokenHash, pass.expiresAtUnixMs, false, nowMs + 10000);
+  assert.equal(validCheck.isValid, true);
+
+  // Expired redemption (> 60s)
+  const expiredCheck = verifyPodPassRedemption(pass.passToken, pass.passTokenHash, pass.expiresAtUnixMs, false, nowMs + 65000);
+  assert.equal(expiredCheck.isValid, false);
+  assert.match(expiredCheck.reason!, /expired/i);
+
+  // Double redemption check
+  const alreadyRedeemed = verifyPodPassRedemption(pass.passToken, pass.passTokenHash, pass.expiresAtUnixMs, true, nowMs + 10000);
+  assert.equal(alreadyRedeemed.isValid, false);
+  assert.match(alreadyRedeemed.reason!, /already been redeemed/i);
+
+  // Invalid token check
+  const badToken = verifyPodPassRedemption('flare_pass_wrong', pass.passTokenHash, pass.expiresAtUnixMs, false, nowMs + 10000);
+  assert.equal(badToken.isValid, false);
+  assert.match(badToken.reason!, /invalid/i);
+});
+

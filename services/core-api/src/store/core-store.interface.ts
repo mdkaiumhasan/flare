@@ -213,6 +213,99 @@ export interface CoreControlStore {
   escalateExpiredGuardianSessions(
     nowUnixMs: number,
   ): Promise<readonly GuardianCheckinSessionEntity[]>;
+
+  // Phase 08 Serendipity & Cultural Viral Engines
+  recordCosmicGlitch(glitch: CosmicGlitchEntity): Promise<CosmicGlitchEntity>;
+  getCosmicGlitchesForUser(userId: string): Promise<readonly CosmicGlitchEntity[]>;
+  createCityShowdownSession(session: CityShowdownSessionEntity): Promise<CityShowdownSessionEntity>;
+  getActiveCityShowdown(metroCode: string, nowUnixMs: number): Promise<CityShowdownSessionEntity | null>;
+  castCityShowdownVote(input: CityShowdownVoteInput): Promise<{ showdown: CityShowdownSessionEntity; goldenBalanceScore: number }>;
+  getCityShowdownHeatmap(showdownId: string): Promise<readonly DistrictShowdownSummary[]>;
+  saveConstellationMemory(memory: ConstellationMemoryEntity): Promise<ConstellationMemoryEntity>;
+  getConstellationMemoriesForUser(userId: string): Promise<readonly ConstellationMemoryEntity[]>;
+  shredConstellationMemories(userId: string, nowUnixMs: number): Promise<number>;
+  createEphemeralPodPass(pass: EphemeralPodPassEntity): Promise<EphemeralPodPassEntity>;
+  redeemEphemeralPodPass(passTokenHash: string, redeemerUserId: string, nowUnixMs: number): Promise<{ pass: EphemeralPodPassEntity | null; success: boolean; reason?: string }>;
+  getCampusWaitlistStatus(campusDomain: string): Promise<CampusWaitlistEntity>;
+  incrementCampusWaitlist(campusDomain: string, unlockThreshold?: number): Promise<CampusWaitlistEntity>;
+}
+
+export interface CosmicGlitchEntity {
+  readonly glitchId: string;
+  readonly userAId: string;
+  readonly userBId: string;
+  readonly spatialCellId: string;
+  readonly epochSlot: number;
+  readonly timeDeltaMs: number;
+  readonly revealedAtUnixMs?: number | null;
+  readonly createdAtUnixMs: number;
+}
+
+export interface CityShowdownSessionEntity {
+  readonly showdownId: string;
+  readonly metroCode: string;
+  readonly promptText: string;
+  readonly choiceALabel: string;
+  readonly choiceBLabel: string;
+  readonly scheduledAtUnixMs: number;
+  readonly closesAtUnixMs: number;
+  readonly votesA: number;
+  readonly votesB: number;
+  readonly goldenSplitBalance: number;
+  readonly isActive: boolean;
+  readonly createdAtUnixMs: number;
+}
+
+export interface CityShowdownVoteInput {
+  readonly voteId: string;
+  readonly showdownId: string;
+  readonly userId: string;
+  readonly districtId: string;
+  readonly selectedChoice: 'A' | 'B';
+  readonly nowUnixMs: number;
+}
+
+export interface DistrictShowdownSummary {
+  readonly districtId: string;
+  readonly votesA: number;
+  readonly votesB: number;
+  readonly ratioA: number;
+}
+
+export interface ConstellationMemoryEntity {
+  readonly memoryId: string;
+  readonly userId: string;
+  readonly peerUserId: string;
+  readonly memoryKind: 'cosmic_glitch' | 'soundtrack_sync' | 'safe_haven_meetup' | 'pod_communion';
+  readonly venueName?: string | null;
+  readonly spatialCellId: string;
+  readonly encryptedPayloadB64: string;
+  readonly kmsKeyVersion: string;
+  readonly ivHex: string;
+  readonly authTagHex: string;
+  readonly isCryptoShredded: boolean;
+  readonly shreddedAtUnixMs?: number | null;
+  readonly createdAtUnixMs: number;
+}
+
+export interface EphemeralPodPassEntity {
+  readonly passId: string;
+  readonly issuerUserId: string;
+  readonly targetPodId: string;
+  readonly passTokenHash: string;
+  readonly redeemedByUserId?: string | null;
+  readonly isRedeemed: boolean;
+  readonly expiresAtUnixMs: number;
+  readonly createdAtUnixMs: number;
+}
+
+export interface CampusWaitlistEntity {
+  readonly campusDomain: string;
+  readonly verifiedStudentCount: number;
+  readonly unlockThreshold: number;
+  readonly isUnlocked: boolean;
+  readonly unlockedAtUnixMs?: number | null;
+  readonly updatedAtUnixMs: number;
 }
 
 export type GuardianSessionStatus = 'ARMED' | 'DISARMED_SAFE' | 'ESCALATED_ALERT';
