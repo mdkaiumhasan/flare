@@ -9,6 +9,7 @@
 import {
   DUNBAR_INNER_ORBIT_MAX,
   DUNBAR_OUTER_ORBIT_MAX,
+  computeMerkleAuditHash,
   verifyMerkleAuditChain,
   type MerkleAuditRecord,
 } from '@flare/shared';
@@ -176,6 +177,10 @@ export class LegalVaultController {
   public getReceipt(receiptId: string): ShredExecutionReceipt | null {
     return this.receipts.get(receiptId) ?? null;
   }
+
+  public listReceipts(): readonly ShredExecutionReceipt[] {
+    return Array.from(this.receipts.values());
+  }
 }
 
 // ── MODULE 13: Merkle Audit Verifier ──
@@ -190,6 +195,104 @@ export interface MerkleVerificationReport {
 }
 
 export class MerkleAuditVerifierController {
+  private liveChain: MerkleAuditRecord[] = [];
+
+  constructor() {
+    this.resetAndSeedChain();
+  }
+
+  public resetAndSeedChain(): readonly MerkleAuditRecord[] {
+    this.liveChain = [];
+    this.appendRecord({
+      actorStaffId: 'SYSTEM',
+      staffRole: 'FOUNDER_SOVEREIGN',
+      actionCode: 'GENESIS_OVERWATCH_BOOT',
+      targetScope: 'global',
+      cosignerStaffId: 'SYSTEM',
+      payloadSha256: '0'.repeat(64),
+      timestampUnixMs: 1700000000000,
+    });
+    this.appendRecord({
+      actorStaffId: 'staff_sovereign_01',
+      staffRole: 'FOUNDER_SOVEREIGN',
+      actionCode: 'HSGE_OMEGA_WEIGHTS_SEALED',
+      targetScope: 'metro:ATX',
+      cosignerStaffId: 'staff_sre_02',
+      payloadSha256: 'a'.repeat(64),
+      timestampUnixMs: 1700000005000,
+    });
+    this.appendRecord({
+      actorStaffId: 'staff_sre_02',
+      staffRole: 'SRE_OPS',
+      actionCode: 'B2B_SAFE_HAVEN_ATTEST_SYNC',
+      targetScope: 'metro:ATX',
+      cosignerStaffId: 'staff_sovereign_01',
+      payloadSha256: 'b'.repeat(64),
+      timestampUnixMs: 1700000010000,
+    });
+    return this.getLiveChain();
+  }
+
+  public appendRecord(input: {
+    actorStaffId: string;
+    staffRole: string;
+    actionCode: string;
+    targetScope: string;
+    cosignerStaffId: string;
+    payloadSha256?: string;
+    timestampUnixMs?: number;
+  }): MerkleAuditRecord {
+    const sequence = this.liveChain.length + 1;
+    const prevHash = sequence === 1 ? '0'.repeat(64) : this.liveChain[this.liveChain.length - 1]!.entryHash;
+    const timestampUnixMs = input.timestampUnixMs ?? Date.now();
+    const payloadSha256 = input.payloadSha256 ?? 'c'.repeat(64);
+    const entryHash = computeMerkleAuditHash({
+      sequence,
+      timestampUnixMs,
+      actorStaffId: input.actorStaffId,
+      staffRole: input.staffRole,
+      actionCode: input.actionCode,
+      targetScope: input.targetScope,
+      cosignerStaffId: input.cosignerStaffId,
+      payloadSha256,
+      prevHash,
+    });
+    const rec: MerkleAuditRecord = {
+      sequence,
+      prevHash,
+      actionCode: input.actionCode,
+      actorStaffId: input.actorStaffId,
+      staffRole: input.staffRole,
+      targetScope: input.targetScope,
+      cosignerStaffId: input.cosignerStaffId,
+      payloadSha256,
+      timestampUnixMs,
+      entryHash,
+    };
+    this.liveChain.push(rec);
+    return rec;
+  }
+
+  public simulateTamperAttack(sequenceToTamper = 2): MerkleVerificationReport {
+    const idx = this.liveChain.findIndex((r) => r.sequence === sequenceToTamper);
+    if (idx >= 0) {
+      const target = this.liveChain[idx]!;
+      this.liveChain[idx] = {
+        ...target,
+        actionCode: 'TAMPERED_UNAUTHORIZED_OVERRIDE',
+      };
+    }
+    return this.verifyLiveChain();
+  }
+
+  public getLiveChain(): readonly MerkleAuditRecord[] {
+    return [...this.liveChain];
+  }
+
+  public verifyLiveChain(): MerkleVerificationReport {
+    return this.verifyAuditChain(this.liveChain);
+  }
+
   public verifyAuditChain(records: readonly MerkleAuditRecord[]): MerkleVerificationReport {
     const res = verifyMerkleAuditChain(records);
     const first = records[0];

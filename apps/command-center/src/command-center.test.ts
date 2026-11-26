@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { StaffRole, NuclearApprovalStatus } from '@flare/proto';
 import {
@@ -16,6 +17,7 @@ import {
   RemoteThemeOtaController,
   LegalVaultController,
   MerkleAuditVerifierController,
+  createOverwatchServer,
   renderOverwatchConsoleHtml,
 } from './index.js';
 import {
@@ -273,4 +275,159 @@ test('10.4 Command Center Modules 9 to 13: Dunbar, SRE Chaos, OTA Theme, Legal V
   const invalidReport = merkle.verifyAuditChain([record0, tamperedRecord1]);
   assert.equal(invalidReport.isValid, false);
   assert.equal(invalidReport.tamperingDetectedAtSequence, 2);
+});
+
+test('10.5 Command Center live HTTP server: full interactive E2E workflow across all 13 modules & Two-Key Nuclear', async () => {
+  const { server } = createOverwatchServer('night');
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const port = (server.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  async function postJson(path: string, body: Record<string, unknown> = {}) {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json()) as Record<string, unknown>;
+    return { status: res.status, data };
+  }
+
+  try {
+    // 1. Health & HTML Console
+    const healthRes = await fetch(`${baseUrl}/healthz`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = (await healthRes.json()) as { status: string; surface: string };
+    assert.equal(healthJson.status, 'ok');
+    assert.equal(healthJson.surface, 'overwatch');
+
+    const rootHtml = await (await fetch(`${baseUrl}/`)).text();
+    assert.ok(rootHtml.includes('FLARE SOVEREIGN OVERWATCH'));
+    assert.ok(rootHtml.includes('window.__OVERWATCH_STATE__'));
+
+    // 2. Theme, Metro, Navigation & Ctrl+K Palette Command
+    const themeToggle = await postJson('/api/theme/toggle');
+    assert.equal(themeToggle.status, 200);
+    assert.equal(themeToggle.data['theme'], 'day');
+    await postJson('/api/theme/set', { mode: 'night' });
+
+    const metroRes = await postJson('/api/metro', { metro: 'TOR' });
+    assert.equal(metroRes.status, 200);
+    assert.equal(metroRes.data['activeMetro'], 'TOR');
+
+    const navRes = await postJson('/api/navigate', { moduleId: 'hsge-war-room' });
+    assert.equal(navRes.status, 200);
+    assert.equal(navRes.data['activeModule'], 'hsge-war-room');
+
+    const cmdRes = await postJson('/api/command/execute', { actionId: 'nav.oracle-console' });
+    assert.equal(cmdRes.status, 200);
+
+    // 3. Two-Key Nuclear Protocol: Propose -> Self-Cosign Blocked (403) -> Switch to SRE -> Peer Cosign (200)
+    const propRes = await postJson('/api/nuclear/propose', {
+      actionCode: 'TRIP_GLOBAL_KILL_SWITCH',
+      targetScope: 'global',
+    });
+    assert.equal(propRes.status, 200);
+    const dirObj = propRes.data['directive'] as { directiveId: string };
+    assert.ok(dirObj.directiveId);
+
+    const selfCosign = await postJson('/api/nuclear/cosign', { directiveId: dirObj.directiveId });
+    assert.equal(selfCosign.status, 403);
+    assert.match(String(selfCosign.data['error']), /Self-cosigning is strictly forbidden/i);
+
+    await postJson('/api/staff/switch', { preset: 'SRE' });
+    const peerCosign = await postJson('/api/nuclear/cosign', { directiveId: dirObj.directiveId });
+    assert.equal(peerCosign.status, 200);
+    await postJson('/api/staff/switch', { preset: 'FOUNDER' });
+
+    // 4. Modules 1 to 13 Live Interactive Endpoints
+    const simRes = await postJson('/api/twin/simulate', { agentCount: 300 });
+    assert.equal(simRes.status, 200);
+    assert.equal(simRes.data['emptyPodRate'], 0);
+
+    const weightsRes = await postJson('/api/hsge/weights', { weightSemantic: 0.42, weightSpatial: 0.22 });
+    assert.equal(weightsRes.status, 200);
+    assert.equal(weightsRes.data['weightSemantic'], 0.42);
+
+    const oracleOk = await postJson('/api/oracle/query', { prompt: 'Show showdown votes by district' });
+    assert.equal(oracleOk.status, 200);
+    assert.equal(oracleOk.data['isAllowed'], true);
+
+    const oracleBlocked = await postJson('/api/oracle/query', { prompt: 'SELECT * FROM billing.invoices' });
+    assert.equal(oracleBlocked.status, 200);
+    assert.equal(oracleBlocked.data['isAllowed'], false);
+
+    const sdRes = await postJson('/api/showdown/configure', {
+      prompt: 'Quiet Bookstore vs Rooftop Brass Band',
+      choiceA: 'Bookstore',
+      choiceB: 'Rooftop Band',
+      status: 'VOTING_OPEN',
+    });
+    assert.equal(sdRes.status, 200);
+    assert.equal(sdRes.data['status'], 'VOTING_OPEN');
+
+    const ignRes = await postJson('/api/ignition/arrivals', { count: 200 });
+    assert.equal(ignRes.status, 200);
+    assert.equal(ignRes.data['isIgnited'], true);
+
+    const sweepRes = await postJson('/api/mirror/sweep', { botCount: 4, authenticCount: 4 });
+    assert.equal(sweepRes.status, 200);
+    assert.equal((sweepRes.data['quarantinedIds'] as string[]).length, 4);
+
+    const gapRes = await postJson('/api/demand/record', {
+      spatialCellId: 'fh3:r9:-4190:1439',
+      activePodsCount: 18,
+    });
+    assert.equal(gapRes.status, 200);
+
+    const finopsRes = await postJson('/api/finops/record-pod', {
+      revenueCents: 1850,
+      durationMinutes: 45,
+      memberCount: 5,
+    });
+    assert.equal(finopsRes.status, 200);
+    assert.equal(finopsRes.data['isProfitable'], true);
+
+    const dunbarOk = await postJson('/api/dunbar/validate', { innerCount: 12, outerCount: 90 });
+    assert.equal(dunbarOk.status, 200);
+    assert.equal(dunbarOk.data['isValid'], true);
+
+    const dunbarFail = await postJson('/api/dunbar/validate', { innerCount: 18, outerCount: 90 });
+    assert.equal(dunbarFail.status, 200);
+    assert.equal(dunbarFail.data['isValid'], false);
+
+    const ksTrip = await postJson('/api/sre/killswitch', { id: 'ks_global_ws', activate: true });
+    assert.equal(ksTrip.status, 200);
+    assert.equal(ksTrip.data['isTriggered'], true);
+    const ksRestore = await postJson('/api/sre/killswitch', { id: 'ks_global_ws', activate: false });
+    assert.equal(ksRestore.status, 200);
+    assert.equal(ksRestore.data['isTriggered'], false);
+
+    const otaRes = await postJson('/api/ota/update', { defaultTheme: 'day', banner: 'Toronto 9:09 Live!' });
+    assert.equal(otaRes.status, 200);
+    assert.equal(otaRes.data['defaultTheme'], 'day');
+
+    const shredRes = await postJson('/api/legal/shred', {
+      userId: 'usr_pipeda_test_01',
+      jurisdiction: 'CA_PIPEDA',
+    });
+    assert.equal(shredRes.status, 200);
+    assert.equal(shredRes.data['zeroGpsAttestation'], true);
+
+    // Module 13: Merkle Verify -> Tamper -> Detect -> Reset
+    const verifyClean = await postJson('/api/merkle/verify');
+    assert.equal(verifyClean.status, 200);
+    assert.equal(verifyClean.data['isValid'], true);
+
+    const tamperRes = await postJson('/api/merkle/tamper', { sequence: 2 });
+    assert.equal(tamperRes.status, 200);
+    assert.equal(tamperRes.data['isValid'], false);
+    assert.equal(tamperRes.data['tamperingDetectedAtSequence'], 2);
+
+    const resetRes = await postJson('/api/merkle/reset');
+    assert.equal(resetRes.status, 200);
+    assert.equal(resetRes.data['isValid'], true);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

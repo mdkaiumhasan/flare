@@ -112,6 +112,64 @@ export class MirrorSafetyController {
     }
     return cluster;
   }
+
+  public runInteractiveRaidSweep(botCount = 4, authenticCount = 4) {
+    const now = Date.now();
+    const candidates: HsgeCandidate[] = [];
+    for (let i = 0; i < botCount; i++) {
+      candidates.push({
+        userId: `usr_raid_bot_${i + 1}`,
+        cellIdR8: 'fh3:r8:-2096:718',
+        q: -2096,
+        r: 718,
+        metroCellR5: 'fh3:r5:1:1',
+        regionalCellR4: 'fh3:r4:1:1',
+        timezoneBelt: 'America/Chicago',
+        requestedRing: 1,
+        campusDomain: '',
+        enqueuedAtUnixMs: now,
+        trustAura: 18,
+        recentAirtimeShare: 0.25,
+        semanticEmbedding: Array(768).fill(0.98),
+        valence: 0.1,
+        arousal: 0.95,
+        vulnerabilityDepth: 0.05,
+        pragmaticTone: 1,
+        roleArchetype: 1,
+      });
+    }
+    for (let j = 0; j < authenticCount; j++) {
+      const emb = Array(768).fill(0.01);
+      emb[j * 10] = 0.95;
+      emb[j * 10 + 1] = 0.85;
+      candidates.push({
+        userId: `usr_authentic_${j + 1}`,
+        cellIdR8: `fh3:r8:${-2090 + j}:${710 + j}`,
+        q: -2090 + j,
+        r: 710 + j,
+        metroCellR5: 'fh3:r5:1:1',
+        regionalCellR4: 'fh3:r4:1:1',
+        timezoneBelt: 'America/Chicago',
+        requestedRing: 1,
+        campusDomain: 'utexas.edu',
+        enqueuedAtUnixMs: now,
+        trustAura: 92,
+        recentAirtimeShare: 0.2,
+        semanticEmbedding: emb,
+        valence: 0.72,
+        arousal: 0.55,
+        vulnerabilityDepth: 0.65,
+        pragmaticTone: 2,
+        roleArchetype: 2,
+      });
+    }
+    const result = this.analyzeCluster(candidates);
+    return {
+      authenticIds: result.authentic.map((c) => c.userId),
+      quarantinedIds: result.mirrorQuarantined.map((c) => c.userId),
+      updatedState: this.getState(),
+    };
+  }
 }
 
 // ── MODULE 7: B2B Demand-Gap Radar ──

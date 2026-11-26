@@ -46,6 +46,12 @@ export class SovereignOverwatchShell {
     return this.currentTheme;
   }
 
+  public setTheme(mode: ThemeMode): ThemeMode {
+    this.currentTheme = mode;
+    this.logEvent('SYSTEM_THEME_SET', `Theme explicitly set to ${this.currentTheme}`);
+    return this.currentTheme;
+  }
+
   public getActiveModule(): CommandModuleId {
     return this.currentModule;
   }
