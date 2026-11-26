@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { GENESIS_AUDIT_HASH, computeMerkleAuditHash, type MerkleAuditRecord } from '@flare/shared';
+import { randomUUID } from 'node:crypto';
+import { OrbitTier } from '@flare/proto';
+import {
+  GENESIS_AUDIT_HASH,
+  computeMerkleAuditHash,
+  computeUpdatedTrustAura,
+  type MerkleAuditRecord,
+} from '@flare/shared';
 import type {
   AuthSessionEntity,
   CampusMembershipEntity,
@@ -8,7 +15,10 @@ import type {
   DeviceAttestationEntity,
   NuclearDirectiveEntity,
   OidcIdentityEntity,
+  OrbitConnectionEntity,
   PasskeyCredentialEntity,
+  PodEndgameCommitInput,
+  PodEndgameCommitResult,
   PrivacyConsentEntity,
   StaffPrincipalEntity,
   UserEntity,
@@ -29,6 +39,8 @@ export class InMemoryCoreStore implements CoreControlStore {
   private readonly staff = new Map<string, StaffPrincipalEntity>();
   private readonly directives = new Map<string, NuclearDirectiveEntity>();
   private readonly merkleChain: MerkleAuditRecord[] = [];
+  private readonly orbitConnections = new Map<string, OrbitConnectionEntity>();
+  private readonly committedPods = new Set<string>();
 
   async createUser(user: UserEntity): Promise<UserEntity> {
     if (this.users.has(user.userId)) {
@@ -266,6 +278,11 @@ export class InMemoryCoreStore implements CoreControlStore {
       this.campusByUser.delete(user.userId);
     }
     this.consentsByUser.delete(user.userId);
+    for (const [pairKey, conn] of this.orbitConnections.entries()) {
+      if (conn.userAId === user.userId || conn.userBId === user.userId) {
+        this.orbitConnections.delete(pairKey);
+      }
+    }
     await this.revokeAllUserPasskeys(user.userId);
     await this.revokeAllUserSessions(user.userId);
 
@@ -352,5 +369,111 @@ export class InMemoryCoreStore implements CoreControlStore {
 
   async getMerkleAuditChain(): Promise<readonly MerkleAuditRecord[]> {
     return [...this.merkleChain];
+  }
+
+  async commitPodEndgame(input: PodEndgameCommitInput): Promise<PodEndgameCommitResult> {
+    if (this.committedPods.has(input.podId)) {
+      return {
+        podId: input.podId,
+        alreadyCommitted: true,
+        createdOrUpdatedSparks: [],
+        updatedUsers: [],
+      };
+    }
+    this.committedPods.add(input.podId);
+
+    const updatedUsers: {
+      readonly userId: string;
+      readonly nextTrustAura: number;
+      readonly routeToMirrorQuarantine: boolean;
+    }[] = [];
+
+    for (const delta of input.participantDeltas) {
+      const existing = this.users.get(delta.userId);
+      if (!existing || existing.isCryptoShredded) continue;
+
+      const auraRes = computeUpdatedTrustAura({
+        currentAura: existing.trustAura,
+        mutualResonatesEarned: input.isPhantomMirrorPod ? 0 : delta.mutualResonatesCount,
+        participatedInQuorumLock: input.isPhantomMirrorPod ? false : delta.participatedQuorum,
+        verifiedIrlShowUp: false,
+        toxicityFlagsTriggered: delta.toxicityFlagsCount,
+        irlNoShowFlake: false,
+      });
+
+      const nextUser: UserEntity = Object.freeze({
+        ...existing,
+        trustAura: auraRes.nextAura,
+        resonatePodsSeen: existing.resonatePodsSeen + Math.max(0, delta.podsParticipatedInc),
+        resonateCastCount: existing.resonateCastCount + Math.max(0, delta.resonatesCastCount),
+      });
+      this.users.set(existing.userId, nextUser);
+      updatedUsers.push({
+        userId: existing.userId,
+        nextTrustAura: auraRes.nextAura,
+        routeToMirrorQuarantine: auraRes.routeToMirrorQuarantine,
+      });
+    }
+
+    const createdOrUpdatedSparks: OrbitConnectionEntity[] = [];
+    if (!input.isPhantomMirrorPod) {
+      for (const pair of input.mutualSparkPairs) {
+        if (!pair.userAId || !pair.userBId || pair.userAId === pair.userBId) continue;
+        const [uA, uB] =
+          pair.userAId < pair.userBId ? [pair.userAId, pair.userBId] : [pair.userBId, pair.userAId];
+        const uAEntity = this.users.get(uA);
+        const uBEntity = this.users.get(uB);
+        if (!uAEntity || uAEntity.isCryptoShredded || !uBEntity || uBEntity.isCryptoShredded) {
+          continue;
+        }
+        const pairKey = `${uA}:${uB}`;
+        const prev = this.orbitConnections.get(pairKey);
+        if (prev) {
+          const nextCount = prev.mutualResonateCount + 1;
+          const promotedTier =
+            prev.orbitTier === OrbitTier.ORBIT_TIER_SPARK_PENDING && nextCount >= 2
+              ? OrbitTier.ORBIT_TIER_OUTER_ORBIT
+              : prev.orbitTier;
+          const updatedConn: OrbitConnectionEntity = Object.freeze({
+            ...prev,
+            orbitTier: promotedTier,
+            mutualResonateCount: nextCount,
+            updatedAtUnixMs: input.committedAtUnixMs,
+          });
+          this.orbitConnections.set(pairKey, updatedConn);
+          createdOrUpdatedSparks.push(updatedConn);
+        } else {
+          const createdConn: OrbitConnectionEntity = Object.freeze({
+            connectionId: randomUUID(),
+            userAId: uA,
+            userBId: uB,
+            orbitTier: OrbitTier.ORBIT_TIER_SPARK_PENDING,
+            originPodId: input.podId,
+            mutualResonateCount: 1,
+            createdAtUnixMs: input.committedAtUnixMs,
+            updatedAtUnixMs: input.committedAtUnixMs,
+          });
+          this.orbitConnections.set(pairKey, createdConn);
+          createdOrUpdatedSparks.push(createdConn);
+        }
+      }
+    }
+
+    return {
+      podId: input.podId,
+      alreadyCommitted: false,
+      createdOrUpdatedSparks,
+      updatedUsers,
+    };
+  }
+
+  async listUserOrbitConnections(userId: string): Promise<readonly OrbitConnectionEntity[]> {
+    const out: OrbitConnectionEntity[] = [];
+    for (const conn of this.orbitConnections.values()) {
+      if (conn.userAId === userId || conn.userBId === userId) {
+        out.push(conn);
+      }
+    }
+    return out;
   }
 }

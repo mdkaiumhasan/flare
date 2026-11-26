@@ -1,4 +1,4 @@
-import type { NuclearApprovalStatusCode, StaffRoleCode } from '@flare/proto';
+import type { NuclearApprovalStatusCode, OrbitTierCode, StaffRoleCode } from '@flare/proto';
 import type { MerkleAuditRecord } from '@flare/shared';
 
 export const CORE_CONTROL_STORE = Symbol('CORE_CONTROL_STORE');
@@ -165,4 +165,47 @@ export interface CoreControlStore {
 
   appendMerkleAuditRecord(record: Omit<MerkleAuditRecord, 'sequence' | 'prevHash' | 'entryHash'>): Promise<MerkleAuditRecord>;
   getMerkleAuditChain(): Promise<readonly MerkleAuditRecord[]>;
+
+  commitPodEndgame(input: PodEndgameCommitInput): Promise<PodEndgameCommitResult>;
+  listUserOrbitConnections(userId: string): Promise<readonly OrbitConnectionEntity[]>;
+}
+
+export interface OrbitConnectionEntity {
+  readonly connectionId: string;
+  readonly userAId: string;
+  readonly userBId: string;
+  readonly orbitTier: OrbitTierCode;
+  readonly originPodId: string;
+  readonly mutualResonateCount: number;
+  readonly createdAtUnixMs: number;
+  readonly updatedAtUnixMs: number;
+}
+
+export interface PodEndgameParticipantInput {
+  readonly userId: string;
+  readonly podsParticipatedInc: number;
+  readonly resonatesCastCount: number;
+  readonly mutualResonatesCount: number;
+  readonly participatedQuorum: boolean;
+  readonly toxicityFlagsCount: number;
+}
+
+export interface PodEndgameCommitInput {
+  readonly podId: string;
+  readonly isPhantomMirrorPod: boolean;
+  readonly quorumExtended: boolean;
+  readonly mutualSparkPairs: readonly { readonly userAId: string; readonly userBId: string }[];
+  readonly participantDeltas: readonly PodEndgameParticipantInput[];
+  readonly committedAtUnixMs: number;
+}
+
+export interface PodEndgameCommitResult {
+  readonly podId: string;
+  readonly alreadyCommitted: boolean;
+  readonly createdOrUpdatedSparks: readonly OrbitConnectionEntity[];
+  readonly updatedUsers: readonly {
+    readonly userId: string;
+    readonly nextTrustAura: number;
+    readonly routeToMirrorQuarantine: boolean;
+  }[];
 }

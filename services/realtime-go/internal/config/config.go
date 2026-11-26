@@ -19,6 +19,9 @@ type GatewayConfig struct {
 	S3SecretKey                string
 	S3BucketEphemeral          string
 	S3Region                   string
+	LivekitURL                 string
+	LivekitAPIKey              string
+	LivekitAPISecret           string
 	ValkeyAddr                 string
 	NatsURL                    string
 	MaxWebSocketConnections    int
@@ -28,6 +31,10 @@ type GatewayConfig struct {
 	RealityVortexRadiusMeters  float64
 	RealityVortexWindowMs      int64
 	RealityVortexMinCameras    int
+	PodBaseTtlSeconds          int64
+	PodQuorumHoldMs            int64
+	PodQuorumExtensionSec      int64
+	PodGraceResonateSec        int64
 }
 
 func LoadFromEnv() GatewayConfig {
@@ -44,6 +51,9 @@ func LoadFromEnv() GatewayConfig {
 		S3SecretKey:               envOrDefault("S3_SECRET_KEY", "flare_minio_secret_change_me"),
 		S3BucketEphemeral:         envOrDefault("S3_BUCKET_EPHEMERAL", "flare-ephemeral-pods"),
 		S3Region:                  envOrDefault("S3_REGION", "auto"),
+		LivekitURL:                envOrDefault("LIVEKIT_URL", "ws://localhost:7880"),
+		LivekitAPIKey:             envOrDefault("LIVEKIT_API_KEY", "devkey_flare_local"),
+		LivekitAPISecret:          envOrDefault("LIVEKIT_API_SECRET", "secret_flare_local_livekit_min_32_chars_long"),
 		ValkeyAddr:                envOrDefault("VALKEY_ADDR", "localhost:6379"),
 		NatsURL:                   envOrDefault("NATS_URL", "nats://localhost:4222"),
 		MaxWebSocketConnections:   envIntOrDefault("MAX_WS_CONNECTIONS", 100000),
@@ -53,6 +63,10 @@ func LoadFromEnv() GatewayConfig {
 		RealityVortexRadiusMeters: 500.0,
 		RealityVortexWindowMs:     10 * 60 * 1000,
 		RealityVortexMinCameras:   5,
+		PodBaseTtlSeconds:         int64(envIntOrDefault("POD_BASE_TTL_SECONDS", 2700)),
+		PodQuorumHoldMs:           int64(envIntOrDefault("POD_QUORUM_HOLD_MS", 5000)),
+		PodQuorumExtensionSec:     int64(envIntOrDefault("POD_QUORUM_EXTENSION_SECONDS", 900)),
+		PodGraceResonateSec:       int64(envIntOrDefault("POD_GRACE_RESONATE_SECONDS", 90)),
 	}
 }
 

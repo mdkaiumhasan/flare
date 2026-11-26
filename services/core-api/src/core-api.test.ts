@@ -797,3 +797,141 @@ test('2.5 OIDC deduplication + 0ms instant Bearer token revocation on Enclave Ba
     await app.close();
   }
 });
+
+test('6.4 Double-Blind Pod Endgame Spark Ledger: zero-chat/zero-unilateral firewall, idempotency, Mirror-Pod isolation & Shred cascade', async () => {
+  const app = await createCoreApiFastifyApp({ config: TEST_CFG });
+  try {
+    const ts = Date.now();
+    const loginOidc = async (sub: string, name: string, enclave: string) => {
+      const nce = freshNonce();
+      const mac = createHmac('sha256', Buffer.from(TEST_CFG.JWT_ACCESS_SECRET, 'hex'))
+        .update(`oidc:v1:apple:${sub}:${enclave}:${nce}:${ts}`, 'utf8')
+        .digest('hex');
+      const res = await app.inject({
+        method: 'POST',
+        url: '/v1/auth/oidc/exchange',
+        payload: {
+          provider: 'apple',
+          oidcSubject: sub,
+          nonce: nce,
+          issuedAtUnixMs: ts,
+          providerAttestationHmac: mac,
+          displayName: name,
+          approxLat: 30.2672,
+          approxLng: -97.7431,
+          deviceEnclaveId: enclave,
+        },
+      });
+      assert.equal(res.statusCode, 200);
+      return res.json() as { user: { userId: string }; accessToken: string };
+    };
+
+    const alice = await loginOidc('sub_p6_alice', 'Alice Chen', 'enc_p6_1');
+    const bob = await loginOidc('sub_p6_bob', 'Bob Patel', 'enc_p6_2');
+    const charlie = await loginOidc('sub_p6_charlie', 'Charlie Roy', 'enc_p6_3');
+
+    // 1. Reject unauthenticated internal commit (401)
+    const unauth = await app.inject({
+      method: 'POST',
+      url: '/v1/pods/endgame/commit',
+      payload: { podId: 'pod_unauth_1' },
+    });
+    assert.equal(unauth.statusCode, 401);
+
+    // 2. Zero-Chat & Zero-Unilateral Storage Firewall blocks forbidden ephemeral fields (422)
+    const smuggled = await app.inject({
+      method: 'POST',
+      url: '/v1/pods/endgame/commit',
+      headers: { 'x-flare-service-token': TEST_CFG.INTERNAL_SERVICE_AUTH_SECRET },
+      payload: {
+        podId: 'pod_smuggled_chat',
+        chatMessages: ['secretcampfiretext'],
+      },
+    });
+    assert.equal(smuggled.statusCode, 422);
+
+    // 3. Commit authentic pod endgame: Alice <-> Bob mutual Spark; Charlie had 0 mutuals
+    const commit1 = await app.inject({
+      method: 'POST',
+      url: '/v1/pods/endgame/commit',
+      headers: { 'x-flare-service-token': TEST_CFG.INTERNAL_SERVICE_AUTH_SECRET },
+      payload: {
+        podId: 'pod_authentic_01',
+        isPhantomMirrorPod: false,
+        quorumExtended: true,
+        mutualSparkPairs: [{ userAId: alice.user.userId, userBId: bob.user.userId }],
+        participantDeltas: [
+          { userId: alice.user.userId, podsParticipatedInc: 1, resonatesCastCount: 2, mutualResonatesCount: 1, participatedQuorum: true, toxicityFlagsCount: 0 },
+          { userId: bob.user.userId, podsParticipatedInc: 1, resonatesCastCount: 1, mutualResonatesCount: 1, participatedQuorum: true, toxicityFlagsCount: 0 },
+          { userId: charlie.user.userId, podsParticipatedInc: 1, resonatesCastCount: 0, mutualResonatesCount: 0, participatedQuorum: true, toxicityFlagsCount: 0 },
+        ],
+      },
+    });
+    assert.equal(commit1.statusCode, 200);
+    assert.equal(commit1.json().alreadyCommitted, false);
+    assert.equal(commit1.json().createdOrUpdatedSparks.length, 1);
+
+    // Duplicate NATS redelivery is 100% idempotent!
+    const dupCommit = await app.inject({
+      method: 'POST',
+      url: '/v1/pods/endgame/commit',
+      headers: { 'x-flare-service-token': TEST_CFG.INTERNAL_SERVICE_AUTH_SECRET },
+      payload: {
+        podId: 'pod_authentic_01',
+        isPhantomMirrorPod: false,
+        quorumExtended: true,
+        mutualSparkPairs: [{ userAId: alice.user.userId, userBId: bob.user.userId }],
+        participantDeltas: [],
+      },
+    });
+    assert.equal(dupCommit.json().alreadyCommitted, true);
+
+    // 4. Phantom Mirror-Pod endgame NEVER mints Sparks into Orbit graph!
+    const mirrorCommit = await app.inject({
+      method: 'POST',
+      url: '/v1/pods/endgame/commit',
+      headers: { 'x-flare-service-token': TEST_CFG.INTERNAL_SERVICE_AUTH_SECRET },
+      payload: {
+        podId: 'pod_mirror_sandbox_99',
+        isPhantomMirrorPod: true,
+        quorumExtended: false,
+        mutualSparkPairs: [{ userAId: alice.user.userId, userBId: charlie.user.userId }],
+        participantDeltas: [],
+      },
+    });
+    assert.equal(mirrorCommit.json().createdOrUpdatedSparks.length, 0);
+
+    // 5. Verify Alice sees Bob, Charlie sees 0 Sparks (zero unilateral exposure!)
+    const aliceSparks = await app.inject({
+      method: 'GET',
+      url: '/v1/pods/sparks',
+      headers: { authorization: `Bearer ${alice.accessToken}` },
+    });
+    assert.equal(aliceSparks.statusCode, 200);
+    assert.equal(aliceSparks.json().connections.length, 1);
+    assert.equal(aliceSparks.json().connections[0].peerUserId, bob.user.userId);
+
+    const charlieSparks = await app.inject({
+      method: 'GET',
+      url: '/v1/pods/sparks',
+      headers: { authorization: `Bearer ${charlie.accessToken}` },
+    });
+    assert.equal(charlieSparks.json().connections.length, 0);
+
+    // 6. When Bob executes CCPA/PIPEDA Crypto-Shredding, Alice's Spark list scrubs Bob immediately!
+    await app.inject({
+      method: 'POST',
+      url: '/v1/privacy/crypto-shred',
+      headers: { authorization: `Bearer ${bob.accessToken}` },
+      payload: { jurisdiction: 'US_CCPA', confirmIrreversibleErasure: true },
+    });
+    const aliceSparksAfterShred = await app.inject({
+      method: 'GET',
+      url: '/v1/pods/sparks',
+      headers: { authorization: `Bearer ${alice.accessToken}` },
+    });
+    assert.equal(aliceSparksAfterShred.json().connections.length, 0);
+  } finally {
+    await app.close();
+  }
+});

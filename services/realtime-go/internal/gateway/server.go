@@ -17,6 +17,7 @@ import (
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/config"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/hsge"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/ingestion"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/pod"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/radar"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/telemetry"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/vortex"
@@ -40,6 +41,7 @@ type RealtimeGateway struct {
 	Radar     *radar.SpatialRadarEngine
 	Vortex    *vortex.RealityVortexDetector
 	Hsge      *hsge.HsgeOmegaCoordinator
+	Pods      *pod.EphemeralPodEngine
 	ClockFn   func() time.Time
 
 	allowedOrigins map[string]struct{}
@@ -89,6 +91,31 @@ func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
 		cfg.RealityVortexMinCameras,
 	)
 	hsgeCoord := hsge.NewHsgeOmegaCoordinator(nats)
+	livekitBridge, err := pod.NewLivekitCampfireBridge(
+		cfg.LivekitURL,
+		cfg.LivekitAPIKey,
+		cfg.LivekitAPISecret,
+	)
+	if err != nil {
+		return nil, err
+	}
+	podEngine, err := pod.NewEphemeralPodEngine(
+		l2,
+		nats,
+		metrics,
+		livekitBridge,
+		cfg.OnDeviceNsfwSecretHex,
+		cfg.PodBaseTtlSeconds,
+		cfg.PodQuorumHoldMs,
+		cfg.PodQuorumExtensionSec,
+		cfg.PodGraceResonateSec,
+		func(userID string, nowMs int64) {
+			hsgeCoord.Hawkes.RecordEvent(userID, hsge.EventPodQuorumLock, nowMs)
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
 	hub := ws.NewShardedHub(cfg.MaxWebSocketConnections, metrics)
 
 	origins := make(map[string]struct{}, len(cfg.CorsAllowedOrigins))
@@ -109,6 +136,7 @@ func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
 		Radar:          radarEngine,
 		Vortex:         vortexDetector,
 		Hsge:           hsgeCoord,
+		Pods:           podEngine,
 		ClockFn:        time.Now,
 		allowedOrigins: origins,
 		mux:            http.NewServeMux(),
@@ -169,7 +197,42 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 				g.Radar.PurgeShreddedUser(userID)
 				g.Vortex.PurgeShreddedUser(userID)
 				g.Hsge.PurgeShreddedUser(userID)
+				g.Pods.PurgeShreddedUser(userID, nowMs)
 				g.Metrics.ShredPurges.Add(1)
+			}
+		}
+	})
+
+	g.Nats.Subscribe("flare.livekit.track.mute", func(ev cache.NatsEvent) {
+		nowMs := g.nowUnixMs()
+		if m, ok := ev.Payload.(map[string]any); ok {
+			podID, _ := m["podId"].(string)
+			userID, _ := m["userId"].(string)
+			policyCode, _ := m["policyCode"].(string)
+			if podID != "" && userID != "" {
+				if members, muted := g.Pods.MuteParticipantTrack(podID, userID, policyCode, nowMs); muted {
+					muteMsg, _ := json.Marshal(map[string]any{
+						"type":           "pod.track.muted",
+						"podId":          podID,
+						"offenderUserId": userID,
+						"policyCode":     policyCode,
+					})
+					g.Hub.SendToUsers(members, ws.OpcodeText, muteMsg)
+				}
+			}
+		}
+	})
+
+	g.Nats.Subscribe("flare.safety.crisis.support", func(ev cache.NatsEvent) {
+		if m, ok := ev.Payload.(map[string]any); ok {
+			userID, _ := m["userId"].(string)
+			if userID != "" {
+				crisisMsg, _ := json.Marshal(map[string]any{
+					"type":          "pod.crisis.support",
+					"podId":         m["podId"],
+					"crisisSupport": m["crisisSupport"],
+				})
+				g.Hub.SendToUsers([]string{userID}, ws.OpcodeText, crisisMsg)
 			}
 		}
 	})
@@ -252,6 +315,12 @@ func (g *RealtimeGateway) registerRoutes() {
 	g.mux.HandleFunc("/v1/realtime/hsge/xray", g.handleHsgeExplainabilityXray)
 	g.mux.HandleFunc("/v1/realtime/hsge/survival/evaluate", g.handleHsgeSurvivalEvaluate)
 	g.mux.HandleFunc("/v1/realtime/hsge/bandit/feedback", g.handleHsgeBanditFeedback)
+	g.mux.HandleFunc("/v1/realtime/pods/state", g.handleGetPodState)
+	g.mux.HandleFunc("/v1/realtime/pods/livekit/token", g.handleIssuePodLivekitToken)
+	g.mux.HandleFunc("/v1/realtime/pods/messages", g.handlePostPodMessage)
+	g.mux.HandleFunc("/v1/realtime/pods/haptic", g.handlePodHapticOrbRelay)
+	g.mux.HandleFunc("/v1/realtime/pods/resonate", g.handleCastPodResonate)
+	g.mux.HandleFunc("/v1/realtime/pods/reap", g.handleInternalPodReaper)
 }
 
 func (g *RealtimeGateway) handleHealthz(w http.ResponseWriter, _ *http.Request) {
@@ -400,6 +469,25 @@ func (g *RealtimeGateway) wsReadPump(conn net.Conn, rw io.Reader, client *ws.Cli
 			return
 		case ws.OpcodePing:
 			client.TryEnqueuePreEncoded(ws.EncodeServerFrame(ws.OpcodePong, payload))
+		case ws.OpcodeBinary:
+			// Phase 6.3: <40ms Zero-JSON Binary Quorum Heartbeat Orb Relay + Unanimous 5s (+15m) Lock
+			if parsedFrame, err := pod.DecodeClientHapticFrame(payload); err == nil {
+				nowMs := g.nowUnixMs()
+				if broadcastBin, members, justLocked, err := g.Pods.ProcessBinaryHapticFrame(client.UserID, parsedFrame, nowMs); err == nil {
+					g.Hub.SendToUsers(members, ws.OpcodeBinary, broadcastBin)
+					if justLocked {
+						if updatedRoom, _, roomErr := g.Pods.GetPodForParticipant(parsedFrame.PodID, client.UserID, nowMs); roomErr == nil {
+							lockMsg, _ := json.Marshal(map[string]any{
+								"type":               "pod.quorum.locked",
+								"podId":              updatedRoom.PodId,
+								"newExpiresAtUnixMs": updatedRoom.ExpiresAtUnixMs,
+								"extensionSeconds":   g.Cfg.PodQuorumExtensionSec,
+							})
+							g.Hub.SendToUsers(members, ws.OpcodeText, lockMsg)
+						}
+					}
+				}
+			}
 		case ws.OpcodeText:
 			var cmd wsClientCommand
 			if err := json.Unmarshal(payload, &cmd); err == nil {
@@ -606,19 +694,20 @@ func (g *RealtimeGateway) handleFlareDrop(w http.ResponseWriter, r *http.Request
 	}, nowMs)
 
 	var clientMatchedPod *contracts.CollisionPodRoom
-	for _, pod := range formedPods {
-		clientPod := hsge.ProjectPodForClient(pod)
+	for _, matchedPod := range formedPods {
+		registered := g.Pods.CreatePodFromMatch(matchedPod, nowMs)
+		clientPod := hsge.ProjectPodForClient(registered)
 		podMsg, _ := json.Marshal(map[string]any{
 			"type": "pod.matched",
 			"pod":  clientPod,
 		})
-		g.Hub.SendToUsers(pod.MemberUserIds, ws.OpcodeText, podMsg)
-		if pod.IsPhantomMirrorPod {
-			g.Nats.Publish("flare.safety.mirror_pod.created", pod.PodId, pod, nowMs)
+		g.Hub.SendToUsers(registered.MemberUserIds, ws.OpcodeText, podMsg)
+		if registered.IsPhantomMirrorPod {
+			g.Nats.Publish("flare.safety.mirror_pod.created", registered.PodId, registered, nowMs)
 		} else {
-			g.Nats.Publish("flare.pod.created", pod.PodId, pod, nowMs)
+			g.Nats.Publish("flare.pod.created", registered.PodId, registered, nowMs)
 		}
-		for _, mid := range pod.MemberUserIds {
+		for _, mid := range registered.MemberUserIds {
 			if mid == validated.Submission.UserId {
 				cp := clientPod
 				clientMatchedPod = &cp
@@ -924,17 +1013,342 @@ func (g *RealtimeGateway) handleHsgeSurvivalEvaluate(w http.ResponseWriter, r *h
 		HasSparkCatalyst:   body.HasSparkCatalyst,
 		TopicClusterHint:   body.TopicClusterHint,
 	}
+	nowMs := g.nowUnixMs()
 	ev, triggered := g.Hsge.Survival.EvaluateAndIntervene(
 		tel,
 		body.Threshold,
 		body.AvailableCatalystUserID,
-		g.nowUnixMs(),
+		nowMs,
 	)
+	if triggered && ev.InterventionType == "COSMIC_ICEBREAKER_CARD" {
+		if entry, members, ok := g.Pods.InjectSystemIcebreaker(body.PodID, ev.SparkPromptText, nowMs); ok {
+			cardMsg, _ := json.Marshal(map[string]any{
+				"type":    "pod.stream.message",
+				"message": entry,
+			})
+			g.Hub.SendToUsers(members, ws.OpcodeText, cardMsg)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"triggered":    triggered,
 		"hazardScore":  hsge.ComputeCoxSilenceHazard(tel),
 		"intervention": ev,
 	})
+}
+
+func (g *RealtimeGateway) handleGetPodState(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	podID := strings.TrimSpace(r.URL.Query().Get("podId"))
+	if podID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MISSING_POD_ID"})
+		return
+	}
+	room, stream, err := g.Pods.GetPodForParticipant(podID, claims.Sub, nowMs)
+	if err != nil {
+		writePodError(w, err)
+		return
+	}
+	mutualPeers, _ := g.Pods.GetMyMutualResonates(podID, claims.Sub, nowMs)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"pod":             room,
+		"ephemeralStream": stream,
+		"myMutualSparks":  mutualPeers,
+	})
+}
+
+type issueLivekitTokenRequest struct {
+	PodID string `json:"podId"`
+}
+
+func (g *RealtimeGateway) handleIssuePodLivekitToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+	var body issueLivekitTokenRequest
+	if err := decodeStrictJSON(r, &body); err != nil || strings.TrimSpace(body.PodID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_LIVEKIT_TOKEN_REQUEST"})
+		return
+	}
+	grant, err := g.Pods.IssueLivekitSession(strings.TrimSpace(body.PodID), claims.Sub, nowMs)
+	if err != nil {
+		writePodError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, grant)
+}
+
+func (g *RealtimeGateway) handlePostPodMessage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	if !claims.Adult {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "STRICT_18_PLUS_VERIFICATION_REQUIRED"})
+		return
+	}
+	var req pod.PostPodMessageRequest
+	if err := decodeStrictJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_POD_MESSAGE_JSON"})
+		return
+	}
+	entry, members, err := g.Pods.AppendEphemeralMessage(claims.Sub, req, nowMs)
+	if err != nil {
+		if errors.Is(err, pod.ErrGlimpseNsfwBlocked) {
+			muteMsg, _ := json.Marshal(map[string]any{
+				"type":           "pod.track.muted",
+				"podId":          req.PodID,
+				"offenderUserId": claims.Sub,
+				"policyCode":     "ON_DEVICE_NSFW_GLIMPSE_TRIPWIRE",
+			})
+			if room, _, rErr := g.Pods.GetPodForParticipant(req.PodID, claims.Sub, nowMs); rErr == nil {
+				g.Hub.SendToUsers(room.MemberUserIds, ws.OpcodeText, muteMsg)
+			}
+		}
+		writePodError(w, err)
+		return
+	}
+
+	wsMsg, _ := json.Marshal(map[string]any{
+		"type":    "pod.stream.message",
+		"message": entry,
+	})
+	g.Hub.SendToUsers(members, ws.OpcodeText, wsMsg)
+	writeJSON(w, http.StatusCreated, entry)
+}
+
+type httpHapticRequest struct {
+	PodID              string  `json:"podId"`
+	NormalizedPressure float64 `json:"normalizedPressure"`
+	PulseBpm           int32   `json:"pulseBpm"`
+	HoldingForQuorum   bool    `json:"holdingForQuorum"`
+	ClientSentUnixMs   int64   `json:"clientSentUnixMs"`
+}
+
+func (g *RealtimeGateway) handlePodHapticOrbRelay(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+
+	var parsedFrame pod.BinaryClientHapticFrame
+	contentType := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if strings.HasPrefix(contentType, "application/octet-stream") {
+		rawBytes, readErr := io.ReadAll(io.LimitReader(r.Body, 256))
+		_ = r.Body.Close()
+		if readErr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "HAPTIC_READ_FAILED"})
+			return
+		}
+		parsedFrame, err = pod.DecodeClientHapticFrame(rawBytes)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+	} else {
+		var body httpHapticRequest
+		if err := decodeStrictJSON(r, &body); err != nil || body.PodID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_HAPTIC_PAYLOAD"})
+			return
+		}
+		parsedFrame = pod.BinaryClientHapticFrame{
+			PodID:              body.PodID,
+			NormalizedPressure: body.NormalizedPressure,
+			PulseBpm:           body.PulseBpm,
+			HoldingForQuorum:   body.HoldingForQuorum,
+			ClientSentUnixMs:   body.ClientSentUnixMs,
+		}
+	}
+
+	broadcastBin, members, justLocked, err := g.Pods.ProcessBinaryHapticFrame(claims.Sub, parsedFrame, nowMs)
+	if err != nil {
+		writePodError(w, err)
+		return
+	}
+	g.Hub.SendToUsers(members, ws.OpcodeBinary, broadcastBin)
+	decodedOut, _ := pod.DecodeServerHapticBroadcast(broadcastBin)
+
+	if justLocked {
+		lockMsg, _ := json.Marshal(map[string]any{
+			"type":               "pod.quorum.locked",
+			"podId":              parsedFrame.PodID,
+			"newExpiresAtUnixMs": decodedOut.NewExpiresAtUnixMs,
+			"extensionSeconds":   g.Cfg.PodQuorumExtensionSec,
+		})
+		g.Hub.SendToUsers(members, ws.OpcodeText, lockMsg)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"quorumJustLocked":     decodedOut.QuorumJustLocked,
+		"allHoldingSync":       decodedOut.AllHoldingSync,
+		"activeHoldersCount":   decodedOut.ActiveHoldersCount,
+		"requiredHoldersCount": decodedOut.RequiredHoldersCount,
+		"continuousAllHoldMs":  decodedOut.ContinuousAllHoldMs,
+		"newExpiresAtUnixMs":   decodedOut.NewExpiresAtUnixMs,
+		"serverRelayUnixMs":    decodedOut.ServerRelayUnixMs,
+	})
+}
+
+type castResonateRequest struct {
+	PodID         string   `json:"podId"`
+	TargetUserIDs []string `json:"targetUserIds"`
+}
+
+func (g *RealtimeGateway) handleCastPodResonate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	var body castResonateRequest
+	if err := decodeStrictJSON(r, &body); err != nil || strings.TrimSpace(body.PodID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "INVALID_RESONATE_PAYLOAD"})
+		return
+	}
+	podID := strings.TrimSpace(body.PodID)
+	prevMutual, _ := g.Pods.GetMyMutualResonates(podID, claims.Sub, nowMs)
+	prevSet := make(map[string]struct{}, len(prevMutual))
+	for _, uid := range prevMutual {
+		prevSet[uid] = struct{}{}
+	}
+
+	myMutual, allSubmitted, err := g.Pods.CastDoubleBlindResonate(podID, claims.Sub, body.TargetUserIDs, nowMs)
+	if err != nil {
+		writePodError(w, err)
+		return
+	}
+
+	// Notify ONLY newly reciprocated mutual pairs privately (zero unilateral signal ever leaves RAM!)
+	for _, peerID := range myMutual {
+		if _, alreadyNotified := prevSet[peerID]; !alreadyNotified {
+			g.Hsge.Hawkes.RecordEvent(claims.Sub, hsge.EventMutualResonate, nowMs)
+			g.Hsge.Hawkes.RecordEvent(peerID, hsge.EventMutualResonate, nowMs)
+			for _, pairRecipient := range [2][2]string{{claims.Sub, peerID}, {peerID, claims.Sub}} {
+				sparkMsg, _ := json.Marshal(map[string]any{
+					"type":          "pod.resonate.mutual",
+					"podId":         podID,
+					"matchedUserId": pairRecipient[1],
+				})
+				g.Hub.SendToUsers([]string{pairRecipient[0]}, ws.OpcodeText, sparkMsg)
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"recorded":            true,
+		"myMutualSparks":      myMutual,
+		"allMembersSubmitted": allSubmitted,
+	})
+}
+
+type internalReapRequest struct {
+	PodID string `json:"podId,omitempty"`
+}
+
+func (g *RealtimeGateway) handleInternalPodReaper(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	if !g.verifyInternalServiceHeader(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "INTERNAL_SERVICE_AUTH_REQUIRED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	var body internalReapRequest
+	_ = decodeStrictJSON(r, &body)
+
+	if strings.TrimSpace(body.PodID) != "" {
+		podID := strings.TrimSpace(body.PodID)
+		summary, perUserMutual, members, err := g.Pods.FinalizeAndReapPodNow(podID, nowMs)
+		if err != nil {
+			writePodError(w, err)
+			return
+		}
+		g.Hsge.Survival.ClearPod(podID)
+		for _, uid := range members {
+			endMsg, _ := json.Marshal(map[string]any{
+				"type":           "pod.destroyed",
+				"podId":          podID,
+				"myMutualSparks": perUserMutual[uid],
+			})
+			g.Hub.SendToUsers([]string{uid}, ws.OpcodeText, endMsg)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"reapedPodSummary":  summary,
+			"residualBytesLeft": g.Pods.InspectZeroByteResidual(podID, nowMs),
+		})
+		return
+	}
+
+	gracePods, summaries := g.Pods.ReapExpiredPods(nowMs)
+	for _, gp := range gracePods {
+		graceMsg, _ := json.Marshal(map[string]any{
+			"type":  "pod.grace_resonate",
+			"podId": gp.PodId,
+		})
+		g.Hub.SendToUsers(gp.MemberUserIds, ws.OpcodeText, graceMsg)
+	}
+	for _, sum := range summaries {
+		g.Hsge.Survival.ClearPod(sum.PodID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"transitionedToGraceCount": len(gracePods),
+		"reapedSummaries":          summaries,
+	})
+}
+
+func writePodError(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	switch {
+	case errors.Is(err, pod.ErrPodNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, pod.ErrNotPodParticipant), errors.Is(err, pod.ErrParticipantMuted), errors.Is(err, pod.ErrGlimpseNsfwBlocked):
+		status = http.StatusForbidden
+	case errors.Is(err, pod.ErrPodNotAcceptingMessages):
+		status = http.StatusConflict
+	case errors.Is(err, pod.ErrHapticRateLimited):
+		status = http.StatusTooManyRequests
+	case errors.Is(err, pod.ErrGlimpseExceedsSixSeconds), errors.Is(err, pod.ErrPodInvalidMessagePayload), errors.Is(err, pod.ErrInvalidResonateTargets):
+		status = http.StatusUnprocessableEntity
+	}
+	writeJSON(w, status, map[string]any{"error": err.Error()})
 }
 
 func (g *RealtimeGateway) handleHsgeBanditFeedback(w http.ResponseWriter, r *http.Request) {

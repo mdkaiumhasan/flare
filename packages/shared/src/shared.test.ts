@@ -7,13 +7,17 @@ import {
   GENESIS_AUDIT_HASH,
   circadianFourierBaseline,
   computeBlindPairToken,
+  computeCampfireSeatPosition,
   computeCausalIrlUpliftCate,
   computeCoxSilenceHazard,
   computeMerkleAuditHash,
   computeScarcityResonateWeight,
   computeUpdatedTrustAura,
+  decodeClientHapticBinaryFrame,
+  decodeServerHapticBroadcastFrame,
   defaultHsgeOmegaWeights,
   deriveEpochSlot,
+  encodeClientHapticBinaryFrame,
   evaluatePodHypergraph,
   fuzzCoordinates,
   haversineDistanceMeters,
@@ -471,4 +475,58 @@ test('Frontier HSGE-OMEGA v2.0 Proofs: Fourier+Orbit Hawkes, Empathic Dyad, Musi
   }
   assert.equal(bandit.recommend('us-atx', silentCrisisCtx).armId, 'HIGH_CATALYST_ENTROPY');
   assert.equal(bandit.recommend('us-atx', denseEveningCtx).armId, 'DEEP_SEMANTIC_EMPATHY');
+});
+
+test('Gate 06 Binary Quorum Heartbeat Wire Codec & Campfire Spatial Audio Seating', () => {
+  const rawClient = encodeClientHapticBinaryFrame({
+    podId: 'pod_atx_45m',
+    normalizedPressure: 0.875,
+    pulseBpm: 84,
+    holdingForQuorum: true,
+    clientSentUnixMs: 1_764_100_000_000,
+  });
+  // Exact 17 + 11 = 28 bytes zero-JSON binary payload
+  assert.equal(rawClient.byteLength, 28);
+  const decodedClient = decodeClientHapticBinaryFrame(rawClient);
+  assert.equal(decodedClient.podId, 'pod_atx_45m');
+  assert.equal(decodedClient.normalizedPressure, 0.875);
+  assert.equal(decodedClient.pulseBpm, 84);
+  assert.equal(decodedClient.holdingForQuorum, true);
+  assert.equal(decodedClient.clientSentUnixMs, 1_764_100_000_000);
+
+  // Construct canonical server FB v1 broadcast frame and verify exact decode
+  const podBytes = Buffer.from('pod_1', 'utf8');
+  const senderBytes = Buffer.from('usr_a', 'utf8');
+  const srvBuf = Buffer.alloc(38 + podBytes.length + senderBytes.length);
+  srvBuf[0] = 0x46; // 'F'
+  srvBuf[1] = 0x42; // 'B'
+  srvBuf[2] = 0x01;
+  srvBuf[3] = 0x07; // holding + allHoldingSync + quorumJustLocked
+  srvBuf.writeUInt16BE(9250, 4);
+  srvBuf.writeUInt16BE(78, 6);
+  srvBuf[8] = 5;
+  srvBuf[9] = 5;
+  srvBuf.writeUInt16BE(5020, 10);
+  srvBuf.writeBigInt64BE(1764100000000n, 12);
+  srvBuf.writeBigInt64BE(1764100000008n, 20);
+  srvBuf.writeBigInt64BE(1764103600000n, 28);
+  srvBuf[36] = podBytes.length;
+  podBytes.copy(srvBuf, 37);
+  srvBuf[37 + podBytes.length] = senderBytes.length;
+  senderBytes.copy(srvBuf, 38 + podBytes.length);
+
+  const decodedSrv = decodeServerHapticBroadcastFrame(srvBuf);
+  assert.equal(decodedSrv.podId, 'pod_1');
+  assert.equal(decodedSrv.senderUserId, 'usr_a');
+  assert.equal(decodedSrv.normalizedPressure, 0.925);
+  assert.equal(decodedSrv.quorumJustLocked, true);
+  assert.equal(decodedSrv.continuousAllHoldMs, 5020);
+  assert.equal(decodedSrv.serverRelayUnixMs - decodedSrv.clientSentUnixMs, 8);
+
+  const leftSeat = computeCampfireSeatPosition(0, 5);
+  const centerSeat = computeCampfireSeatPosition(2, 5);
+  const rightSeat = computeCampfireSeatPosition(4, 5);
+  assert.ok(leftSeat.stereoPan < -0.9);
+  assert.equal(centerSeat.stereoPan, 0);
+  assert.ok(rightSeat.stereoPan > 0.9);
 });

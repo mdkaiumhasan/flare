@@ -72,6 +72,14 @@ type MetricsRegistry struct {
 	RealityVortexIgnitions atomic.Uint64
 	EnclaveDisconnects     atomic.Uint64
 	ShredPurges            atomic.Uint64
+	ActivePods             atomic.Int64
+	PodMessagesRelayed     atomic.Uint64
+	HapticFramesRelayed    atomic.Uint64
+	QuorumLocksGranted     atomic.Uint64
+	LivekitTokensIssued    atomic.Uint64
+	LivekitTracksMuted     atomic.Uint64
+	PodsReapedZeroBytes    atomic.Uint64
+	MutualResonatesCount   atomic.Uint64
 }
 
 func NewMetricsRegistry() *MetricsRegistry {
@@ -96,5 +104,13 @@ func (m *MetricsRegistry) RenderPrometheus() string {
 	fmt.Fprintf(&b, "# TYPE flare_realtime_vortex_ignitions_total counter\nflare_realtime_vortex_ignitions_total %d\n", m.RealityVortexIgnitions.Load())
 	fmt.Fprintf(&b, "# TYPE flare_realtime_enclave_disconnects_total counter\nflare_realtime_enclave_disconnects_total %d\n", m.EnclaveDisconnects.Load())
 	fmt.Fprintf(&b, "# TYPE flare_realtime_shred_purges_total counter\nflare_realtime_shred_purges_total %d\n", m.ShredPurges.Load())
+	fmt.Fprintf(&b, "# TYPE flare_realtime_pods_active gauge\nflare_realtime_pods_active %d\n", m.ActivePods.Load())
+	fmt.Fprintf(&b, "# TYPE flare_realtime_pod_messages_relayed_total counter\nflare_realtime_pod_messages_relayed_total %d\n", m.PodMessagesRelayed.Load())
+	fmt.Fprintf(&b, "# TYPE flare_realtime_haptic_frames_relayed_total counter\nflare_realtime_haptic_frames_relayed_total %d\n", m.HapticFramesRelayed.Load())
+	fmt.Fprintf(&b, "# TYPE flare_realtime_quorum_locks_granted_total counter\nflare_realtime_quorum_locks_granted_total %d\n", m.QuorumLocksGranted.Load())
+	fmt.Fprintf(&b, "# TYPE flare_realtime_livekit_tokens_issued_total counter\nflare_realtime_livekit_tokens_issued_total %d\n", m.LivekitTokensIssued.Load())
+	fmt.Fprintf(&b, "# TYPE flare_realtime_livekit_tracks_muted_total counter\nflare_realtime_livekit_tracks_muted_total %d\n", m.LivekitTracksMuted.Load())
+	fmt.Fprintf(&b, "# TYPE flare_realtime_pods_reaped_zero_bytes_total counter\nflare_realtime_pods_reaped_zero_bytes_total %d\n", m.PodsReapedZeroBytes.Load())
+	fmt.Fprintf(&b, "# TYPE flare_realtime_mutual_resonates_total counter\nflare_realtime_mutual_resonates_total %d\n", m.MutualResonatesCount.Load())
 	return b.String()
 }

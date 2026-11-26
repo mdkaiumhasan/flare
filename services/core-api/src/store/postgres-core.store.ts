@@ -1,5 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { GENESIS_AUDIT_HASH, computeMerkleAuditHash, type MerkleAuditRecord } from '@flare/shared';
+import { OrbitTier, type OrbitTierCode } from '@flare/proto';
+import {
+  GENESIS_AUDIT_HASH,
+  computeMerkleAuditHash,
+  computeUpdatedTrustAura,
+  type MerkleAuditRecord,
+} from '@flare/shared';
 import type {
   AuthSessionEntity,
   CampusMembershipEntity,
@@ -8,7 +15,10 @@ import type {
   DeviceAttestationEntity,
   NuclearDirectiveEntity,
   OidcIdentityEntity,
+  OrbitConnectionEntity,
   PasskeyCredentialEntity,
+  PodEndgameCommitInput,
+  PodEndgameCommitResult,
   PrivacyConsentEntity,
   StaffPrincipalEntity,
   UserEntity,
@@ -430,6 +440,10 @@ export class PostgresCoreStore implements CoreControlStore {
       await client.query(`DELETE FROM core.oidc_identities WHERE user_id = $1`, [receipt.userId]);
       await client.query(`DELETE FROM core.campus_memberships WHERE user_id = $1`, [receipt.userId]);
       await client.query(`DELETE FROM core.privacy_consents WHERE user_id = $1`, [receipt.userId]);
+      await client.query(
+        `DELETE FROM core.orbit_connections WHERE user_a_id = $1 OR user_b_id = $1`,
+        [receipt.userId],
+      );
       await client.query(`UPDATE core.webauthn_passkeys SET is_revoked = TRUE WHERE user_id = $1`, [
         receipt.userId,
       ]);
@@ -663,6 +677,159 @@ export class PostgresCoreStore implements CoreControlStore {
       payloadSha256: String(r.payload_sha256),
       prevHash: String(r.prev_hash),
       entryHash: String(r.entry_hash),
+    }));
+  }
+
+  async commitPodEndgame(input: PodEndgameCommitInput): Promise<PodEndgameCommitResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const idemRes = await client.query(
+        `INSERT INTO core.pod_endgame_commits
+         (pod_id, is_phantom_mirror_pod, quorum_extended, mutual_spark_count, committed_at)
+         VALUES ($1, $2, $3, $4, to_timestamp($5 / 1000.0))
+         ON CONFLICT (pod_id) DO NOTHING
+         RETURNING pod_id`,
+        [
+          input.podId,
+          input.isPhantomMirrorPod,
+          input.quorumExtended,
+          input.mutualSparkPairs.length,
+          input.committedAtUnixMs,
+        ],
+      );
+      if (idemRes.rowCount === 0) {
+        await client.query('COMMIT');
+        return {
+          podId: input.podId,
+          alreadyCommitted: true,
+          createdOrUpdatedSparks: [],
+          updatedUsers: [],
+        };
+      }
+
+      const updatedUsers: {
+        readonly userId: string;
+        readonly nextTrustAura: number;
+        readonly routeToMirrorQuarantine: boolean;
+      }[] = [];
+
+      for (const delta of input.participantDeltas) {
+        const uRes = await client.query(
+          `SELECT trust_aura FROM core.users WHERE user_id = $1 AND is_crypto_shredded = FALSE FOR UPDATE`,
+          [delta.userId],
+        );
+        const uRow = uRes.rows[0];
+        if (!uRow) continue;
+        const auraRes = computeUpdatedTrustAura({
+          currentAura: Number(uRow.trust_aura),
+          mutualResonatesEarned: input.isPhantomMirrorPod ? 0 : delta.mutualResonatesCount,
+          participatedInQuorumLock: input.isPhantomMirrorPod ? false : delta.participatedQuorum,
+          verifiedIrlShowUp: false,
+          toxicityFlagsTriggered: delta.toxicityFlagsCount,
+          irlNoShowFlake: false,
+        });
+        await client.query(
+          `UPDATE core.users
+           SET trust_aura = $2,
+               resonate_pods_seen = resonate_pods_seen + $3,
+               resonate_cast_count = resonate_cast_count + $4
+           WHERE user_id = $1`,
+          [
+            delta.userId,
+            auraRes.nextAura,
+            Math.max(0, delta.podsParticipatedInc),
+            Math.max(0, delta.resonatesCastCount),
+          ],
+        );
+        updatedUsers.push({
+          userId: delta.userId,
+          nextTrustAura: auraRes.nextAura,
+          routeToMirrorQuarantine: auraRes.routeToMirrorQuarantine,
+        });
+      }
+
+      const createdOrUpdatedSparks: OrbitConnectionEntity[] = [];
+      if (!input.isPhantomMirrorPod) {
+        for (const pair of input.mutualSparkPairs) {
+          if (!pair.userAId || !pair.userBId || pair.userAId === pair.userBId) continue;
+          const [uA, uB] =
+            pair.userAId < pair.userBId
+              ? [pair.userAId, pair.userBId]
+              : [pair.userBId, pair.userAId];
+          const sparkRes = await client.query(
+            `INSERT INTO core.orbit_connections
+             (connection_id, user_a_id, user_b_id, orbit_tier, origin_pod_id, mutual_resonate_count, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, 1, to_timestamp($6 / 1000.0), to_timestamp($6 / 1000.0))
+             ON CONFLICT (user_a_id, user_b_id) DO UPDATE SET
+               mutual_resonate_count = core.orbit_connections.mutual_resonate_count + 1,
+               orbit_tier = CASE
+                 WHEN core.orbit_connections.orbit_tier = 1 AND core.orbit_connections.mutual_resonate_count + 1 >= 2 THEN 2
+                 ELSE core.orbit_connections.orbit_tier
+               END,
+               updated_at = to_timestamp($6 / 1000.0)
+             RETURNING connection_id, user_a_id, user_b_id, orbit_tier, origin_pod_id, mutual_resonate_count,
+                       EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms,
+                       EXTRACT(EPOCH FROM updated_at)*1000 AS upd_ms`,
+            [
+              randomUUID(),
+              uA,
+              uB,
+              OrbitTier.ORBIT_TIER_SPARK_PENDING,
+              input.podId,
+              input.committedAtUnixMs,
+            ],
+          );
+          const sRow = sparkRes.rows[0];
+          if (sRow) {
+            createdOrUpdatedSparks.push({
+              connectionId: String(sRow.connection_id),
+              userAId: String(sRow.user_a_id),
+              userBId: String(sRow.user_b_id),
+              orbitTier: Number(sRow.orbit_tier) as OrbitTierCode,
+              originPodId: String(sRow.origin_pod_id),
+              mutualResonateCount: Number(sRow.mutual_resonate_count),
+              createdAtUnixMs: Math.round(Number(sRow.crt_ms)),
+              updatedAtUnixMs: Math.round(Number(sRow.upd_ms)),
+            });
+          }
+        }
+      }
+
+      await client.query('COMMIT');
+      return {
+        podId: input.podId,
+        alreadyCommitted: false,
+        createdOrUpdatedSparks,
+        updatedUsers,
+      };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listUserOrbitConnections(userId: string): Promise<readonly OrbitConnectionEntity[]> {
+    const res = await this.pool.query(
+      `SELECT connection_id, user_a_id, user_b_id, orbit_tier, origin_pod_id, mutual_resonate_count,
+              EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms,
+              EXTRACT(EPOCH FROM updated_at)*1000 AS upd_ms
+       FROM core.orbit_connections
+       WHERE user_a_id = $1 OR user_b_id = $1
+       ORDER BY updated_at DESC`,
+      [userId],
+    );
+    return res.rows.map((r) => ({
+      connectionId: String(r.connection_id),
+      userAId: String(r.user_a_id),
+      userBId: String(r.user_b_id),
+      orbitTier: Number(r.orbit_tier) as OrbitTierCode,
+      originPodId: String(r.origin_pod_id),
+      mutualResonateCount: Number(r.mutual_resonate_count),
+      createdAtUnixMs: Math.round(Number(r.crt_ms)),
+      updatedAtUnixMs: Math.round(Number(r.upd_ms)),
     }));
   }
 }

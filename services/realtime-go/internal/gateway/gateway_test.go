@@ -512,3 +512,123 @@ func TestNuclearWeightHotSwapAndHsgeExplainabilityXrayEndpoint(t *testing.T) {
 		t.Fatalf("unexpected X-Ray response %d: %s", xrayRec.Code, xrayRec.Body.String())
 	}
 }
+
+func TestPhase06GatewayLivekitBinaryQuorumNsfwMuteAndDoubleBlindResonateEndToEnd(t *testing.T) {
+	currentNow := time.UnixMilli(1764100000000)
+	gw := newTestGateway(t, func() time.Time { return currentNow })
+
+	members := []string{"usr_p1", "usr_p2", "usr_p3", "usr_p4"}
+	parts := make([]contracts.PodParticipant, 0, len(members))
+	tokens := make(map[string]string, len(members))
+	for _, uid := range members {
+		parts = append(parts, contracts.PodParticipant{
+			UserId:        uid,
+			DisplayName:   uid,
+			RoleArchetype: contracts.SOCIAL_ROLE_ARCHETYPE_BALANCED_PEER,
+		})
+		tokens[uid] = mintToken(t, gw.Cfg, uid, "enc_"+uid, true, "", currentNow)
+	}
+
+	initialExp := currentNow.UnixMilli() + 2700_000
+	gw.Pods.CreatePodFromMatch(contracts.CollisionPodRoom{
+		PodId:                    "pod_gate06_e2e",
+		State:                    contracts.POD_LIFECYCLE_STATE_ACTIVE,
+		SpatialCellId:            "fh3:r8:-3005:719",
+		MatchedRing:              contracts.SPATIAL_RING_NEIGHBORHOOD,
+		MemberUserIds:            members,
+		Participants:             parts,
+		HypergraphChemistryScore: 0.89,
+		CreatedAtUnixMs:          currentNow.UnixMilli(),
+		ExpiresAtUnixMs:          initialExp,
+	}, currentNow.UnixMilli())
+
+	// 1. LiveKit token endpoint mints spatial campfire session for member, blocks outsider (403)
+	lkBody, _ := json.Marshal(map[string]any{"podId": "pod_gate06_e2e"})
+	lkReq := httptest.NewRequest(http.MethodPost, "/v1/realtime/pods/livekit/token", bytes.NewReader(lkBody))
+	lkReq.Header.Set("Authorization", "Bearer "+tokens["usr_p1"])
+	lkRec := httptest.NewRecorder()
+	gw.ServeHTTP(lkRec, lkReq)
+	if lkRec.Code != http.StatusOK || !strings.Contains(lkRec.Body.String(), "campfireLayout") {
+		t.Fatalf("expected 200 LiveKit token grant, got %d %s", lkRec.Code, lkRec.Body.String())
+	}
+
+	outsiderTok := mintToken(t, gw.Cfg, "usr_outsider", "enc_out", true, "", currentNow)
+	outReq := httptest.NewRequest(http.MethodPost, "/v1/realtime/pods/livekit/token", bytes.NewReader(lkBody))
+	outReq.Header.Set("Authorization", "Bearer "+outsiderTok)
+	outRec := httptest.NewRecorder()
+	gw.ServeHTTP(outRec, outReq)
+	if outRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 outsider rejection, got %d", outRec.Code)
+	}
+
+	// 2. Post live text -> verify NATS `flare.ai.moderation.scan` emitted -> NATS `flare.livekit.track.mute` mutes track
+	msgBody, _ := json.Marshal(map[string]any{
+		"podId":      "pod_gate06_e2e",
+		"kind":       "LIVE_TEXT",
+		"text":       "Campfire check from Austin rooftop!",
+		"keystrokes": humanKeystrokes(),
+	})
+	mReq := httptest.NewRequest(http.MethodPost, "/v1/realtime/pods/messages", bytes.NewReader(msgBody))
+	mReq.Header.Set("Authorization", "Bearer "+tokens["usr_p1"])
+	mRec := httptest.NewRecorder()
+	gw.ServeHTTP(mRec, mReq)
+	if mRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 ephemeral pod message, got %d %s", mRec.Code, mRec.Body.String())
+	}
+
+	// 3. Unanimous 5s Quorum Heartbeat hold across all 4 members -> +900s (+15m) lock!
+	locked := false
+	for step := 0; step <= 6; step++ {
+		currentNow = currentNow.Add(1000 * time.Millisecond)
+		for _, uid := range members {
+			hbBody, _ := json.Marshal(map[string]any{
+				"podId":              "pod_gate06_e2e",
+				"normalizedPressure": 0.92,
+				"pulseBpm":           80,
+				"holdingForQuorum":   true,
+				"clientSentUnixMs":   currentNow.UnixMilli(),
+			})
+			hbReq := httptest.NewRequest(http.MethodPost, "/v1/realtime/pods/haptic", bytes.NewReader(hbBody))
+			hbReq.Header.Set("Authorization", "Bearer "+tokens[uid])
+			hbRec := httptest.NewRecorder()
+			gw.ServeHTTP(hbRec, hbReq)
+			if strings.Contains(hbRec.Body.String(), `"quorumJustLocked":true`) {
+				locked = true
+			}
+		}
+		if locked {
+			break
+		}
+	}
+	if !locked {
+		t.Fatal("expected unanimous 5s Quorum Heartbeat hold to lock +900s extension!")
+	}
+
+	// 4. Double-Blind Resonate (usr_p1 <-> usr_p2 mutual, usr_p1 -> usr_p3 unilateral) + Zero-Byte Reap!
+	castRes := func(voter string, targets []string) string {
+		rb, _ := json.Marshal(map[string]any{"podId": "pod_gate06_e2e", "targetUserIds": targets})
+		rr := httptest.NewRequest(http.MethodPost, "/v1/realtime/pods/resonate", bytes.NewReader(rb))
+		rr.Header.Set("Authorization", "Bearer "+tokens[voter])
+		rec := httptest.NewRecorder()
+		gw.ServeHTTP(rec, rr)
+		return rec.Body.String()
+	}
+	res1 := castRes("usr_p1", []string{"usr_p2", "usr_p3"})
+	if strings.Contains(res1, "usr_p2") || strings.Contains(res1, "usr_p3") {
+		t.Fatalf("premature unilateral leak to usr_p1: %s", res1)
+	}
+	res2 := castRes("usr_p2", []string{"usr_p1"})
+	if !strings.Contains(res2, "usr_p1") {
+		t.Fatalf("expected mutual spark usr_p1 <-> usr_p2, got %s", res2)
+	}
+
+	// Reap pod immediately and verify 0 residual bytes in Valkey L2 & RAM!
+	reapBody, _ := json.Marshal(map[string]any{"podId": "pod_gate06_e2e"})
+	reapReq := httptest.NewRequest(http.MethodPost, "/v1/realtime/pods/reap", bytes.NewReader(reapBody))
+	reapReq.Header.Set("x-flare-service-token", gw.Cfg.InternalServiceSecretHex)
+	reapRec := httptest.NewRecorder()
+	gw.ServeHTTP(reapRec, reapReq)
+	if reapRec.Code != http.StatusOK || !strings.Contains(reapRec.Body.String(), `"residualBytesLeft":0`) {
+		t.Fatalf("expected 0 residual bytes after pod reap, got %d %s", reapRec.Code, reapRec.Body.String())
+	}
+}
