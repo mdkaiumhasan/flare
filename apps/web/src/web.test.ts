@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
-import { FlareWebRouter, renderWebDashboardHtml } from './index.js';
+import { FlareWebRouter, createFlareWebServer, renderWebDashboardHtml } from './index.js';
 
 const TEST_KMS_KEY = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
 const TEST_BLIND_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -114,4 +115,192 @@ test('11.1 apps/web: Day/Night WCAG parity, Lucide/Phosphor icons, all 6 consume
   router.toggleTheme();
   const dayHtml = renderWebDashboardHtml(router);
   assert.ok(dayHtml.includes('data-theme="day"'));
+});
+
+test('11.2 apps/web live HTTP server: full interactive E2E workflow across all 7 surfaces', async () => {
+  const { server } = createFlareWebServer('night');
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const port = (server.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  async function postJson(path: string, body: Record<string, unknown> = {}) {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json()) as Record<string, unknown>;
+    return { status: res.status, data };
+  }
+
+  try {
+    // 1. Health & HTML Shell
+    const healthRes = await fetch(`${baseUrl}/healthz`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = (await healthRes.json()) as { status: string; activeSurface: string; theme: string };
+    assert.equal(healthJson.status, 'ok');
+    assert.equal(healthJson.activeSurface, 'radar');
+    assert.equal(healthJson.theme, 'night');
+
+    const rootHtml = await (await fetch(`${baseUrl}/`)).text();
+    assert.ok(rootHtml.includes('FLARE CONSUMER WEB &amp; B2B EXCHANGE'));
+    assert.ok(rootHtml.includes('window.__FLARE_INITIAL_STATE__'));
+
+    // 2. Theme toggle & set
+    const daySet = await postJson('/api/theme/set', { mode: 'day' });
+    assert.equal(daySet.status, 200);
+    assert.equal(daySet.data['theme'], 'day');
+    const nightToggle = await postJson('/api/theme/toggle');
+    assert.equal(nightToggle.status, 200);
+    assert.equal(nightToggle.data['theme'], 'night');
+
+    // 3. Surface 01: Radar (.edu Campus Ring, Curiosity Gate, Zero-Slop Flare Drop)
+    const campusRing = await postJson('/api/radar/campus-ring');
+    assert.equal(campusRing.status, 200);
+    assert.equal(campusRing.data['campusRingActive'], true);
+    await postJson('/api/radar/campus-ring'); // back to full metro
+
+    const curiosity = await postJson('/api/radar/curiosity-gate', { unlocked: true });
+    assert.equal(curiosity.status, 200);
+    assert.equal(curiosity.data['isCuriosityUnlocked'], true);
+
+    const slopReject = await postJson('/api/radar/drop-flare', { topicText: 'hi', modality: 'VOICE_WAVEFORM' });
+    assert.equal(slopReject.status, 400);
+
+    const dropOk = await postJson('/api/radar/drop-flare', {
+      topicText: 'Late espresso & Rust systems chat at Halcyon 4th St',
+      modality: 'VOICE_WAVEFORM',
+      campusOnly: false,
+    });
+    assert.equal(dropOk.status, 200);
+    assert.equal(dropOk.data['isCuriosityUnlocked'], true);
+
+    // 4. Surface 02: 45m Campfire Pod (Quorum Hold +15m, Message, Double-Blind Resonate)
+    await postJson('/api/navigate', { surfaceId: 'pod-room' });
+    const quorum = await postJson('/api/pod/quorum-hold');
+    assert.equal(quorum.status, 200);
+    assert.equal(quorum.data['locked'], true);
+    assert.equal(quorum.data['remainingSeconds'], 3552); // 2652 + 900s
+    assert.ok(String(quorum.data['wireHexPreview']).startsWith('46 48'));
+
+    const msgRes = await postJson('/api/pod/message', { text: 'Walking over to Halcyon in 5 mins!' });
+    assert.equal(msgRes.status, 200);
+
+    // Maya pre-voted for usr_patron_01 -> Mutual Spark! Leo did not -> Zero-leak unilateral ballot
+    const resonateLeo = await postJson('/api/pod/resonate', { targetUserId: 'usr_leo_02' });
+    assert.equal(resonateLeo.status, 200);
+    assert.equal(resonateLeo.data['isMutualSpark'], false);
+
+    const resonateMaya = await postJson('/api/pod/resonate', { targetUserId: 'usr_maya_01' });
+    assert.equal(resonateMaya.status, 200);
+    assert.equal(resonateMaya.data['isMutualSpark'], true);
+
+    // 5. Surface 03: +-5s Soundtrack Synchronicity
+    const syncInWindow = await postJson('/api/sync/evaluate', {
+      myIsrc: 'USRC17607839',
+      myOffsetSec: 120.0,
+      peerIsrc: 'USRC17607839',
+      peerOffsetSec: 123.5,
+    });
+    assert.equal(syncInWindow.status, 200);
+    assert.equal(syncInWindow.data['isSynced'], true);
+
+    const syncOutWindow = await postJson('/api/sync/evaluate', {
+      myIsrc: 'USRC17607839',
+      myOffsetSec: 120.0,
+      peerIsrc: 'USRC17607839',
+      peerOffsetSec: 145.0,
+    });
+    assert.equal(syncOutWindow.status, 200);
+    assert.equal(syncOutWindow.data['isSynced'], false);
+
+    // 6. Surface 04: 9:09 PM Showdown & 60s Single-Use Pod Pass
+    const voteA = await postJson('/api/showdown/vote', { choice: 'A' });
+    assert.equal(voteA.status, 200);
+    assert.equal(voteA.data['choice'], 'A');
+
+    const mintPass = await postJson('/api/showdown/pod-pass/mint');
+    assert.equal(mintPass.status, 200);
+    assert.ok(typeof mintPass.data['passToken'] === 'string');
+
+    const firstRedeem = await postJson('/api/showdown/pod-pass/redeem');
+    assert.equal(firstRedeem.status, 200);
+    assert.equal(firstRedeem.data['isValid'], true);
+
+    const replayRedeem = await postJson('/api/showdown/pod-pass/redeem');
+    assert.equal(replayRedeem.status, 200);
+    assert.equal(replayRedeem.data['isValid'], false);
+
+    // 7. Surface 05: AES-256-GCM Constellation Memory Vault & 1-Click Crypto-Shred
+    const sealedCap = await postJson('/api/vault/seal', {
+      peerDisplayName: 'Maya Lin',
+      venueName: 'Halcyon Coffee & Lounge (4th St)',
+      memoryKind: 'pod_communion',
+      reflectionsText: 'Top secret campfire synthesis note',
+    });
+    assert.equal(sealedCap.status, 200);
+    const createdMemId = String(sealedCap.data['memoryId']);
+
+    const openedCap = await postJson('/api/vault/open', { memoryId: createdMemId });
+    assert.equal(openedCap.status, 200);
+    assert.equal(openedCap.data['decryptedText'], 'Top secret campfire synthesis note');
+
+    const shredRes = await postJson('/api/vault/shred');
+    assert.equal(shredRes.status, 200);
+    assert.equal(shredRes.data['jurisdiction'], 'US_CCPA_CA_PIPEDA');
+
+    const openAfterShred = await postJson('/api/vault/open', { memoryId: createdMemId });
+    assert.equal(openAfterShred.status, 400);
+    assert.ok(String(openAfterShred.data['error']).includes('CRYPTO_SHREDDED_UNRECOVERABLE'));
+
+    // 8. Surface 06: Concentric Orbits, Blind Open Door & CallKit Alibi
+    const nomLeo = await postJson('/api/orbits/nominate', { peerId: 'usr_leo_02' });
+    assert.equal(nomLeo.status, 200);
+    assert.equal(nomLeo.data['tier'], 'INNER');
+
+    const openDoor = await postJson('/api/orbits/open-door', {
+      peerId: 'usr_maya_01',
+      intent: 'Late espresso @ Guadalupe',
+    });
+    assert.equal(openDoor.status, 200);
+    assert.equal(String(openDoor.data['blindTokenHex']).length, 64);
+
+    const alibi = await postJson('/api/orbits/alibi', { persona: 'TEAM_LEAD' });
+    assert.equal(alibi.status, 200);
+    assert.equal(alibi.data['persona'], 'TEAM_LEAD');
+
+    // 9. Surface 07: B2B Partner Portal (CPA Bid, Intruder 403, Valid Check-In vs <500ms Bot Trap)
+    const bidOk = await postJson('/api/partner/bid', {
+      venueId: 'venue_alibi_atx',
+      bidCents: 750,
+      callerUserId: 'usr_patron_01',
+    });
+    assert.equal(bidOk.status, 200);
+    assert.equal(bidOk.data['cpaBidCents'], 750);
+
+    const bidIntruder = await postJson('/api/partner/bid', {
+      venueId: 'venue_alibi_atx',
+      bidCents: 900,
+      callerUserId: 'usr_intruder_99',
+    });
+    assert.equal(bidIntruder.status, 403);
+
+    const validCheckin = await postJson('/api/partner/checkin', {
+      venueId: 'venue_alibi_atx',
+      timeDeltaMs: 1800,
+    });
+    assert.equal(validCheckin.status, 200);
+    assert.equal(validCheckin.data['isDualAttested'], true);
+    assert.equal(validCheckin.data['cpaChargedCents'], 750);
+
+    const botCheckin = await postJson('/api/partner/checkin', {
+      venueId: 'venue_alibi_atx',
+      timeDeltaMs: 120,
+    });
+    assert.equal(botCheckin.status, 200);
+    assert.equal(botCheckin.data['isDualAttested'], false);
+    assert.equal(botCheckin.data['cpaChargedCents'], 0);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
