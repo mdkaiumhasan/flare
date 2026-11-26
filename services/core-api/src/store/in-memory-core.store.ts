@@ -2,10 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { OrbitTier } from '@flare/proto';
 import {
+  DEFAULT_NORTH_AMERICA_SAFE_HAVENS,
+  DUNBAR_INNER_ORBIT_MAX,
+  DUNBAR_OUTER_ORBIT_MAX,
   GENESIS_AUDIT_HASH,
   computeMerkleAuditHash,
   computeUpdatedTrustAura,
   type MerkleAuditRecord,
+  type SafeHavenVenueRecord,
 } from '@flare/shared';
 import type {
   AuthSessionEntity,
@@ -13,6 +17,8 @@ import type {
   CoreControlStore,
   CryptoShreddingReceiptEntity,
   DeviceAttestationEntity,
+  GuardianCheckinSessionEntity,
+  InnerOrbitNominationResult,
   NuclearDirectiveEntity,
   OidcIdentityEntity,
   OrbitConnectionEntity,
@@ -20,9 +26,20 @@ import type {
   PodEndgameCommitInput,
   PodEndgameCommitResult,
   PrivacyConsentEntity,
+  SafeHavenArrivalResult,
   StaffPrincipalEntity,
   UserEntity,
 } from './core-store.interface.js';
+
+interface InMemoryArrivalState {
+  readonly meetupKey: string;
+  readonly userAId: string;
+  readonly userBId: string;
+  readonly venueId: string;
+  userAAttestedUnixMs: number | null;
+  userBAttestedUnixMs: number | null;
+  completedUnixMs: number | null;
+}
 
 @Injectable()
 export class InMemoryCoreStore implements CoreControlStore {
@@ -41,6 +58,15 @@ export class InMemoryCoreStore implements CoreControlStore {
   private readonly merkleChain: MerkleAuditRecord[] = [];
   private readonly orbitConnections = new Map<string, OrbitConnectionEntity>();
   private readonly committedPods = new Set<string>();
+  private readonly safeHavenVenues = new Map<string, SafeHavenVenueRecord>();
+  private readonly guardianSessions = new Map<string, GuardianCheckinSessionEntity>();
+  private readonly safeHavenArrivals = new Map<string, InMemoryArrivalState>();
+
+  constructor() {
+    for (const seed of DEFAULT_NORTH_AMERICA_SAFE_HAVENS) {
+      this.safeHavenVenues.set(seed.venueId, Object.freeze({ ...seed }));
+    }
+  }
 
   async createUser(user: UserEntity): Promise<UserEntity> {
     if (this.users.has(user.userId)) {
@@ -291,6 +317,19 @@ export class InMemoryCoreStore implements CoreControlStore {
         this.orbitConnections.delete(pairKey);
       }
     }
+    for (const [gid, gs] of this.guardianSessions.entries()) {
+      if (gs.userId === user.userId) {
+        this.guardianSessions.delete(gid);
+      } else if (gs.guardianUserIds.includes(user.userId)) {
+        const filtered = gs.guardianUserIds.filter((id) => id !== user.userId);
+        this.guardianSessions.set(gid, Object.freeze({ ...gs, guardianUserIds: filtered }));
+      }
+    }
+    for (const [mKey, arr] of this.safeHavenArrivals.entries()) {
+      if (arr.userAId === user.userId || arr.userBId === user.userId) {
+        this.safeHavenArrivals.delete(mKey);
+      }
+    }
     await this.revokeAllUserPasskeys(user.userId);
     await this.revokeAllUserSessions(user.userId);
 
@@ -493,5 +532,326 @@ export class InMemoryCoreStore implements CoreControlStore {
       }
     }
     return out;
+  }
+
+  private countUserTier(userId: string, tier: OrbitConnectionEntity['orbitTier']): number {
+    let cnt = 0;
+    for (const conn of this.orbitConnections.values()) {
+      if ((conn.userAId === userId || conn.userBId === userId) && conn.orbitTier === tier) {
+        cnt += 1;
+      }
+    }
+    return cnt;
+  }
+
+  async nominateInnerOrbit(
+    callerUserId: string,
+    peerUserId: string,
+    nowUnixMs: number,
+  ): Promise<InnerOrbitNominationResult> {
+    if (!callerUserId || !peerUserId || callerUserId === peerUserId) {
+      throw new Error('ORBIT_SELF_CONNECTION_FORBIDDEN');
+    }
+    const [uA, uB] = callerUserId < peerUserId ? [callerUserId, peerUserId] : [peerUserId, callerUserId];
+    const pairKey = `${uA}:${uB}`;
+    let conn = this.orbitConnections.get(pairKey);
+    if (!conn) {
+      if (this.countUserTier(callerUserId, OrbitTier.ORBIT_TIER_OUTER_ORBIT) >= DUNBAR_OUTER_ORBIT_MAX) {
+        throw new Error('DUNBAR_OUTER_ORBIT_CAP_REACHED');
+      }
+      conn = Object.freeze({
+        connectionId: randomUUID(),
+        userAId: uA,
+        userBId: uB,
+        orbitTier: OrbitTier.ORBIT_TIER_OUTER_ORBIT,
+        originPodId: 'orbit_init',
+        mutualResonateCount: 1,
+        createdAtUnixMs: nowUnixMs,
+        updatedAtUnixMs: nowUnixMs,
+        innerNominatedByA: false,
+        innerNominatedByB: false,
+        verifiedIrlMeetups: 0,
+        lastIrlMeetupAtUnixMs: null,
+      });
+      this.orbitConnections.set(pairKey, conn);
+    }
+    const callerIsA = callerUserId === uA;
+
+    if (conn.orbitTier === OrbitTier.ORBIT_TIER_INNER_ORBIT) {
+      return {
+        connectionId: conn.connectionId,
+        orbitTier: conn.orbitTier,
+        promotedToInnerOrbit: true,
+        awaitingMutualConsent: false,
+      };
+    }
+
+    if (this.countUserTier(callerUserId, OrbitTier.ORBIT_TIER_INNER_ORBIT) >= DUNBAR_INNER_ORBIT_MAX) {
+      throw new Error('DUNBAR_INNER_ORBIT_CAP_REACHED');
+    }
+
+    const nextNomA = callerIsA ? true : Boolean(conn.innerNominatedByA);
+    const nextNomB = callerIsA ? Boolean(conn.innerNominatedByB) : true;
+    const bothNominated = nextNomA && nextNomB;
+    const peerHasRoom =
+      this.countUserTier(peerUserId, OrbitTier.ORBIT_TIER_INNER_ORBIT) < DUNBAR_INNER_ORBIT_MAX;
+
+    if (bothNominated && peerHasRoom) {
+      const promoted: OrbitConnectionEntity = Object.freeze({
+        ...conn,
+        orbitTier: OrbitTier.ORBIT_TIER_INNER_ORBIT,
+        innerNominatedByA: true,
+        innerNominatedByB: true,
+        updatedAtUnixMs: nowUnixMs,
+      });
+      this.orbitConnections.set(pairKey, promoted);
+      return {
+        connectionId: promoted.connectionId,
+        orbitTier: promoted.orbitTier,
+        promotedToInnerOrbit: true,
+        awaitingMutualConsent: false,
+      };
+    }
+
+    // Store caller's private nomination WITHOUT revealing whether peer has nominated or hit cap!
+    const updated: OrbitConnectionEntity = Object.freeze({
+      ...conn,
+      innerNominatedByA: nextNomA,
+      innerNominatedByB: nextNomB,
+      updatedAtUnixMs: nowUnixMs,
+    });
+    this.orbitConnections.set(pairKey, updated);
+    return {
+      connectionId: updated.connectionId,
+      orbitTier: updated.orbitTier,
+      promotedToInnerOrbit: false,
+      awaitingMutualConsent: true,
+    };
+  }
+
+  async demoteOrRemoveOrbitConnection(
+    callerUserId: string,
+    peerUserId: string,
+    mode: 'DEMOTE_TO_OUTER' | 'REMOVE',
+    nowUnixMs: number,
+  ): Promise<boolean> {
+    if (!callerUserId || !peerUserId || callerUserId === peerUserId) return false;
+    const [uA, uB] = callerUserId < peerUserId ? [callerUserId, peerUserId] : [peerUserId, callerUserId];
+    const pairKey = `${uA}:${uB}`;
+    const conn = this.orbitConnections.get(pairKey);
+    if (!conn) return false;
+
+    if (mode === 'REMOVE') {
+      this.orbitConnections.delete(pairKey);
+      return true;
+    }
+
+    const outerRoom = this.countUserTier(callerUserId, OrbitTier.ORBIT_TIER_OUTER_ORBIT) < DUNBAR_OUTER_ORBIT_MAX;
+    const nextTier = outerRoom ? OrbitTier.ORBIT_TIER_OUTER_ORBIT : OrbitTier.ORBIT_TIER_SPARK_PENDING;
+    this.orbitConnections.set(
+      pairKey,
+      Object.freeze({
+        ...conn,
+        orbitTier: nextTier,
+        innerNominatedByA: false,
+        innerNominatedByB: false,
+        updatedAtUnixMs: nowUnixMs,
+      }),
+    );
+    return true;
+  }
+
+  async upsertSafeHavenVenue(venue: SafeHavenVenueRecord): Promise<SafeHavenVenueRecord> {
+    const frozen = Object.freeze({ ...venue });
+    this.safeHavenVenues.set(venue.venueId, frozen);
+    return frozen;
+  }
+
+  async listSafeHavenVenues(metroCode?: string): Promise<readonly SafeHavenVenueRecord[]> {
+    const clean = metroCode?.trim().toLowerCase();
+    const out: SafeHavenVenueRecord[] = [];
+    for (const v of this.safeHavenVenues.values()) {
+      if (!v.staffVerifiedSafe) continue;
+      if (!clean || v.metroCode === clean) {
+        out.push(v);
+      }
+    }
+    return out;
+  }
+
+  async getSafeHavenVenueById(venueId: string): Promise<SafeHavenVenueRecord | null> {
+    return this.safeHavenVenues.get(venueId) ?? null;
+  }
+
+  async recordSafeHavenArrival(params: {
+    meetupKey: string;
+    callerUserId: string;
+    peerUserId: string;
+    venueId: string;
+    nowUnixMs: number;
+  }): Promise<SafeHavenArrivalResult> {
+    const [uA, uB] =
+      params.callerUserId < params.peerUserId
+        ? [params.callerUserId, params.peerUserId]
+        : [params.peerUserId, params.callerUserId];
+    const pairKey = `${uA}:${uB}`;
+    let conn = this.orbitConnections.get(pairKey);
+    if (!conn) {
+      if (this.countUserTier(params.callerUserId, OrbitTier.ORBIT_TIER_OUTER_ORBIT) >= DUNBAR_OUTER_ORBIT_MAX) {
+        throw new Error('DUNBAR_OUTER_ORBIT_CAP_REACHED');
+      }
+      conn = Object.freeze({
+        connectionId: randomUUID(),
+        userAId: uA,
+        userBId: uB,
+        orbitTier: OrbitTier.ORBIT_TIER_OUTER_ORBIT,
+        originPodId: 'orbit_init',
+        mutualResonateCount: 1,
+        createdAtUnixMs: params.nowUnixMs,
+        updatedAtUnixMs: params.nowUnixMs,
+        innerNominatedByA: false,
+        innerNominatedByB: false,
+        verifiedIrlMeetups: 0,
+        lastIrlMeetupAtUnixMs: null,
+      });
+      this.orbitConnections.set(pairKey, conn);
+    }
+
+    let state = this.safeHavenArrivals.get(params.meetupKey);
+    if (!state) {
+      state = {
+        meetupKey: params.meetupKey,
+        userAId: uA,
+        userBId: uB,
+        venueId: params.venueId,
+        userAAttestedUnixMs: null,
+        userBAttestedUnixMs: null,
+        completedUnixMs: null,
+      };
+      this.safeHavenArrivals.set(params.meetupKey, state);
+    } else if (state.userAId !== uA || state.userBId !== uB || state.venueId !== params.venueId) {
+      throw new Error('MEETUP_KEY_CONFLICT');
+    }
+
+    if (params.callerUserId === uA) {
+      state.userAAttestedUnixMs = state.userAAttestedUnixMs ?? params.nowUnixMs;
+    } else {
+      state.userBAttestedUnixMs = state.userBAttestedUnixMs ?? params.nowUnixMs;
+    }
+
+    const updatedAura: Record<string, number> = {};
+    let promoted = false;
+    if (state.userAAttestedUnixMs !== null && state.userBAttestedUnixMs !== null && state.completedUnixMs === null) {
+      state.completedUnixMs = params.nowUnixMs;
+      const nextTier =
+        conn.orbitTier === OrbitTier.ORBIT_TIER_SPARK_PENDING
+          ? OrbitTier.ORBIT_TIER_OUTER_ORBIT
+          : conn.orbitTier;
+      promoted = nextTier !== conn.orbitTier;
+      this.orbitConnections.set(
+        pairKey,
+        Object.freeze({
+          ...conn,
+          orbitTier: nextTier,
+          verifiedIrlMeetups: (conn.verifiedIrlMeetups ?? 0) + 1,
+          updatedAtUnixMs: params.nowUnixMs,
+        }),
+      );
+
+      for (const uid of [uA, uB]) {
+        const usr = this.users.get(uid);
+        if (usr && !usr.isCryptoShredded) {
+          const auraRes = computeUpdatedTrustAura({
+            currentAura: usr.trustAura,
+            mutualResonatesEarned: 0,
+            participatedInQuorumLock: false,
+            verifiedIrlShowUp: true,
+            toxicityFlagsTriggered: 0,
+            irlNoShowFlake: false,
+          });
+          this.users.set(uid, Object.freeze({ ...usr, trustAura: auraRes.nextAura }));
+          updatedAura[uid] = auraRes.nextAura;
+        }
+      }
+    }
+
+    return {
+      meetupKey: params.meetupKey,
+      bothArrived: state.completedUnixMs !== null,
+      promotedToOuterOrbit: promoted,
+      updatedTrustAuraByUser: updatedAura,
+    };
+  }
+
+  async createGuardianSession(
+    session: GuardianCheckinSessionEntity,
+  ): Promise<GuardianCheckinSessionEntity> {
+    const frozen = Object.freeze({
+      ...session,
+      guardianUserIds: Object.freeze([...session.guardianUserIds]),
+    });
+    this.guardianSessions.set(session.guardianSessionId, frozen);
+    return frozen;
+  }
+
+  async getGuardianSession(guardianSessionId: string): Promise<GuardianCheckinSessionEntity | null> {
+    return this.guardianSessions.get(guardianSessionId) ?? null;
+  }
+
+  async checkinGuardianSession(
+    guardianSessionId: string,
+    userId: string,
+    nowUnixMs: number,
+  ): Promise<GuardianCheckinSessionEntity> {
+    const cur = this.guardianSessions.get(guardianSessionId);
+    if (!cur || cur.userId !== userId) {
+      throw new Error('GUARDIAN_SESSION_NOT_FOUND');
+    }
+    if (cur.status !== 'ARMED') {
+      throw new Error('GUARDIAN_SESSION_NOT_ARMED');
+    }
+    const updated: GuardianCheckinSessionEntity = Object.freeze({
+      ...cur,
+      lastCheckedInUnixMs: nowUnixMs,
+      nextDeadlineUnixMs: nowUnixMs + cur.checkinIntervalSec * 1000,
+    });
+    this.guardianSessions.set(guardianSessionId, updated);
+    return updated;
+  }
+
+  async disarmGuardianSession(
+    guardianSessionId: string,
+    userId: string,
+    nowUnixMs: number,
+  ): Promise<GuardianCheckinSessionEntity> {
+    const cur = this.guardianSessions.get(guardianSessionId);
+    if (!cur || cur.userId !== userId) {
+      throw new Error('GUARDIAN_SESSION_NOT_FOUND');
+    }
+    const updated: GuardianCheckinSessionEntity = Object.freeze({
+      ...cur,
+      status: 'DISARMED_SAFE',
+      resolvedAtUnixMs: nowUnixMs,
+    });
+    this.guardianSessions.set(guardianSessionId, updated);
+    return updated;
+  }
+
+  async escalateExpiredGuardianSessions(
+    nowUnixMs: number,
+  ): Promise<readonly GuardianCheckinSessionEntity[]> {
+    const escalated: GuardianCheckinSessionEntity[] = [];
+    for (const [id, s] of this.guardianSessions.entries()) {
+      if (s.status === 'ARMED' && s.nextDeadlineUnixMs <= nowUnixMs) {
+        const next: GuardianCheckinSessionEntity = Object.freeze({
+          ...s,
+          status: 'ESCALATED_ALERT',
+          resolvedAtUnixMs: nowUnixMs,
+        });
+        this.guardianSessions.set(id, next);
+        escalated.push(next);
+      }
+    }
+    return escalated;
   }
 }

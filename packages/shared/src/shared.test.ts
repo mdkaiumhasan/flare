@@ -36,6 +36,9 @@ import {
   sealConstellationEnvelope,
   selectElasticLiquidityPool,
   selectOptimalMidFlightCatalyst,
+  selectIsochroneSafeHavenMidpoint,
+  DEFAULT_NORTH_AMERICA_SAFE_HAVENS,
+  isSafeHavenOpenAtHour,
   solveOptimalHypergraphPod,
   validateNorthAmericanCampusEmail,
   verifyAttestationChallenge,
@@ -591,4 +594,65 @@ test('Subatomic Audit: NaN spatial/kinematics guards, non-hex HMAC rejection, Ca
   }));
   const partScatter = partitionSpectralRaidCluster(scatterRaiders);
   assert.equal(partScatter.mirrorQuarantined.length, 4);
+});
+
+test('Phase 07: Safe-Haven Isochrone Fair Midpoints, Anti-Triangulation Shield, and Operating Hours', () => {
+  // 1. Curated North American Safe-Haven Catalog contains Austin, Toronto, NYC, Vancouver, LA, Montreal
+  assert.ok(DEFAULT_NORTH_AMERICA_SAFE_HAVENS.length >= 10);
+  const metros = new Set(DEFAULT_NORTH_AMERICA_SAFE_HAVENS.map((v) => v.metroCode));
+  assert.ok(metros.has('us-atx'));
+  assert.ok(metros.has('ca-tor'));
+  assert.ok(metros.has('us-nyc'));
+  assert.ok(metros.has('ca-van'));
+  assert.ok(metros.has('us-lax'));
+  assert.ok(metros.has('ca-mtl'));
+
+  // 2. Operating Hours Validator (24h vs standard cafe)
+  const epoch24h = DEFAULT_NORTH_AMERICA_SAFE_HAVENS.find((v) => v.venueId === 'shv_atx_epoch_northloop')!;
+  assert.equal(epoch24h.is24Hours, true);
+  assert.equal(isSafeHavenOpenAtHour(epoch24h, 3), true);
+  assert.equal(isSafeHavenOpenAtHour(epoch24h, 15), true);
+
+  const daytimeCafe = DEFAULT_NORTH_AMERICA_SAFE_HAVENS.find((v) => v.venueId === 'shv_atx_medici_guadalupe')!;
+  assert.equal(isSafeHavenOpenAtHour(daytimeCafe, 14), true);
+  assert.equal(isSafeHavenOpenAtHour(daytimeCafe, 4), false);
+
+  // 3. Isochrone Fair Midpoint Solver & Anti-Triangulation Guarantee
+  const solved = selectIsochroneSafeHavenMidpoint({
+    userALat: 30.2672,
+    userALng: -97.7431, // Downtown Austin
+    userBLat: 30.2849,
+    userBLng: -97.7341, // UT Austin edge
+    orbitTier: OrbitTier.ORBIT_TIER_INNER_ORBIT,
+    mutualResonates: 4,
+    minTrustAura: 85,
+    localHour24: 14,
+    adverseWeatherSeverity: 0,
+  });
+
+  assert.ok(solved);
+  assert.ok(solved.venue);
+  assert.equal(solved.venue.metroCode, 'us-atx');
+  assert.ok(solved.causalIrlUpliftCate > 0);
+  assert.ok(solved.travelAsymmetryMinutes >= 0);
+
+  // Anti-triangulation guarantee: offerForUserA does not expose User B's travel minutes
+  assert.ok(typeof solved.offerForUserA.estimatedTravelMinutes === 'number');
+  assert.ok(typeof solved.offerForUserB.estimatedTravelMinutes === 'number');
+  assert.equal('estimatedTravelMinutesB' in (solved.offerForUserA as any), false);
+  assert.equal('userBLat' in (solved.offerForUserA as any), false);
+
+  // 4. Closed hours filter (4 AM for standard venue returns only 24h venues)
+  const lateNightSolved = selectIsochroneSafeHavenMidpoint({
+    userALat: 30.2672,
+    userALng: -97.7431,
+    userBLat: 30.2849,
+    userBLng: -97.7341,
+    orbitTier: OrbitTier.ORBIT_TIER_INNER_ORBIT,
+    mutualResonates: 4,
+    minTrustAura: 85,
+    localHour24: 4, // 4 AM: only 24-hour venue open
+  });
+  assert.ok(lateNightSolved);
+  assert.equal(lateNightSolved.venue.is24Hours, true);
 });

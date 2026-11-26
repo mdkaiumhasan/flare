@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { OrbitTier, type OrbitTierCode } from '@flare/proto';
+import { OrbitTier, type AlibiPersonaCode, type OrbitTierCode } from '@flare/proto';
 import {
+  DEFAULT_NORTH_AMERICA_SAFE_HAVENS,
+  DUNBAR_INNER_ORBIT_MAX,
+  DUNBAR_OUTER_ORBIT_MAX,
   GENESIS_AUDIT_HASH,
   computeMerkleAuditHash,
   computeUpdatedTrustAura,
   type MerkleAuditRecord,
+  type SafeHavenVenueRecord,
 } from '@flare/shared';
 import type {
   AuthSessionEntity,
@@ -13,6 +17,9 @@ import type {
   CoreControlStore,
   CryptoShreddingReceiptEntity,
   DeviceAttestationEntity,
+  GuardianCheckinSessionEntity,
+  GuardianSessionStatus,
+  InnerOrbitNominationResult,
   NuclearDirectiveEntity,
   OidcIdentityEntity,
   OrbitConnectionEntity,
@@ -20,6 +27,7 @@ import type {
   PodEndgameCommitInput,
   PodEndgameCommitResult,
   PrivacyConsentEntity,
+  SafeHavenArrivalResult,
   StaffPrincipalEntity,
   UserEntity,
 } from './core-store.interface.js';
@@ -471,6 +479,13 @@ export class PostgresCoreStore implements CoreControlStore {
         `DELETE FROM core.orbit_connections WHERE user_a_id = $1 OR user_b_id = $1`,
         [receipt.userId],
       );
+      await client.query(`DELETE FROM core.guardian_checkin_sessions WHERE user_id = $1`, [
+        receipt.userId,
+      ]);
+      await client.query(
+        `DELETE FROM core.safe_haven_irl_arrivals WHERE user_a_id = $1 OR user_b_id = $1`,
+        [receipt.userId],
+      );
       await client.query(`UPDATE core.webauthn_passkeys SET is_revoked = TRUE WHERE user_id = $1`, [
         receipt.userId,
       ]);
@@ -863,6 +878,7 @@ export class PostgresCoreStore implements CoreControlStore {
   async listUserOrbitConnections(userId: string): Promise<readonly OrbitConnectionEntity[]> {
     const res = await this.pool.query(
       `SELECT connection_id, user_a_id, user_b_id, orbit_tier, origin_pod_id, mutual_resonate_count,
+              inner_nominated_by_a, inner_nominated_by_b, verified_irl_meetups,
               EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms,
               EXTRACT(EPOCH FROM updated_at)*1000 AS upd_ms
        FROM core.orbit_connections
@@ -877,8 +893,429 @@ export class PostgresCoreStore implements CoreControlStore {
       orbitTier: Number(r.orbit_tier) as OrbitTierCode,
       originPodId: String(r.origin_pod_id),
       mutualResonateCount: Number(r.mutual_resonate_count),
+      innerNominatedByA: Boolean(r.inner_nominated_by_a),
+      innerNominatedByB: Boolean(r.inner_nominated_by_b),
+      verifiedIrlMeetups: Number(r.verified_irl_meetups ?? 0),
       createdAtUnixMs: Math.round(Number(r.crt_ms)),
       updatedAtUnixMs: Math.round(Number(r.upd_ms)),
     }));
+  }
+
+  async nominateInnerOrbit(
+    callerUserId: string,
+    peerUserId: string,
+    nowUnixMs: number,
+  ): Promise<InnerOrbitNominationResult> {
+    if (!callerUserId || !peerUserId || callerUserId === peerUserId) {
+      throw new Error('ORBIT_SELF_CONNECTION_FORBIDDEN');
+    }
+    const [uA, uB] = callerUserId < peerUserId ? [callerUserId, peerUserId] : [peerUserId, callerUserId];
+    const callerIsA = callerUserId === uA;
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const connRes = await client.query(
+        `SELECT connection_id, orbit_tier, inner_nominated_by_a, inner_nominated_by_b
+         FROM core.orbit_connections
+         WHERE user_a_id = $1 AND user_b_id = $2
+         FOR UPDATE`,
+        [uA, uB],
+      );
+      const row = connRes.rows[0];
+      if (!row) throw new Error('ORBIT_CONNECTION_NOT_FOUND');
+
+      const curTier = Number(row.orbit_tier) as OrbitTierCode;
+      if (curTier === OrbitTier.ORBIT_TIER_INNER_ORBIT) {
+        await client.query('COMMIT');
+        return {
+          connectionId: String(row.connection_id),
+          orbitTier: curTier,
+          promotedToInnerOrbit: true,
+          awaitingMutualConsent: false,
+        };
+      }
+
+      const callerInnerRes = await client.query(
+        `SELECT COUNT(*)::int AS cnt FROM core.orbit_connections
+         WHERE (user_a_id = $1 OR user_b_id = $1) AND orbit_tier = $2`,
+        [callerUserId, OrbitTier.ORBIT_TIER_INNER_ORBIT],
+      );
+      if (Number(callerInnerRes.rows[0]?.cnt ?? 0) >= DUNBAR_INNER_ORBIT_MAX) {
+        throw new Error('DUNBAR_INNER_ORBIT_CAP_REACHED');
+      }
+
+      const nextNomA = callerIsA ? true : Boolean(row.inner_nominated_by_a);
+      const nextNomB = callerIsA ? Boolean(row.inner_nominated_by_b) : true;
+
+      let nextTier: OrbitTierCode = curTier;
+      let promoted = false;
+      if (nextNomA && nextNomB) {
+        const peerInnerRes = await client.query(
+          `SELECT COUNT(*)::int AS cnt FROM core.orbit_connections
+           WHERE (user_a_id = $1 OR user_b_id = $1) AND orbit_tier = $2`,
+          [peerUserId, OrbitTier.ORBIT_TIER_INNER_ORBIT],
+        );
+        if (Number(peerInnerRes.rows[0]?.cnt ?? 0) < DUNBAR_INNER_ORBIT_MAX) {
+          nextTier = OrbitTier.ORBIT_TIER_INNER_ORBIT;
+          promoted = true;
+        }
+      }
+
+      await client.query(
+        `UPDATE core.orbit_connections
+         SET orbit_tier = $3, inner_nominated_by_a = $4, inner_nominated_by_b = $5,
+             updated_at = to_timestamp($6 / 1000.0)
+         WHERE user_a_id = $1 AND user_b_id = $2`,
+        [uA, uB, nextTier, nextNomA, nextNomB, nowUnixMs],
+      );
+      await client.query('COMMIT');
+      return {
+        connectionId: String(row.connection_id),
+        orbitTier: nextTier,
+        promotedToInnerOrbit: promoted,
+        awaitingMutualConsent: !promoted,
+      };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async demoteOrRemoveOrbitConnection(
+    callerUserId: string,
+    peerUserId: string,
+    mode: 'DEMOTE_TO_OUTER' | 'REMOVE',
+    nowUnixMs: number,
+  ): Promise<boolean> {
+    if (!callerUserId || !peerUserId || callerUserId === peerUserId) return false;
+    const [uA, uB] = callerUserId < peerUserId ? [callerUserId, peerUserId] : [peerUserId, callerUserId];
+    if (mode === 'REMOVE') {
+      const del = await this.pool.query(
+        `DELETE FROM core.orbit_connections WHERE user_a_id = $1 AND user_b_id = $2`,
+        [uA, uB],
+      );
+      return (del.rowCount ?? 0) > 0;
+    }
+    const outerCnt = await this.pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM core.orbit_connections
+       WHERE (user_a_id = $1 OR user_b_id = $1) AND orbit_tier = $2`,
+      [callerUserId, OrbitTier.ORBIT_TIER_OUTER_ORBIT],
+    );
+    const nextTier =
+      Number(outerCnt.rows[0]?.cnt ?? 0) < DUNBAR_OUTER_ORBIT_MAX
+        ? OrbitTier.ORBIT_TIER_OUTER_ORBIT
+        : OrbitTier.ORBIT_TIER_SPARK_PENDING;
+    const upd = await this.pool.query(
+      `UPDATE core.orbit_connections
+       SET orbit_tier = $3, inner_nominated_by_a = FALSE, inner_nominated_by_b = FALSE,
+           updated_at = to_timestamp($4 / 1000.0)
+       WHERE user_a_id = $1 AND user_b_id = $2`,
+      [uA, uB, nextTier, nowUnixMs],
+    );
+    return (upd.rowCount ?? 0) > 0;
+  }
+
+  async upsertSafeHavenVenue(venue: SafeHavenVenueRecord): Promise<SafeHavenVenueRecord> {
+    await this.pool.query(
+      `INSERT INTO spatial.safe_haven_venues
+       (venue_id, venue_name, category, metro_code, spatial_cell_id, public_lat, public_lng,
+        address_line, discount_percent, perk_summary, open_hour_24, close_hour_24, is_24_hours, staff_verified_safe)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+       ON CONFLICT (venue_id) DO UPDATE SET
+         venue_name = EXCLUDED.venue_name,
+         discount_percent = EXCLUDED.discount_percent,
+         perk_summary = EXCLUDED.perk_summary,
+         staff_verified_safe = EXCLUDED.staff_verified_safe`,
+      [
+        venue.venueId,
+        venue.venueName,
+        venue.category,
+        venue.metroCode,
+        venue.spatialCellId,
+        venue.publicLat,
+        venue.publicLng,
+        venue.addressLine,
+        venue.discountPercent,
+        venue.perkSummary,
+        venue.openHour24,
+        venue.closeHour24,
+        venue.is24Hours,
+        venue.staffVerifiedSafe,
+      ],
+    );
+    return venue;
+  }
+
+  async listSafeHavenVenues(metroCode?: string): Promise<readonly SafeHavenVenueRecord[]> {
+    const clean = metroCode?.trim().toLowerCase();
+    const res = clean
+      ? await this.pool.query(
+          `SELECT * FROM spatial.safe_haven_venues WHERE staff_verified_safe = TRUE AND metro_code = $1`,
+          [clean],
+        )
+      : await this.pool.query(`SELECT * FROM spatial.safe_haven_venues WHERE staff_verified_safe = TRUE`);
+    if (res.rows.length === 0) {
+      return clean
+        ? DEFAULT_NORTH_AMERICA_SAFE_HAVENS.filter((v: SafeHavenVenueRecord) => v.metroCode === clean)
+        : DEFAULT_NORTH_AMERICA_SAFE_HAVENS;
+    }
+    return res.rows.map((r: Record<string, unknown>) => ({
+      venueId: String(r['venue_id']),
+      venueName: String(r['venue_name']),
+      category: r['category'] as SafeHavenVenueRecord['category'],
+      metroCode: String(r['metro_code']),
+      spatialCellId: String(r['spatial_cell_id']),
+      publicLat: Number(r['public_lat']),
+      publicLng: Number(r['public_lng']),
+      addressLine: String(r['address_line']),
+      discountPercent: Number(r['discount_percent']),
+      perkSummary: String(r['perk_summary']),
+      openHour24: Number(r['open_hour_24']),
+      closeHour24: Number(r['close_hour_24']),
+      is24Hours: Boolean(r['is_24_hours']),
+      staffVerifiedSafe: Boolean(r['staff_verified_safe']),
+    }));
+  }
+
+  async getSafeHavenVenueById(venueId: string): Promise<SafeHavenVenueRecord | null> {
+    const res = await this.pool.query(
+      `SELECT * FROM spatial.safe_haven_venues WHERE venue_id = $1`,
+      [venueId],
+    );
+    const r = res.rows[0];
+    if (!r) {
+      return DEFAULT_NORTH_AMERICA_SAFE_HAVENS.find((v: SafeHavenVenueRecord) => v.venueId === venueId) ?? null;
+    }
+    return {
+      venueId: String(r['venue_id']),
+      venueName: String(r['venue_name']),
+      category: r['category'] as SafeHavenVenueRecord['category'],
+      metroCode: String(r['metro_code']),
+      spatialCellId: String(r['spatial_cell_id']),
+      publicLat: Number(r['public_lat']),
+      publicLng: Number(r['public_lng']),
+      addressLine: String(r['address_line']),
+      discountPercent: Number(r['discount_percent']),
+      perkSummary: String(r['perk_summary']),
+      openHour24: Number(r['open_hour_24']),
+      closeHour24: Number(r['close_hour_24']),
+      is24Hours: Boolean(r['is_24_hours']),
+      staffVerifiedSafe: Boolean(r['staff_verified_safe']),
+    };
+  }
+
+  async recordSafeHavenArrival(params: {
+    meetupKey: string;
+    callerUserId: string;
+    peerUserId: string;
+    venueId: string;
+    nowUnixMs: number;
+  }): Promise<SafeHavenArrivalResult> {
+    const [uA, uB] =
+      params.callerUserId < params.peerUserId
+        ? [params.callerUserId, params.peerUserId]
+        : [params.peerUserId, params.callerUserId];
+    const callerIsA = params.callerUserId === uA;
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const connRes = await client.query(
+        `SELECT orbit_tier FROM core.orbit_connections WHERE user_a_id = $1 AND user_b_id = $2 FOR UPDATE`,
+        [uA, uB],
+      );
+      if (connRes.rowCount === 0) throw new Error('ORBIT_CONNECTION_NOT_FOUND');
+
+      await client.query(
+        `INSERT INTO core.safe_haven_irl_arrivals (meetup_key, user_a_id, user_b_id, venue_id, user_a_attested_at, user_b_attested_at)
+         VALUES ($1, $2, $3, $4,
+                 CASE WHEN $5 THEN to_timestamp($6 / 1000.0) ELSE NULL END,
+                 CASE WHEN NOT $5 THEN to_timestamp($6 / 1000.0) ELSE NULL END)
+         ON CONFLICT (meetup_key) DO UPDATE SET
+           user_a_attested_at = COALESCE(core.safe_haven_irl_arrivals.user_a_attested_at, EXCLUDED.user_a_attested_at),
+           user_b_attested_at = COALESCE(core.safe_haven_irl_arrivals.user_b_attested_at, EXCLUDED.user_b_attested_at)`,
+        [params.meetupKey, uA, uB, params.venueId, callerIsA, params.nowUnixMs],
+      );
+
+      const arrRes = await client.query(
+        `SELECT user_a_id, user_b_id, venue_id, user_a_attested_at, user_b_attested_at, completed_at
+         FROM core.safe_haven_irl_arrivals WHERE meetup_key = $1 FOR UPDATE`,
+        [params.meetupKey],
+      );
+      const arr = arrRes.rows[0];
+      if (!arr || String(arr.user_a_id) !== uA || String(arr.user_b_id) !== uB || String(arr.venue_id) !== params.venueId) {
+        throw new Error('MEETUP_KEY_CONFLICT');
+      }
+
+      const updatedAura: Record<string, number> = {};
+      let promoted = false;
+      const bothPresent = Boolean(arr.user_a_attested_at) && Boolean(arr.user_b_attested_at);
+
+      if (bothPresent && !arr.completed_at) {
+        await client.query(
+          `UPDATE core.safe_haven_irl_arrivals SET completed_at = to_timestamp($2 / 1000.0) WHERE meetup_key = $1`,
+          [params.meetupKey, params.nowUnixMs],
+        );
+        const curTier = Number(connRes.rows[0]?.orbit_tier ?? 1) as OrbitTierCode;
+        const nextTier = curTier === OrbitTier.ORBIT_TIER_SPARK_PENDING ? OrbitTier.ORBIT_TIER_OUTER_ORBIT : curTier;
+        promoted = nextTier !== curTier;
+
+        await client.query(
+          `UPDATE core.orbit_connections
+           SET orbit_tier = $3, verified_irl_meetups = verified_irl_meetups + 1,
+               last_irl_meetup_at = to_timestamp($4 / 1000.0), updated_at = to_timestamp($4 / 1000.0)
+           WHERE user_a_id = $1 AND user_b_id = $2`,
+          [uA, uB, nextTier, params.nowUnixMs],
+        );
+
+        for (const uid of [uA, uB]) {
+          const uRes = await client.query(
+            `SELECT trust_aura FROM core.users WHERE user_id = $1 AND is_crypto_shredded = FALSE FOR UPDATE`,
+            [uid],
+          );
+          if (uRes.rows[0]) {
+            const auraRes = computeUpdatedTrustAura({
+              currentAura: Number(uRes.rows[0].trust_aura),
+              mutualResonatesEarned: 0,
+              participatedInQuorumLock: false,
+              verifiedIrlShowUp: true,
+              toxicityFlagsTriggered: 0,
+              irlNoShowFlake: false,
+            });
+            await client.query(`UPDATE core.users SET trust_aura = $2 WHERE user_id = $1`, [uid, auraRes.nextAura]);
+            updatedAura[uid] = auraRes.nextAura;
+          }
+        }
+      }
+
+      await client.query('COMMIT');
+      return {
+        meetupKey: params.meetupKey,
+        bothArrived: bothPresent,
+        promotedToOuterOrbit: promoted,
+        updatedTrustAuraByUser: updatedAura,
+      };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  private mapGuardianRow(r: Record<string, unknown>): GuardianCheckinSessionEntity {
+    const gIds = r['guardian_user_ids'];
+    return {
+      guardianSessionId: String(r['guardian_session_id']),
+      userId: String(r['user_id']),
+      safeHavenVenueId: String(r['safe_haven_venue_id']),
+      safeHavenVenueName: String(r['safe_haven_venue_name']),
+      safeHavenCellId: String(r['safe_haven_cell_id']),
+      guardianUserIds: Array.isArray(gIds) ? (gIds as unknown[]).map(String) : [],
+      status: String(r['status']) as GuardianSessionStatus,
+      checkinIntervalSec: Number(r['checkin_interval_sec']),
+      alibiPersona: Number(r['alibi_persona']) as AlibiPersonaCode,
+      nextDeadlineUnixMs: Math.round(Number(r['deadline_ms'])),
+      createdAtUnixMs: Math.round(Number(r['crt_ms'])),
+      lastCheckedInUnixMs: Math.round(Number(r['chk_ms'])),
+      resolvedAtUnixMs: r['res_ms'] ? Math.round(Number(r['res_ms'])) : null,
+    };
+  }
+
+  async createGuardianSession(
+    session: GuardianCheckinSessionEntity,
+  ): Promise<GuardianCheckinSessionEntity> {
+    await this.pool.query(
+      `INSERT INTO core.guardian_checkin_sessions
+       (guardian_session_id, user_id, safe_haven_venue_id, safe_haven_venue_name, safe_haven_cell_id,
+        guardian_user_ids, status, checkin_interval_sec, alibi_persona, next_deadline_at, created_at, last_checked_in_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,to_timestamp($10/1000.0),to_timestamp($11/1000.0),to_timestamp($12/1000.0))`,
+      [
+        session.guardianSessionId,
+        session.userId,
+        session.safeHavenVenueId,
+        session.safeHavenVenueName,
+        session.safeHavenCellId,
+        session.guardianUserIds,
+        session.status,
+        session.checkinIntervalSec,
+        session.alibiPersona,
+        session.nextDeadlineUnixMs,
+        session.createdAtUnixMs,
+        session.lastCheckedInUnixMs,
+      ],
+    );
+    return session;
+  }
+
+  async getGuardianSession(guardianSessionId: string): Promise<GuardianCheckinSessionEntity | null> {
+    const res = await this.pool.query(
+      `SELECT guardian_session_id, user_id, safe_haven_venue_id, safe_haven_venue_name, safe_haven_cell_id,
+              guardian_user_ids, status, checkin_interval_sec, alibi_persona,
+              EXTRACT(EPOCH FROM next_deadline_at)*1000 AS deadline_ms,
+              EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms,
+              EXTRACT(EPOCH FROM last_checked_in_at)*1000 AS chk_ms,
+              EXTRACT(EPOCH FROM resolved_at)*1000 AS res_ms
+       FROM core.guardian_checkin_sessions WHERE guardian_session_id = $1`,
+      [guardianSessionId],
+    );
+    return res.rows[0] ? this.mapGuardianRow(res.rows[0]) : null;
+  }
+
+  async checkinGuardianSession(
+    guardianSessionId: string,
+    userId: string,
+    nowUnixMs: number,
+  ): Promise<GuardianCheckinSessionEntity> {
+    const res = await this.pool.query(
+      `UPDATE core.guardian_checkin_sessions
+       SET last_checked_in_at = to_timestamp($3 / 1000.0),
+           next_deadline_at = to_timestamp($3 / 1000.0) + (checkin_interval_sec || ' seconds')::interval
+       WHERE guardian_session_id = $1 AND user_id = $2 AND status = 'ARMED'
+       RETURNING guardian_session_id`,
+      [guardianSessionId, userId, nowUnixMs],
+    );
+    if (res.rowCount === 0) throw new Error('GUARDIAN_SESSION_NOT_ARMED');
+    const updated = await this.getGuardianSession(guardianSessionId);
+    if (!updated) throw new Error('GUARDIAN_SESSION_NOT_FOUND');
+    return updated;
+  }
+
+  async disarmGuardianSession(
+    guardianSessionId: string,
+    userId: string,
+    nowUnixMs: number,
+  ): Promise<GuardianCheckinSessionEntity> {
+    const res = await this.pool.query(
+      `UPDATE core.guardian_checkin_sessions
+       SET status = 'DISARMED_SAFE', resolved_at = to_timestamp($3 / 1000.0)
+       WHERE guardian_session_id = $1 AND user_id = $2
+       RETURNING guardian_session_id`,
+      [guardianSessionId, userId, nowUnixMs],
+    );
+    if (res.rowCount === 0) throw new Error('GUARDIAN_SESSION_NOT_FOUND');
+    const updated = await this.getGuardianSession(guardianSessionId);
+    if (!updated) throw new Error('GUARDIAN_SESSION_NOT_FOUND');
+    return updated;
+  }
+
+  async escalateExpiredGuardianSessions(
+    nowUnixMs: number,
+  ): Promise<readonly GuardianCheckinSessionEntity[]> {
+    const res = await this.pool.query(
+      `UPDATE core.guardian_checkin_sessions
+       SET status = 'ESCALATED_ALERT', resolved_at = to_timestamp($1 / 1000.0)
+       WHERE status = 'ARMED' AND next_deadline_at <= to_timestamp($1 / 1000.0)
+       RETURNING guardian_session_id, user_id, safe_haven_venue_id, safe_haven_venue_name, safe_haven_cell_id,
+                 guardian_user_ids, status, checkin_interval_sec, alibi_persona,
+                 EXTRACT(EPOCH FROM next_deadline_at)*1000 AS deadline_ms,
+                 EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms,
+                 EXTRACT(EPOCH FROM last_checked_in_at)*1000 AS chk_ms,
+                 EXTRACT(EPOCH FROM resolved_at)*1000 AS res_ms`,
+      [nowUnixMs],
+    );
+    return res.rows.map((r) => this.mapGuardianRow(r));
   }
 }

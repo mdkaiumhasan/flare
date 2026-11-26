@@ -20,6 +20,7 @@ import (
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/config"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/hsge"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/ingestion"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/orbit"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/pod"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/radar"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/telemetry"
@@ -45,6 +46,7 @@ type RealtimeGateway struct {
 	Vortex    *vortex.RealityVortexDetector
 	Hsge      *hsge.HsgeOmegaCoordinator
 	Pods      *pod.EphemeralPodEngine
+	Orbit     *orbit.AmbientOrbitEngine
 	ClockFn   func() time.Time
 
 	allowedOrigins map[string]struct{}
@@ -122,6 +124,14 @@ func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
 	if err != nil {
 		return nil, err
 	}
+	ambientEngine, err := orbit.NewAmbientOrbitEngine(
+		l2,
+		nats,
+		cfg.AttestationChallengeHex,
+	)
+	if err != nil {
+		return nil, err
+	}
 	hub := ws.NewShardedHub(cfg.MaxWebSocketConnections, metrics)
 
 	origins := make(map[string]struct{}, len(cfg.CorsAllowedOrigins))
@@ -143,6 +153,7 @@ func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
 		Vortex:         vortexDetector,
 		Hsge:           hsgeCoord,
 		Pods:           podEngine,
+		Orbit:          ambientEngine,
 		ClockFn:        time.Now,
 		allowedOrigins: origins,
 		mux:            http.NewServeMux(),
@@ -396,6 +407,40 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 			}
 		}
 	})
+
+	g.Nats.Subscribe("flare.orbit.opendoor.matched", func(ev cache.NatsEvent) {
+		if res, ok := ev.Payload.(*orbit.OpenDoorMatchResult); ok && res != nil {
+			matchPayload, _ := json.Marshal(map[string]any{
+				"type":  "opendoor.beacon.matched",
+				"match": res,
+			})
+			g.Hub.SendToUsers([]string{res.UserA, res.UserB}, ws.OpcodeText, matchPayload)
+		}
+	})
+
+	g.Nats.Subscribe("flare.guardian.escalation", func(ev cache.NatsEvent) {
+		if m, ok := ev.Payload.(map[string]any); ok {
+			sessionID, _ := m["sessionId"].(string)
+			protectedUserID, _ := m["protectedUserId"].(string)
+			var guardianIDs []string
+			if rawList, exists := m["guardianUserIds"].([]any); exists {
+				for _, item := range rawList {
+					if s, ok := item.(string); ok && s != "" {
+						guardianIDs = append(guardianIDs, s)
+					}
+				}
+			}
+			if len(guardianIDs) > 0 {
+				alertMsg, _ := json.Marshal(map[string]any{
+					"type":            "guardian.escalation.alert",
+					"sessionId":       sessionID,
+					"protectedUserId": protectedUserID,
+					"triggeredAtMs":   g.nowUnixMs(),
+				})
+				g.Hub.SendToUsers(guardianIDs, ws.OpcodeText, alertMsg)
+			}
+		}
+	})
 }
 
 func (g *RealtimeGateway) registerRoutes() {
@@ -418,6 +463,9 @@ func (g *RealtimeGateway) registerRoutes() {
 	g.mux.HandleFunc("/v1/realtime/pods/haptic", g.handlePodHapticOrbRelay)
 	g.mux.HandleFunc("/v1/realtime/pods/resonate", g.handleCastPodResonate)
 	g.mux.HandleFunc("/v1/realtime/pods/reap", g.handleInternalPodReaper)
+	g.mux.HandleFunc("/v1/realtime/orbit/presence", g.handleOrbitPresence)
+	g.mux.HandleFunc("/v1/realtime/orbit/opendoor/beacon", g.handleOpenDoorBeacon)
+	g.mux.HandleFunc("/v1/realtime/safety/guardian/escalate-notify", g.handleGuardianEscalateNotify)
 }
 
 func (g *RealtimeGateway) handleHealthz(w http.ResponseWriter, _ *http.Request) {
@@ -566,8 +614,14 @@ func (g *RealtimeGateway) wsWritePump(conn net.Conn, client *ws.ClientSession) {
 }
 
 type wsClientCommand struct {
-	Type   string `json:"type"`
-	CellID string `json:"cellId"`
+	Type          string `json:"type"`
+	CellID        string `json:"cellId"`
+	PeerUserID    string `json:"peerUserId"`
+	StatusBeacon  string `json:"statusBeacon"`
+	IsAudioActive bool   `json:"isAudioActive"`
+	IsMuted       bool   `json:"isMuted"`
+	IntentCode    string `json:"intentCode"`
+	EpochSlot     int64  `json:"epochSlot"`
 }
 
 func (g *RealtimeGateway) wsReadPump(conn net.Conn, rw io.Reader, client *ws.ClientSession) {
@@ -607,7 +661,9 @@ func (g *RealtimeGateway) wsReadPump(conn net.Conn, rw io.Reader, client *ws.Cli
 		case ws.OpcodeText:
 			var cmd wsClientCommand
 			if err := json.Unmarshal(payload, &cmd); err == nil {
-				if cmd.Type == "radar.subscribe" {
+				nowMs := g.nowUnixMs()
+				switch cmd.Type {
+				case "radar.subscribe":
 					if parsed, err := corecrypto.ParseHexCellID(cmd.CellID); err == nil {
 						g.Hub.UpdateSubscribedCell(client.ConnID, parsed.CellID)
 						ack, _ := json.Marshal(map[string]any{
@@ -615,6 +671,48 @@ func (g *RealtimeGateway) wsReadPump(conn net.Conn, rw io.Reader, client *ws.Cli
 							"cellId": parsed.CellID,
 						})
 						client.TryEnqueuePreEncoded(ws.EncodeServerFrame(ws.OpcodeText, ack))
+					}
+				case "orbit.presence.update":
+					state := g.Orbit.UpdatePresence(orbit.AmbientPresenceState{
+						UserID:        client.UserID,
+						StatusBeacon:  cmd.StatusBeacon,
+						SpatialCellID: cmd.CellID,
+						IsAudioActive: cmd.IsAudioActive,
+						IsMuted:       cmd.IsMuted,
+					}, nowMs)
+					ack, _ := json.Marshal(map[string]any{
+						"type":     "orbit.presence.ack",
+						"presence": state,
+					})
+					client.TryEnqueuePreEncoded(ws.EncodeServerFrame(ws.OpcodeText, ack))
+				case "orbit.presence.disarm":
+					g.Orbit.DisarmPresence(client.UserID)
+					ack, _ := json.Marshal(map[string]any{
+						"type": "orbit.presence.disarmed",
+					})
+					client.TryEnqueuePreEncoded(ws.EncodeServerFrame(ws.OpcodeText, ack))
+				case "opendoor.beacon.publish":
+					res, matched, err := g.Orbit.SubmitOpenDoorBeacon(orbit.OpenDoorSubmission{
+						UserID:        client.UserID,
+						PeerUserID:    cmd.PeerUserID,
+						IntentCode:    cmd.IntentCode,
+						SpatialCellID: cmd.CellID,
+						EpochSlot:     cmd.EpochSlot,
+					}, nowMs)
+					if err == nil {
+						if matched && res != nil {
+							matchPayload, _ := json.Marshal(map[string]any{
+								"type":  "opendoor.beacon.matched",
+								"match": res,
+							})
+							g.Hub.SendToUsers([]string{res.UserA, res.UserB}, ws.OpcodeText, matchPayload)
+						} else {
+							ack, _ := json.Marshal(map[string]any{
+								"type":   "opendoor.beacon.received",
+								"status": "pending_resonance",
+							})
+							client.TryEnqueuePreEncoded(ws.EncodeServerFrame(ws.OpcodeText, ack))
+						}
 					}
 				}
 			}
@@ -1655,4 +1753,158 @@ func newConnID() string {
 	var b [12]byte
 	_, _ = rand.Read(b[:])
 	return "ws_" + hex.EncodeToString(b[:])
+}
+
+// Phase 07: Ambient Co-Presence and Double-Blind Open Door Handlers
+
+func (g *RealtimeGateway) handleOrbitPresence(w http.ResponseWriter, r *http.Request) {
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodPost:
+		var req struct {
+			StatusBeacon  string `json:"statusBeacon"`
+			SpatialCellID string `json:"spatialCellId"`
+			IsAudioActive bool   `json:"isAudioActive"`
+			IsMuted       bool   `json:"isMuted"`
+			Disarm        bool   `json:"disarm"`
+		}
+		if err := decodeStrictJSON(r, &req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MALFORMED_JSON_PAYLOAD"})
+			return
+		}
+		if req.Disarm {
+			g.Orbit.DisarmPresence(claims.Sub)
+			writeJSON(w, http.StatusOK, map[string]any{"status": "disarmed"})
+			return
+		}
+		state := g.Orbit.UpdatePresence(orbit.AmbientPresenceState{
+			UserID:        claims.Sub,
+			StatusBeacon:  req.StatusBeacon,
+			SpatialCellID: req.SpatialCellID,
+			IsAudioActive: req.IsAudioActive,
+			IsMuted:       req.IsMuted,
+		}, nowMs)
+		writeJSON(w, http.StatusOK, map[string]any{"presence": state})
+
+	case http.MethodGet:
+		targetUserID := strings.TrimSpace(r.URL.Query().Get("targetUserId"))
+		if targetUserID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MISSING_TARGET_USER_ID"})
+			return
+		}
+		state, found := g.Orbit.GetPresence(targetUserID, claims.Sub, nowMs)
+		if !found {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "PRESENCE_UNAVAILABLE_OR_UNAUTHORIZED"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"presence": state})
+
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+	}
+}
+
+func (g *RealtimeGateway) handleOpenDoorBeacon(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+
+	var req struct {
+		PeerUserID    string `json:"peerUserId"`
+		IntentCode    string `json:"intentCode"`
+		SpatialCellID string `json:"spatialCellId"`
+		EpochSlot     int64  `json:"epochSlot"`
+	}
+	if err := decodeStrictJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MALFORMED_JSON_PAYLOAD"})
+		return
+	}
+	if req.PeerUserID == "" || req.IntentCode == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "PEER_USER_ID_AND_INTENT_REQUIRED"})
+		return
+	}
+
+	res, matched, err := g.Orbit.SubmitOpenDoorBeacon(orbit.OpenDoorSubmission{
+		UserID:        claims.Sub,
+		PeerUserID:    req.PeerUserID,
+		IntentCode:    req.IntentCode,
+		SpatialCellID: req.SpatialCellID,
+		EpochSlot:     req.EpochSlot,
+	}, nowMs)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+
+	if matched && res != nil {
+		matchPayload, _ := json.Marshal(map[string]any{
+			"type":  "opendoor.beacon.matched",
+			"match": res,
+		})
+		g.Hub.SendToUsers([]string{res.UserA, res.UserB}, ws.OpcodeText, matchPayload)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"matched": true,
+			"matchId": res.MatchID,
+		})
+		return
+	}
+
+	// Zero-leak return
+	writeJSON(w, http.StatusOK, map[string]any{
+		"matched": false,
+		"status":  "pending_resonance",
+	})
+}
+
+func (g *RealtimeGateway) handleGuardianEscalateNotify(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	// Verify internal service auth
+	internalHdr := r.Header.Get("X-Internal-Secret")
+	if internalHdr == "" || !corecrypto.ConstantTimeTokenEqual(g.Cfg.InternalServiceSecretHex, internalHdr) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "INVALID_INTERNAL_SECRET"})
+		return
+	}
+
+	var req struct {
+		SessionID       string   `json:"sessionId"`
+		ProtectedUserID string   `json:"protectedUserId"`
+		GuardianUserIDs []string `json:"guardianUserIds"`
+	}
+	if err := decodeStrictJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MALFORMED_JSON_PAYLOAD"})
+		return
+	}
+
+	nowMs := g.nowUnixMs()
+	if len(req.GuardianUserIDs) > 0 {
+		alertMsg, _ := json.Marshal(map[string]any{
+			"type":            "guardian.escalation.alert",
+			"sessionId":       req.SessionID,
+			"protectedUserId": req.ProtectedUserID,
+			"triggeredAtMs":   nowMs,
+		})
+		g.Hub.SendToUsers(req.GuardianUserIDs, ws.OpcodeText, alertMsg)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"dispatched":      true,
+		"guardianCount":   len(req.GuardianUserIDs),
+		"timestampUnixMs": nowMs,
+	})
 }

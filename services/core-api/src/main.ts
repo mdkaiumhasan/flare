@@ -75,6 +75,7 @@ export * from './common/nats-bus.service.js';
 export * from './common/telemetry.js';
 export * from './common/trace-context.js';
 export * from './modules/governance/governance.service.js';
+export * from './modules/orbits/orbits.service.js';
 export * from './modules/pods/pods.service.js';
 export * from './store/core-store.interface.js';
 export * from './store/in-memory-core.store.js';

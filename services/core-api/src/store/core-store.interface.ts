@@ -1,5 +1,10 @@
-import type { NuclearApprovalStatusCode, OrbitTierCode, StaffRoleCode } from '@flare/proto';
-import type { MerkleAuditRecord } from '@flare/shared';
+import type {
+  AlibiPersonaCode,
+  NuclearApprovalStatusCode,
+  OrbitTierCode,
+  StaffRoleCode,
+} from '@flare/proto';
+import type { MerkleAuditRecord, SafeHavenVenueRecord } from '@flare/shared';
 
 export const CORE_CONTROL_STORE = Symbol('CORE_CONTROL_STORE');
 
@@ -168,6 +173,78 @@ export interface CoreControlStore {
 
   commitPodEndgame(input: PodEndgameCommitInput): Promise<PodEndgameCommitResult>;
   listUserOrbitConnections(userId: string): Promise<readonly OrbitConnectionEntity[]>;
+
+  // Phase 07: Concentric Orbits, Safe-Haven Partner Venues & Guardian Dead-Man's Switch
+  nominateInnerOrbit(
+    callerUserId: string,
+    peerUserId: string,
+    nowUnixMs: number,
+  ): Promise<InnerOrbitNominationResult>;
+  demoteOrRemoveOrbitConnection(
+    callerUserId: string,
+    peerUserId: string,
+    mode: 'DEMOTE_TO_OUTER' | 'REMOVE',
+    nowUnixMs: number,
+  ): Promise<boolean>;
+
+  upsertSafeHavenVenue(venue: SafeHavenVenueRecord): Promise<SafeHavenVenueRecord>;
+  listSafeHavenVenues(metroCode?: string): Promise<readonly SafeHavenVenueRecord[]>;
+  getSafeHavenVenueById(venueId: string): Promise<SafeHavenVenueRecord | null>;
+  recordSafeHavenArrival(params: {
+    meetupKey: string;
+    callerUserId: string;
+    peerUserId: string;
+    venueId: string;
+    nowUnixMs: number;
+  }): Promise<SafeHavenArrivalResult>;
+
+  createGuardianSession(session: GuardianCheckinSessionEntity): Promise<GuardianCheckinSessionEntity>;
+  getGuardianSession(guardianSessionId: string): Promise<GuardianCheckinSessionEntity | null>;
+  checkinGuardianSession(
+    guardianSessionId: string,
+    userId: string,
+    nowUnixMs: number,
+  ): Promise<GuardianCheckinSessionEntity>;
+  disarmGuardianSession(
+    guardianSessionId: string,
+    userId: string,
+    nowUnixMs: number,
+  ): Promise<GuardianCheckinSessionEntity>;
+  escalateExpiredGuardianSessions(
+    nowUnixMs: number,
+  ): Promise<readonly GuardianCheckinSessionEntity[]>;
+}
+
+export type GuardianSessionStatus = 'ARMED' | 'DISARMED_SAFE' | 'ESCALATED_ALERT';
+
+export interface GuardianCheckinSessionEntity {
+  readonly guardianSessionId: string;
+  readonly userId: string;
+  readonly safeHavenVenueId: string;
+  readonly safeHavenVenueName: string;
+  readonly safeHavenCellId: string;
+  readonly guardianUserIds: readonly string[];
+  readonly status: GuardianSessionStatus;
+  readonly checkinIntervalSec: number;
+  readonly alibiPersona: AlibiPersonaCode;
+  readonly nextDeadlineUnixMs: number;
+  readonly createdAtUnixMs: number;
+  readonly lastCheckedInUnixMs: number;
+  readonly resolvedAtUnixMs: number | null;
+}
+
+export interface InnerOrbitNominationResult {
+  readonly connectionId: string;
+  readonly orbitTier: OrbitTierCode;
+  readonly promotedToInnerOrbit: boolean;
+  readonly awaitingMutualConsent: boolean;
+}
+
+export interface SafeHavenArrivalResult {
+  readonly meetupKey: string;
+  readonly bothArrived: boolean;
+  readonly promotedToOuterOrbit: boolean;
+  readonly updatedTrustAuraByUser: Readonly<Record<string, number>>;
 }
 
 export interface OrbitConnectionEntity {
@@ -177,6 +254,9 @@ export interface OrbitConnectionEntity {
   readonly orbitTier: OrbitTierCode;
   readonly originPodId: string;
   readonly mutualResonateCount: number;
+  readonly innerNominatedByA?: boolean;
+  readonly innerNominatedByB?: boolean;
+  readonly verifiedIrlMeetups?: number;
   readonly createdAtUnixMs: number;
   readonly updatedAtUnixMs: number;
 }

@@ -11,6 +11,8 @@ import { EligibilityController } from './modules/eligibility/eligibility.control
 import { EligibilityService } from './modules/eligibility/eligibility.service.js';
 import { GovernanceController } from './modules/governance/governance.controller.js';
 import { GovernanceService } from './modules/governance/governance.service.js';
+import { OrbitsController } from './modules/orbits/orbits.controller.js';
+import { OrbitsService } from './modules/orbits/orbits.service.js';
 import { PodsController } from './modules/pods/pods.controller.js';
 import { PodsService } from './modules/pods/pods.service.js';
 import { PrivacyController } from './modules/privacy/privacy.controller.js';
@@ -56,6 +58,7 @@ export class CoreApiAppModule {
         GovernanceController,
         PrivacyController,
         PodsController,
+        OrbitsController,
       ],
       providers: [
         { provide: CORE_API_CONFIG, useValue: config },
@@ -67,6 +70,7 @@ export class CoreApiAppModule {
         GovernanceService,
         PrivacyService,
         PodsService,
+        OrbitsService,
       ],
       exports: [
         CORE_CONTROL_STORE,
@@ -77,6 +81,7 @@ export class CoreApiAppModule {
         GovernanceService,
         PrivacyService,
         PodsService,
+        OrbitsService,
       ],
     };
   }

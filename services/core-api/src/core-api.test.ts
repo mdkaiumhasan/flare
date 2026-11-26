@@ -8,6 +8,7 @@ import {
 } from 'node:crypto';
 import test from 'node:test';
 import { NuclearApprovalStatus, StaffRole } from '@flare/proto';
+import { issueAttestationChallenge } from '@flare/shared';
 import {
   GovernanceService,
   NatsEventBusService,
@@ -1039,3 +1040,286 @@ test('2.X Subatomic Audit: enclave hijacking 409 block, multi-ticket Campus OTP 
     await app.close();
   }
 });
+
+test('Phase 07: Concentric Orbits, Double-Blind Open Door, Safe Haven Midpoints, and CallKit Alibi Guardian Switch', async () => {
+  const app = await createCoreApiFastifyApp({ config: TEST_CFG });
+
+  async function registerUser(name: string, suffix: string, lat: number, lng: number) {
+    const pk = createEd25519Identity();
+    const enc = createEd25519Identity();
+    const ch = (await app.inject({ method: 'POST', url: '/v1/auth/passkey/challenge' })).json();
+    const cid = `cred_${suffix}`;
+    const eid = `enclave_${suffix}`;
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/passkey/register',
+      payload: {
+        displayName: name,
+        approxLat: lat,
+        approxLng: lng,
+        challenge: ch.challenge,
+        credentialId: cid,
+        publicKeyPem: pk.publicKeyPem,
+        algorithm: 'Ed25519',
+        signatureBase64Url: pk.sign(`passkey-reg:v1:${ch.challenge}:${TEST_CFG.WEBAUTHN_RP_ID}:${cid}`),
+        deviceLabel: 'Test Phone',
+        attestation: {
+          deviceEnclaveId: eid,
+          platform: 'android_play_integrity',
+          enclavePublicKeyPem: enc.publicKeyPem,
+          enclaveSignatureBase64Url: enc.sign(`enclave:v1:${ch.challenge}:${eid}:android_play_integrity`),
+        },
+      },
+    });
+    assert.equal(res.statusCode, 201);
+    const body = res.json();
+    const token = body.accessToken as string;
+    const nowMs = Date.now();
+    const zkSig = createHmac('sha256', Buffer.from(TEST_CFG.AGE_PROVIDER_SIGNING_SECRET, 'hex'))
+      .update(`zk-age:v1:${body.user.userId}:over18=true:liveness=true:${nowMs}`, 'utf8')
+      .digest('hex');
+    await app.inject({
+      method: 'POST',
+      url: '/v1/eligibility/age-assurance',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { over18Claim: true, livenessPassed: true, issuedAtUnixMs: nowMs, providerAttestationSig: zkSig },
+    });
+    return { user: body.user, token, authHdr: `Bearer ${token}` };
+  }
+
+  try {
+    const alice = await registerUser('Alice Vance', 'alice_p7', 30.2672, -97.7431); // Austin
+    const bob = await registerUser('Bob Stone', 'bob_p7', 30.2700, -97.7400); // Austin nearby
+    const charlie = await registerUser('Charlie Day', 'charlie_p7', 30.2800, -97.7300);
+
+    // 1. Alice nominates Bob for Inner Orbit -> Creates outer connection and marks Alice's nomination pending (Double-blind: zero leak to Bob)
+    const aliceNominate = await app.inject({
+      method: 'POST',
+      url: `/v1/orbits/connections/${bob.user.userId}/nominate-inner`,
+      headers: { authorization: alice.authHdr },
+    });
+    assert.equal(aliceNominate.statusCode, 200);
+    const nomBody = aliceNominate.json();
+    assert.equal(nomBody.promotedToInnerOrbit, false);
+    assert.equal(nomBody.awaitingMutualConsent, true);
+    assert.equal(nomBody.orbitTier, 2);
+
+    // Bob inspects his graph: nomination must NOT be leaked
+    const bobGraph = await app.inject({
+      method: 'GET',
+      url: '/v1/orbits/graph',
+      headers: { authorization: bob.authHdr },
+    });
+    assert.equal(bobGraph.statusCode, 200);
+    const bobConnections = bobGraph.json().outerOrbit;
+    const aliceConnFromBob = bobConnections.find((c: any) => c.peerUserId === alice.user.userId);
+    assert.ok(aliceConnFromBob);
+    assert.equal(aliceConnFromBob.orbitTier, 2);
+    assert.equal(aliceConnFromBob.myInnerNominationActive, false, 'Double-blind guarantee: peer must not see nomination before reciprocating');
+
+    // 2. Bob independently nominates Alice -> Mutual consent triggers automatic Inner Orbit promotion
+    const bobNominate = await app.inject({
+      method: 'POST',
+      url: `/v1/orbits/connections/${alice.user.userId}/nominate-inner`,
+      headers: { authorization: bob.authHdr },
+    });
+    assert.equal(bobNominate.statusCode, 200);
+    const bobNomBody = bobNominate.json();
+    assert.equal(bobNomBody.promotedToInnerOrbit, true);
+    assert.equal(bobNomBody.awaitingMutualConsent, false);
+    assert.equal(bobNomBody.orbitTier, 3);
+
+    // 3. Safe Haven Venues & Midpoint Resolution
+    const venuesRes = await app.inject({
+      method: 'GET',
+      url: '/v1/orbits/safe-haven/venues?metroCode=austin',
+      headers: { authorization: alice.authHdr },
+    });
+    assert.equal(venuesRes.statusCode, 200);
+    const venues = venuesRes.json().venues;
+    assert.ok(venues.length > 0);
+    const austinVenue = venues[0];
+
+    const midpointRes = await app.inject({
+      method: 'POST',
+      url: '/v1/orbits/safe-haven/midpoint',
+      headers: { 'x-flare-service-token': TEST_CFG.INTERNAL_SERVICE_AUTH_SECRET },
+      payload: {
+        userAId: alice.user.userId,
+        userALat: 30.2672,
+        userALng: -97.7431,
+        userBId: bob.user.userId,
+        userBLat: 30.2700,
+        userBLng: -97.7400,
+        localHour24: 14,
+      },
+    });
+    assert.equal(midpointRes.statusCode, 200);
+    const midpointBody = midpointRes.json();
+    assert.ok(midpointBody.offerForUserA);
+    assert.ok(midpointBody.offerForUserA.venueId);
+    assert.equal(typeof midpointBody.offerForUserA.estimatedTravelMinutes, 'number');
+    assert.ok(midpointBody.causalIrlUpliftCate > 0);
+    assert.ok(midpointBody.travelAsymmetryMinutes >= 0);
+
+    // 4. Dual-Attested Physical Arrival at Safe Haven Storefront
+    const arrivalVenueId = austinVenue.venueId;
+    const snapLat = austinVenue.publicLat;
+    const snapLng = austinVenue.publicLng;
+    const meetupKey = [alice.user.userId, bob.user.userId].sort().join(':') + ':' + arrivalVenueId;
+    const arrTime = Date.now();
+    const aliceNonce = issueAttestationChallenge(TEST_CFG.ATTESTATION_CHALLENGE_SECRET, alice.user.userId, arrTime);
+    const bobNonce = issueAttestationChallenge(TEST_CFG.ATTESTATION_CHALLENGE_SECRET, bob.user.userId, arrTime + 1000);
+
+    // Alice checks in (<350m storefront snap)
+    const aliceArrival = await app.inject({
+      method: 'POST',
+      url: '/v1/orbits/safe-haven/arrive',
+      headers: { authorization: alice.authHdr },
+      payload: {
+        meetupKey,
+        venueId: arrivalVenueId,
+        peerUserId: bob.user.userId,
+        attestedLat: snapLat,
+        attestedLng: snapLng,
+        challengeNonce: aliceNonce,
+        capturedAtUnixMs: arrTime,
+      },
+    });
+    assert.equal(aliceArrival.statusCode, 200);
+    assert.equal(aliceArrival.json().bothArrived, false);
+
+    // Bob checks in at same venue within 30 minutes -> Dual attestation verified!
+    const bobArrival = await app.inject({
+      method: 'POST',
+      url: '/v1/orbits/safe-haven/arrive',
+      headers: { authorization: bob.authHdr },
+      payload: {
+        meetupKey,
+        venueId: arrivalVenueId,
+        peerUserId: alice.user.userId,
+        attestedLat: snapLat,
+        attestedLng: snapLng,
+        challengeNonce: bobNonce,
+        capturedAtUnixMs: arrTime + 1000,
+      },
+    });
+    assert.equal(bobArrival.statusCode, 200);
+    const bobArrivalBody = bobArrival.json();
+    assert.equal(bobArrivalBody.bothArrived, true);
+    assert.ok(typeof bobArrivalBody.updatedTrustAuraByUser[alice.user.userId] === 'number');
+
+    // 5. CallKit Alibi Rescue Call Dispatch
+    const alibiRes = await app.inject({
+      method: 'POST',
+      url: '/v1/orbits/safety/alibi/trigger',
+      headers: { authorization: alice.authHdr },
+      payload: {
+        persona: 1, // ALIBI_PERSONA_CONCERNED_MOM
+        delaySeconds: 15,
+      },
+    });
+    assert.equal(alibiRes.statusCode, 201);
+    const alibiBody = alibiRes.json();
+    assert.ok(alibiBody.sessionId);
+    assert.equal(alibiBody.callerDisplayLabel, 'Mom');
+    assert.equal(alibiBody.delaySeconds, 15);
+    assert.ok(alibiBody.callkitTriggerToken);
+
+    // 6. Guardian Dead-Man's Switch
+    // Attempt to arm Guardian with non-inner peer Charlie -> 403 REJECTED!
+    const badArm = await app.inject({
+      method: 'POST',
+      url: '/v1/orbits/safety/guardian/arm',
+      headers: { authorization: alice.authHdr },
+      payload: {
+        safeHavenVenueId: arrivalVenueId,
+        guardianUserIds: [charlie.user.userId],
+        checkinIntervalMinutes: 45,
+        alibiPersona: 1,
+      },
+    });
+    assert.equal(badArm.statusCode, 403);
+    assert.match(badArm.body, /GUARDIAN_MUST_BE_INNER_ORBIT_PEER/);
+
+    // Arm Guardian with verified Inner Orbit peer Bob
+    const goodArm = await app.inject({
+      method: 'POST',
+      url: '/v1/orbits/safety/guardian/arm',
+      headers: { authorization: alice.authHdr },
+      payload: {
+        safeHavenVenueId: arrivalVenueId,
+        guardianUserIds: [bob.user.userId],
+        checkinIntervalMinutes: 30,
+        alibiPersona: 1,
+      },
+    });
+    assert.equal(goodArm.statusCode, 201);
+    const session = goodArm.json();
+    assert.equal(session.status, 'ARMED');
+    assert.deepEqual(session.guardianUserIds, [bob.user.userId]);
+
+    // Check-in extends deadline
+    const checkinRes = await app.inject({
+      method: 'POST',
+      url: `/v1/orbits/safety/guardian/${session.guardianSessionId}/checkin`,
+      headers: { authorization: alice.authHdr },
+    });
+    assert.equal(checkinRes.statusCode, 200);
+    assert.equal(checkinRes.json().status, 'ARMED');
+
+    // Disarm session cleanly
+    const disarmRes = await app.inject({
+      method: 'POST',
+      url: `/v1/orbits/safety/guardian/${session.guardianSessionId}/disarm`,
+      headers: { authorization: alice.authHdr },
+    });
+    assert.equal(disarmRes.statusCode, 200);
+    assert.equal(disarmRes.json().status, 'DISARMED_SAFE');
+
+    // 7. Automatic Escalation Sweep
+    // Arm a new session with Bob as guardian
+    const sweepArm = await app.inject({
+      method: 'POST',
+      url: '/v1/orbits/safety/guardian/arm',
+      headers: { authorization: alice.authHdr },
+      payload: {
+        safeHavenVenueId: arrivalVenueId,
+        guardianUserIds: [bob.user.userId],
+        checkinIntervalMinutes: 10,
+        alibiPersona: 1,
+      },
+    });
+    assert.equal(sweepArm.statusCode, 201);
+    const sweepSession = sweepArm.json();
+
+    // Trigger escalation sweep simulate 15 minutes later (deadline exceeded)
+    const sweepRes = await app.inject({
+      method: 'POST',
+      url: '/v1/orbits/safety/guardian/evaluate-escalations',
+      headers: { 'x-flare-service-token': TEST_CFG.INTERNAL_SERVICE_AUTH_SECRET },
+      payload: {
+        overrideNowUnixMs: Date.now() + 15 * 60 * 1000,
+      },
+    });
+    assert.equal(sweepRes.statusCode, 200);
+    const sweepBody = sweepRes.json();
+    assert.ok(sweepBody.escalatedCount >= 1);
+    const escalated = sweepBody.alerts.find((s: any) => s.guardianSessionId === sweepSession.guardianSessionId);
+    assert.ok(escalated);
+    assert.ok(escalated.rescueCallSessionId);
+
+    // 8. Demote connection back to OUTER_ORBIT via /manage
+    const demoteRes = await app.inject({
+      method: 'POST',
+      url: `/v1/orbits/connections/${bob.user.userId}/manage`,
+      headers: { authorization: alice.authHdr },
+      payload: { mode: 'DEMOTE_TO_OUTER' },
+    });
+    assert.equal(demoteRes.statusCode, 200);
+    assert.equal(demoteRes.json().updated, true);
+  } finally {
+    await app.close();
+  }
+});
+
