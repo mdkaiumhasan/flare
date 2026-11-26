@@ -160,7 +160,12 @@ export class SovereignOverwatchShell {
   }
 
   public getNuclearBarState(): NuclearBarState {
-    const list = Array.from(this.pendingDirectives.values());
+    const now = Date.now();
+    const list = Array.from(this.pendingDirectives.values()).filter(
+      (d) =>
+        d.status === NuclearApprovalStatus.NUCLEAR_APPROVAL_STATUS_PENDING_SECOND_KEY &&
+        d.expiresAtUnixMs > now,
+    );
     const canCosign = this.staffSession !== null &&
       (this.staffSession.role === StaffRole.STAFF_ROLE_FOUNDER_SOVEREIGN ||
        this.staffSession.role === StaffRole.STAFF_ROLE_SRE_OPS);
@@ -193,7 +198,7 @@ export class SovereignOverwatchShell {
       category: 'system',
       execute: (ctx) => {
         ctx.toggleTheme();
-        return { success: true, message: `Switched theme to ${ctx.themeMode}` };
+        return { success: true, message: `Switched theme to ${this.currentTheme}` };
       },
     });
 

@@ -497,12 +497,56 @@ export class PostgresCoreStore implements CoreControlStore {
         receipt.userId,
       ]);
       await client.query(
+        `UPDATE core.guardian_checkin_sessions
+         SET guardian_user_ids = array_remove(guardian_user_ids, $1::uuid)
+         WHERE $1::uuid = ANY(guardian_user_ids)`,
+        [receipt.userId],
+      );
+      await client.query(
         `DELETE FROM core.safe_haven_irl_arrivals WHERE user_a_id = $1 OR user_b_id = $1`,
         [receipt.userId],
       );
-      await client.query(`UPDATE core.webauthn_passkeys SET is_revoked = TRUE WHERE user_id = $1`, [
+      await client.query(
+        `UPDATE core.device_attestations SET user_id = NULL WHERE user_id = $1 AND is_hardware_banned = FALSE`,
+        [receipt.userId],
+      );
+      await client.query(
+        `DELETE FROM core.cosmic_glitches WHERE user_a_id = $1 OR user_b_id = $1`,
+        [receipt.userId],
+      );
+      await client.query(`DELETE FROM core.city_showdown_votes WHERE user_id = $1`, [
         receipt.userId,
       ]);
+      await client.query(
+        `UPDATE core.constellation_memory_vault
+         SET is_crypto_shredded = TRUE, shredded_at = to_timestamp($2 / 1000.0),
+             encrypted_payload_b64 = '', auth_tag_hex = '', venue_name = NULL
+         WHERE (user_id = $1 OR peer_user_id = $1) AND is_crypto_shredded = FALSE`,
+        [receipt.userId, receipt.executedAtUnixMs],
+      );
+      await client.query(`DELETE FROM core.ephemeral_pod_passes WHERE issuer_user_id = $1`, [
+        receipt.userId,
+      ]);
+      await client.query(
+        `UPDATE core.ephemeral_pod_passes SET redeemed_by_user_id = NULL WHERE redeemed_by_user_id = $1`,
+        [receipt.userId],
+      );
+      await client.query(`DELETE FROM core.venue_checkins WHERE user_id = $1::text`, [
+        receipt.userId,
+      ]);
+      await client.query(`DELETE FROM core.flare_plus_subscriptions WHERE user_id = $1::text`, [
+        receipt.userId,
+      ]);
+      await client.query(
+        `UPDATE core.partner_orgs
+         SET billing_email = '[SHREDDED]', stripe_customer_id = NULL, is_verified = FALSE
+         WHERE owner_user_id = $1::text`,
+        [receipt.userId],
+      );
+      await client.query(
+        `UPDATE core.webauthn_passkeys SET is_revoked = TRUE, device_label = '[SHREDDED]' WHERE user_id = $1`,
+        [receipt.userId],
+      );
       await client.query(`UPDATE core.auth_sessions SET is_revoked = TRUE WHERE user_id = $1`, [
         receipt.userId,
       ]);

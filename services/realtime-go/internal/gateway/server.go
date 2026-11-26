@@ -246,6 +246,9 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 				g.Vortex.PurgeShreddedUser(userID)
 				g.Hsge.PurgeShreddedUser(userID)
 				g.Pods.PurgeShreddedUser(userID, nowMs)
+				if g.Orbit != nil {
+					g.Orbit.PurgeShreddedUser(userID)
+				}
 				g.Metrics.ShredPurges.Add(1)
 			}
 		}
@@ -312,19 +315,24 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 
 	g.Nats.Subscribe("flare.orbit.sparks.minted", func(ev cache.NatsEvent) {
 		nowMs := g.nowUnixMs()
+		type sparkPair struct {
+			UserAID   string `json:"userAId"`
+			UserBID   string `json:"userBId"`
+			OrbitTier int32  `json:"orbitTier"`
+		}
 		var body struct {
-			MutualSparkPairs []struct {
-				UserAID string `json:"userAId"`
-				UserBID string `json:"userBId"`
-			} `json:"mutualSparkPairs"`
+			MutualSparkPairs []sparkPair `json:"mutualSparkPairs"`
+			Sparks           []sparkPair `json:"sparks"`
 		}
 		if raw, err := json.Marshal(ev.Payload); err == nil {
 			_ = json.Unmarshal(raw, &body)
 		}
-		for _, pair := range body.MutualSparkPairs {
+		allPairs := append(body.MutualSparkPairs, body.Sparks...)
+		for _, pair := range allPairs {
 			if pair.UserAID == "" || pair.UserBID == "" || pair.UserAID == pair.UserBID {
 				continue
 			}
+			resolvedTier := contracts.OrbitTier(pair.OrbitTier)
 			for _, ab := range [2][2]string{{pair.UserAID, pair.UserBID}, {pair.UserBID, pair.UserAID}} {
 				cur, ok := g.Hsge.Monolith.GetUserFeatures(ab[0])
 				if !ok {
@@ -333,12 +341,19 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 				if cur.OrbitPeers == nil {
 					cur.OrbitPeers = make(map[string]contracts.OrbitTier)
 				}
-				if cur.OrbitPeers[ab[1]] == contracts.ORBIT_TIER_OUTER_ORBIT || cur.OrbitPeers[ab[1]] == contracts.ORBIT_TIER_INNER_ORBIT {
+				if resolvedTier >= contracts.ORBIT_TIER_OUTER_ORBIT {
+					cur.OrbitPeers[ab[1]] = resolvedTier
+				} else if cur.OrbitPeers[ab[1]] == contracts.ORBIT_TIER_OUTER_ORBIT || cur.OrbitPeers[ab[1]] == contracts.ORBIT_TIER_INNER_ORBIT {
 					cur.OrbitPeers[ab[1]] = contracts.ORBIT_TIER_INNER_ORBIT
+					resolvedTier = contracts.ORBIT_TIER_INNER_ORBIT
 				} else {
 					cur.OrbitPeers[ab[1]] = contracts.ORBIT_TIER_OUTER_ORBIT
+					resolvedTier = contracts.ORBIT_TIER_OUTER_ORBIT
 				}
 				g.Hsge.Monolith.UpsertUserFeatures(cur, nowMs)
+			}
+			if g.Orbit != nil && resolvedTier >= contracts.ORBIT_TIER_OUTER_ORBIT {
+				g.Orbit.SetCachedTier(pair.UserAID, pair.UserBID, resolvedTier)
 			}
 		}
 	})
@@ -418,12 +433,21 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 		}
 	})
 
-	g.Nats.Subscribe("flare.guardian.escalation", func(ev cache.NatsEvent) {
+	handleGuardianEvent := func(ev cache.NatsEvent) {
 		if m, ok := ev.Payload.(map[string]any); ok {
-			sessionID, _ := m["sessionId"].(string)
+			sessionID, _ := m["guardianSessionId"].(string)
+			if sessionID == "" {
+				sessionID, _ = m["sessionId"].(string)
+			}
 			protectedUserID, _ := m["protectedUserId"].(string)
+			protectedDisplayName, _ := m["protectedDisplayName"].(string)
+			safeHavenVenueID, _ := m["safeHavenVenueId"].(string)
+			safeHavenVenueName, _ := m["safeHavenVenueName"].(string)
+			safeHavenCellID, _ := m["safeHavenCellId"].(string)
 			var guardianIDs []string
-			if rawList, exists := m["guardianUserIds"].([]any); exists {
+			if strList, exists := m["guardianUserIds"].([]string); exists {
+				guardianIDs = append(guardianIDs, strList...)
+			} else if rawList, exists := m["guardianUserIds"].([]any); exists {
 				for _, item := range rawList {
 					if s, ok := item.(string); ok && s != "" {
 						guardianIDs = append(guardianIDs, s)
@@ -432,15 +456,22 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 			}
 			if len(guardianIDs) > 0 {
 				alertMsg, _ := json.Marshal(map[string]any{
-					"type":            "guardian.escalation.alert",
-					"sessionId":       sessionID,
-					"protectedUserId": protectedUserID,
-					"triggeredAtMs":   g.nowUnixMs(),
+					"type":                 "guardian.escalation.alert",
+					"sessionId":            sessionID,
+					"guardianSessionId":    sessionID,
+					"protectedUserId":      protectedUserID,
+					"protectedDisplayName": protectedDisplayName,
+					"safeHavenVenueId":     safeHavenVenueID,
+					"safeHavenVenueName":   safeHavenVenueName,
+					"safeHavenCellId":      safeHavenCellID,
+					"triggeredAtMs":        g.nowUnixMs(),
 				})
 				g.Hub.SendToUsers(guardianIDs, ws.OpcodeText, alertMsg)
 			}
 		}
-	})
+	}
+	g.Nats.Subscribe("flare.guardian.escalation", handleGuardianEvent)
+	g.Nats.Subscribe("flare.safety.guardian.escalated", handleGuardianEvent)
 }
 
 func (g *RealtimeGateway) registerRoutes() {
@@ -1874,9 +1905,9 @@ func (g *RealtimeGateway) handleGuardianEscalateNotify(w http.ResponseWriter, r 
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
 		return
 	}
-	// Verify internal service auth
-	internalHdr := r.Header.Get("X-Internal-Secret")
-	if internalHdr == "" || !corecrypto.ConstantTimeTokenEqual(g.Cfg.InternalServiceSecretHex, internalHdr) {
+	// Verify internal service auth (supports both x-flare-service-token and legacy X-Internal-Secret)
+	internalHdr := strings.TrimSpace(r.Header.Get("X-Internal-Secret"))
+	if !g.verifyInternalServiceHeader(r) && (internalHdr == "" || !corecrypto.ConstantTimeTokenEqual(g.Cfg.InternalServiceSecretHex, internalHdr)) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "INVALID_INTERNAL_SECRET"})
 		return
 	}

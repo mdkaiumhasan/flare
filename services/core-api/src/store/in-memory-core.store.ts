@@ -357,6 +357,62 @@ export class InMemoryCoreStore implements CoreControlStore {
         this.safeHavenArrivals.delete(mKey);
       }
     }
+    for (const [enclaveId, dev] of this.devices.entries()) {
+      if (dev.userId === user.userId && !dev.isHardwareBanned) {
+        this.devices.set(enclaveId, Object.freeze({ ...dev, userId: null }));
+      }
+    }
+    for (const [gid, glitch] of this.cosmicGlitches.entries()) {
+      if (glitch.userAId === user.userId || glitch.userBId === user.userId) {
+        this.cosmicGlitches.delete(gid);
+      }
+    }
+    for (const [vKey, vote] of this.cityShowdownVotes.entries()) {
+      if (vote.userId === user.userId) {
+        this.cityShowdownVotes.delete(vKey);
+      }
+    }
+    for (const [mid, mem] of this.constellationMemories.entries()) {
+      if ((mem.userId === user.userId || mem.peerUserId === user.userId) && !mem.isCryptoShredded) {
+        this.constellationMemories.set(
+          mid,
+          Object.freeze({
+            ...mem,
+            venueName: null,
+            encryptedPayloadB64: '',
+            authTagHex: '',
+            isCryptoShredded: true,
+            shreddedAtUnixMs: receipt.executedAtUnixMs,
+          }),
+        );
+      }
+    }
+    for (const [hash, pass] of this.podPasses.entries()) {
+      if (pass.issuerUserId === user.userId) {
+        this.podPasses.delete(hash);
+      } else if (pass.redeemedByUserId === user.userId) {
+        this.podPasses.set(hash, Object.freeze({ ...pass, redeemedByUserId: null }));
+      }
+    }
+    for (const [cid, chk] of this.venueCheckins.entries()) {
+      if (chk.userId === user.userId) {
+        this.venueCheckins.delete(cid);
+      }
+    }
+    this.subscriptions.delete(user.userId);
+    for (const [oid, org] of this.partnerOrgs.entries()) {
+      if (org.ownerUserId === user.userId) {
+        this.partnerOrgs.set(
+          oid,
+          Object.freeze({
+            ...org,
+            billingEmail: '[SHREDDED]',
+            stripeCustomerId: null,
+            isVerified: false,
+          }),
+        );
+      }
+    }
     await this.revokeAllUserPasskeys(user.userId);
     await this.revokeAllUserSessions(user.userId);
 
@@ -985,9 +1041,10 @@ export class InMemoryCoreStore implements CoreControlStore {
   async shredConstellationMemories(userId: string, nowUnixMs: number): Promise<number> {
     let count = 0;
     for (const [id, m] of this.constellationMemories.entries()) {
-      if (m.userId === userId && !m.isCryptoShredded) {
+      if ((m.userId === userId || m.peerUserId === userId) && !m.isCryptoShredded) {
         const shredded: ConstellationMemoryEntity = Object.freeze({
           ...m,
+          venueName: null,
           isCryptoShredded: true,
           shreddedAtUnixMs: nowUnixMs,
           encryptedPayloadB64: '',

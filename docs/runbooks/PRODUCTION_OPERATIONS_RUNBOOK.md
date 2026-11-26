@@ -12,10 +12,10 @@ FLARE is an enterprise-grade real-time human synchronicity social media platform
 
 ### Core Service Components
 - Realtime Gateway (Go / RFC 6455): Port 4100, Handles 50,000+ concurrent WebSocket connections per cluster.
-- Core Business API (NestJS 11 / Fastify 5): Port 3000, WebAuthn Passkeys, ZK Age Assurance, Dunbar Orbits & FinOps.
+- Core Business API (NestJS 11 / Fastify 5): Port 4000, WebAuthn Passkeys, ZK Age Assurance, Dunbar Orbits & FinOps.
 - Invisible AI Worker (Fastify 5 / Connect gRPC): Port 4200, 4-Modal Human State Tensor, Safety Shield & Voice Alibi.
-- Sovereign Command Center (Next.js / Radix): Port 3100, 13 Mission-Critical Overwatch Modules & Two-Key Nuclear Bar.
-- Flagship Consumer Web & Mobile: Next.js 15 Web, Expo Skia 120fps Mobile Radar, iOS App Clip (<15MB) & Dynamic Island.
+- Sovereign Command Center (Next.js / Radix): Port 3001, 13 Mission-Critical Overwatch Modules & Two-Key Nuclear Bar.
+- Flagship Consumer Web & Mobile: Port 3000 Next.js 15 Web, Expo Skia 120fps Mobile Radar, iOS App Clip (<15MB) & Dynamic Island.
 
 ### Service Level Agreements (SLAs)
 - 9:09 PM Showdown Tsunami Collision Latency: p99 < 2.50s (2500ms)
@@ -79,10 +79,10 @@ All sovereign actions that affect production availability or security parameters
 
 When an authenticated user requests permanent erasure under California CCPA or Canadian PIPEDA regulations:
 
-1. Request Received: POST /v1/governance/privacy/shred with active session token.
+1. Request Received: POST /v1/privacy/crypto-shred with active session token.
 2. Master Key Erasure: The unique master key salt deriving the user's AES-256-GCM memory vault is permanently overwritten with random cryptographic noise.
 3. Ciphertext Destruction: Constellation memory vault ciphertext and authentication tags are zeroed in PostgreSQL.
-4. Broadcast Event: NATS publishes flare.governance.shred.executed; Realtime Go and AI Worker immediately purge in-memory caches.
+4. Broadcast Event: NATS publishes flare.privacy.user.shredded; Realtime Go and AI Worker immediately purge in-memory caches.
 5. Signed Receipt: System returns a SHA-256 cryptographically signed receipt containing the exact timestamp of irrecoverable erasure.
 
 ---

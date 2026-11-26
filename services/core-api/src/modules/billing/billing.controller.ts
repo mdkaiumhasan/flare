@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Headers } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Body, Headers } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
 import { BillingService } from './billing.service.js';
@@ -36,16 +36,19 @@ export class BillingController {
     @Headers('stripe-signature') stripeSigHeader: string | undefined,
     @Body() body: unknown,
   ) {
-    const parsed = WebhookSchema.parse(body);
+    const parsed = WebhookSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
     this.billingService.verifyStripeWebhookSignature(
       stripeSigHeader,
-      parsed.eventId,
-      parsed.eventType,
+      parsed.data.eventId,
+      parsed.data.eventType,
     );
     return this.billingService.handleStripeWebhook(
-      parsed.eventId,
-      parsed.eventType,
-      parsed.payload,
+      parsed.data.eventId,
+      parsed.data.eventType,
+      parsed.data.payload,
     );
   }
 
@@ -64,20 +67,23 @@ export class BillingController {
     @Body() body: unknown,
   ) {
     this.billingService.verifyInternalServiceToken(serviceToken);
-    const parsed = DirectActivateSchema.parse(body);
-    let targetUserId = parsed.userId;
+    const parsed = DirectActivateSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+    let targetUserId = parsed.data.userId;
     if (!targetUserId && authHeader) {
       const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
       targetUserId = claims.sub;
     }
     if (!targetUserId) {
-      targetUserId = 'missing';
+      throw new BadRequestException('MISSING_TARGET_USER_ID');
     }
     return this.billingService.activateSubscriptionDirectly(
       targetUserId,
-      parsed.tier,
-      parsed.stripeSubId ?? null,
-      parsed.durationDays,
+      parsed.data.tier,
+      parsed.data.stripeSubId ?? null,
+      parsed.data.durationDays,
     );
   }
 }

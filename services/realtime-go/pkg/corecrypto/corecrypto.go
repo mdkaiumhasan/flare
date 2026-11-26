@@ -378,6 +378,9 @@ func OpenConstellationEnvelope(kmsMasterKeyHex string, env EncryptedConstellatio
 	if err != nil {
 		return "", err
 	}
+	if len(keyIv) != 12 || len(keyTag) != 16 {
+		return "", errors.New("invalid key IV or auth tag byte length")
+	}
 
 	keyBlock, err := aes.NewCipher(masterKey)
 	if err != nil {
@@ -403,6 +406,9 @@ func OpenConstellationEnvelope(kmsMasterKeyHex string, env EncryptedConstellatio
 	dataTag, err := hex.DecodeString(env.AuthTagHex)
 	if err != nil {
 		return "", err
+	}
+	if len(dataIv) != 12 || len(dataTag) != 16 {
+		return "", errors.New("invalid data IV or auth tag byte length")
 	}
 	dataBlock, err := aes.NewCipher(dek)
 	if err != nil {

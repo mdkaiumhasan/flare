@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Headers, Param, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Body, Headers, Param, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
 import { PartnersService } from './partners.service.js';
@@ -17,7 +17,7 @@ const CreateVenueSchema = z.object({
   lng: z.number().min(-180).max(180),
   category: z.string().optional(),
   cpaBidCents: z.number().int().min(300).max(1000).optional(),
-  dailyBudgetCents: z.number().int().min(100).optional(),
+  dailyBudgetCents: z.number().int().min(300).optional(),
 });
 
 const UpdateCpaBidSchema = z.object({
@@ -51,6 +51,14 @@ const RecordFinOpsSchema = z.object({
   memberCount: z.number().int().min(1).max(10).default(5),
 });
 
+function parseOrBadRequest<T>(schema: z.ZodType<T>, body: unknown): T {
+  const res = schema.safeParse(body);
+  if (!res.success) {
+    throw new BadRequestException(res.error.flatten());
+  }
+  return res.data;
+}
+
 @Controller('v1/partners')
 export class PartnersController {
   constructor(
@@ -64,7 +72,7 @@ export class PartnersController {
     @Body() body: unknown,
   ) {
     const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
-    const parsed = CreateOrgSchema.parse(body);
+    const parsed = parseOrBadRequest(CreateOrgSchema, body);
     return this.partnersService.createPartnerOrg({
       ownerUserId: claims.sub,
       ...parsed,
@@ -77,7 +85,7 @@ export class PartnersController {
     @Body() body: unknown,
   ) {
     const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
-    const parsed = CreateVenueSchema.parse(body);
+    const parsed = parseOrBadRequest(CreateVenueSchema, body);
     return this.partnersService.createVenue({
       callerUserId: claims.sub,
       ...parsed,
@@ -106,7 +114,7 @@ export class PartnersController {
     @Body() body: unknown,
   ) {
     const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
-    const parsed = UpdateCpaBidSchema.parse(body);
+    const parsed = parseOrBadRequest(UpdateCpaBidSchema, body);
     return this.partnersService.updateCpaBid(venueId, parsed.bidCents, claims.sub);
   }
 
@@ -117,7 +125,7 @@ export class PartnersController {
     @Body() body: unknown,
   ) {
     const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
-    const parsed = CheckinSchema.parse(body);
+    const parsed = parseOrBadRequest(CheckinSchema, body);
     return this.partnersService.initiateCheckin({
       venueId,
       userId: claims.sub,
@@ -134,12 +142,12 @@ export class PartnersController {
     @Param('checkinId') checkinId: string,
     @Body() body: unknown,
   ) {
-    const parsed = VenueAttestSchema.parse(body);
     let callerUserId: string | undefined;
     if (authHeader) {
       const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
       callerUserId = claims.sub;
     }
+    const parsed = parseOrBadRequest(VenueAttestSchema, body);
     return this.partnersService.attestVenueCheckin({
       checkinId,
       venueAttestedAtUnixMs: parsed.venueAttestedAtUnixMs,
@@ -154,7 +162,7 @@ export class PartnersController {
     @Body() body: unknown,
   ) {
     const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
-    const parsed = SponsorShowdownSchema.parse(body);
+    const parsed = parseOrBadRequest(SponsorShowdownSchema, body);
     return this.partnersService.createSponsoredShowdown({
       callerUserId: claims.sub,
       ...parsed,
@@ -167,7 +175,7 @@ export class PartnersController {
     @Body() body: unknown,
   ) {
     this.partnersService.verifyInternalServiceToken(serviceToken);
-    const parsed = RecordFinOpsSchema.parse(body);
+    const parsed = parseOrBadRequest(RecordFinOpsSchema, body);
     return this.partnersService.recordPodFinOps(parsed);
   }
 

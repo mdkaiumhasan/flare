@@ -98,11 +98,27 @@ func NewAmbientOrbitEngine(
 	if nats != nil {
 		nats.Subscribe("flare.orbit.tier.updated", func(ev cache.NatsEvent) {
 			if payloadMap, ok := ev.Payload.(map[string]any); ok {
-				userA, _ := payloadMap["userA"].(string)
-				userB, _ := payloadMap["userB"].(string)
-				tierFloat, _ := payloadMap["tier"].(float64)
-				tier := contracts.OrbitTier(int32(tierFloat))
-				engine.SetCachedTier(userA, userB, tier)
+				userA, _ := payloadMap["userAId"].(string)
+				if userA == "" {
+					userA, _ = payloadMap["userA"].(string)
+				}
+				userB, _ := payloadMap["userBId"].(string)
+				if userB == "" {
+					userB, _ = payloadMap["userB"].(string)
+				}
+				var tierVal int32
+				if tf, ok := payloadMap["orbitTier"].(float64); ok {
+					tierVal = int32(tf)
+				} else if ti, ok := payloadMap["orbitTier"].(int32); ok {
+					tierVal = ti
+				} else if ti, ok := payloadMap["orbitTier"].(int); ok {
+					tierVal = int32(ti)
+				} else if tf, ok := payloadMap["tier"].(float64); ok {
+					tierVal = int32(tf)
+				}
+				if userA != "" && userB != "" {
+					engine.SetCachedTier(userA, userB, contracts.OrbitTier(tierVal))
+				}
 			}
 		})
 	}
@@ -197,6 +213,20 @@ func (e *AmbientOrbitEngine) DisarmPresence(userID string) {
 	e.l2.Delete(key)
 }
 
+// PurgeShreddedUser wipes all ephemeral presence and cached peer tiers on CCPA/PIPEDA crypto-shredding.
+func (e *AmbientOrbitEngine) PurgeShreddedUser(userID string) {
+	if userID == "" {
+		return
+	}
+	e.DisarmPresence(userID)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.peerTierCache, userID)
+	for _, peers := range e.peerTierCache {
+		delete(peers, userID)
+	}
+}
+
 // SubmitOpenDoorBeacon handles zero-leak double-blind beacon matching.
 // Returns (result, matched=true) if both peers independently opened the door during this epoch.
 // Returns (nil, matched=false) if only one peer submitted; zero unilateral confirmation is returned.
@@ -235,6 +265,7 @@ func (e *AmbientOrbitEngine) SubmitOpenDoorBeacon(sub OpenDoorSubmission, nowUni
 	// Beacon key is indexed purely by epoch and blinded token to prevent peer discovery
 	beaconKey := fmt.Sprintf("opendoor:%d:%s", sub.EpochSlot, sub.BlindedHmac)
 
+	e.mu.Lock()
 	// Check if peer has already submitted for this exact epoch and blind HMAC
 	existingVal, exists := e.l2.Get(beaconKey, nowUnixMs)
 	if exists {
@@ -242,6 +273,7 @@ func (e *AmbientOrbitEngine) SubmitOpenDoorBeacon(sub OpenDoorSubmission, nowUni
 		if ok && existingSub.UserID != sub.UserID {
 			// Double-blind resonance match achieved!
 			e.l2.Delete(beaconKey) // Ephemeral consumption: single-use resonance
+			e.mu.Unlock()
 
 			matchBytes := make([]byte, 16)
 			_, _ = rand.Read(matchBytes)
@@ -268,5 +300,6 @@ func (e *AmbientOrbitEngine) SubmitOpenDoorBeacon(sub OpenDoorSubmission, nowUni
 
 	// Peer has not yet submitted or same user resubmitted: store beacon silently
 	e.l2.SetEx(beaconKey, sub, ttlMs, nowUnixMs)
+	e.mu.Unlock()
 	return nil, false, nil
 }

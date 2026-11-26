@@ -243,7 +243,8 @@ export class FlareWebRouter {
     if (!venue) {
       throw new Error(`Venue not found: ${venueId}`);
     }
-    if (callerUserId && venue.ownerUserId !== callerUserId) {
+    const effectiveCaller = callerUserId !== undefined ? callerUserId : this.session?.userId;
+    if (!effectiveCaller || venue.ownerUserId !== effectiveCaller) {
       throw new Error('FORBIDDEN_TENANT_ACCESS');
     }
     const updated: PartnerPortalVenueView = {

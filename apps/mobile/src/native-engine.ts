@@ -20,6 +20,7 @@ import {
 import {
   latLngToHexCell,
   hexKRing,
+  fuzzCoordinates,
   hexCellBoundaryVertices,
   encodeClientHapticBinaryFrame,
   decodeClientHapticBinaryFrame,
@@ -58,9 +59,10 @@ export class MobileSkiaRadarController {
 
   public updatePosition(lat: number, lng: number): MobileRadarState {
     const t0 = performance.now();
-    this.currentLat = lat;
-    this.currentLng = lng;
-    const cell = latLngToHexCell(lat, lng, 9);
+    const fuzzed = fuzzCoordinates(lat, lng, 120);
+    this.currentLat = fuzzed.fuzzedLat;
+    this.currentLng = fuzzed.fuzzedLng;
+    const cell = latLngToHexCell(this.currentLat, this.currentLng, 9);
     const ring = hexKRing(cell, 1);
     const shaderTheme = resolveSemanticTheme(this.themeMode, 'consumer');
     const measuredRenderPrepMs = Math.round((performance.now() - t0) * 1000) / 1000;
@@ -98,6 +100,9 @@ export class MobileVisionCameraController {
     coreMlScore: number,
     nowMs: number = Date.now(),
     enclaveSecretHex?: string,
+    userId = 'usr_mobile_local',
+    modelVersion = 'coreml-nsfw-v4',
+    inferenceLatencyMs = 3.2,
   ): CameraCaptureProof {
     const isFresh = nowMs - captureTimestampMs <= 10_000 && captureTimestampMs <= nowMs;
     const safeScore = Number.isFinite(coreMlScore) && coreMlScore >= 0 && coreMlScore < 0.15;
@@ -106,7 +111,10 @@ export class MobileVisionCameraController {
     let enclaveShieldToken: string | undefined;
     if (passesCoreMlShield && enclaveSecretHex && /^[0-9a-fA-F]{64,}$/.test(enclaveSecretHex)) {
       enclaveShieldToken = createHmac('sha256', Buffer.from(enclaveSecretHex, 'hex'))
-        .update(`coreml:v1:${frameSha256}:${captureTimestampMs}:${coreMlScore.toFixed(4)}`, 'utf8')
+        .update(
+          `nsfw-shield:v1:${userId}:${frameSha256}:${modelVersion}:${coreMlScore.toFixed(4)}:${inferenceLatencyMs.toFixed(2)}:${captureTimestampMs}`,
+          'utf8',
+        )
         .digest('hex');
     }
 
@@ -220,10 +228,11 @@ export class MobileCallKitAlibiController {
     callUuid: string,
     userId: string,
     persona: AlibiPersonaCode,
-    issuedAtUnixMs: number,
+    expiresAtUnixMs: number,
+    delaySeconds = 10,
   ): string {
     return createHmac('sha256', Buffer.from(signingSecretHex, 'hex'))
-      .update(`alibi:callkit:v1:${callUuid}:${userId}:${persona}:${issuedAtUnixMs}`, 'utf8')
+      .update(`alibi-callkit:v1:${callUuid}:${userId}:${persona}:${delaySeconds}:${expiresAtUnixMs}`, 'utf8')
       .digest('hex');
   }
 
@@ -233,10 +242,14 @@ export class MobileCallKitAlibiController {
     userId: string;
     persona: AlibiPersonaCode;
     issuedAtUnixMs: number;
+    expiresAtUnixMs?: number;
+    delaySeconds?: number;
     signatureHex: string;
     nowUnixMs?: number;
   }): IncomingCallKitAlibiDescriptor {
     const now = params.nowUnixMs ?? Date.now();
+    const expiresAt = params.expiresAtUnixMs ?? params.issuedAtUnixMs;
+    const delaySec = params.delaySeconds ?? 10;
     if (Math.abs(now - params.issuedAtUnixMs) > 120_000 || !/^[0-9a-fA-F]{64}$/.test(params.signatureHex)) {
       throw new Error('INVALID_OR_EXPIRED_ALIBI_CALLKIT_TOKEN');
     }
@@ -245,7 +258,8 @@ export class MobileCallKitAlibiController {
       params.callUuid,
       params.userId,
       params.persona,
-      params.issuedAtUnixMs,
+      expiresAt,
+      delaySec,
     );
     const a = Buffer.from(params.signatureHex.toLowerCase(), 'hex');
     const b = Buffer.from(expected, 'hex');

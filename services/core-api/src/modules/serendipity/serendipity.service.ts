@@ -45,6 +45,8 @@ interface BeaconCacheEntry {
 export class SerendipityService {
   // In-memory 12h beacon cache for real-time crossing detection
   private readonly recentBeaconsByToken = new Map<string, BeaconCacheEntry[]>();
+  private readonly consumedGlitchNonces = new Map<string, number>();
+  private static readonly MAX_BEACON_TOKENS = 4_096;
 
   constructor(
     @Inject(CORE_CONTROL_STORE) private readonly store: CoreControlStore,
@@ -75,6 +77,14 @@ export class SerendipityService {
     if (!nonceValid) {
       throw new ForbiddenException('INVALID_OR_EXPIRED_ATTESTATION_CHALLENGE');
     }
+    if (this.consumedGlitchNonces.has(params.challengeNonce)) {
+      throw new ConflictException('CHALLENGE_NONCE_ALREADY_CONSUMED');
+    }
+    if (this.consumedGlitchNonces.size >= SerendipityService.MAX_BEACON_TOKENS) {
+      const oldest = this.consumedGlitchNonces.keys().next().value;
+      if (oldest) this.consumedGlitchNonces.delete(oldest);
+    }
+    this.consumedGlitchNonces.set(params.challengeNonce, nowMs);
 
     const epochSlot = deriveGlitchEpochSlot(nowMs);
     const cell = computeGlitchCell(params.lat, params.lng);
@@ -92,13 +102,18 @@ export class SerendipityService {
       recordedAtUnixMs: nowMs,
     };
 
-    const existingList = this.recentBeaconsByToken.get(token) ?? [];
+    const existingList = (this.recentBeaconsByToken.get(token) ?? []).filter(
+      (b) => b.epochSlot === epochSlot,
+    );
     let discoveredGlitch: CosmicGlitchEntity | null = null;
 
     // Check for prior visitors in this micro-hex in this 12h epoch
     for (const prior of existingList) {
       if (prior.userId !== params.userId && prior.epochSlot === epochSlot) {
-        const [uA, uB] = prior.userId < params.userId ? [prior.userId, params.userId] : [params.userId, prior.userId];
+        const [uA, uB] =
+          prior.userId.toLowerCase() < params.userId.toLowerCase()
+            ? [prior.userId, params.userId]
+            : [params.userId, prior.userId];
         const glitchId = `glitch:${token.slice(0, 16)}:${uA}:${uB}`;
         const timeDelta = Math.abs(nowMs - prior.recordedAtUnixMs);
 
@@ -114,7 +129,6 @@ export class SerendipityService {
 
         discoveredGlitch = await this.store.recordCosmicGlitch(entity);
 
-        // Publish NATS event
         await this.natsBus.publish(
           'flare.orbit.glitch.discovered',
           randomUUID(),
@@ -134,6 +148,10 @@ export class SerendipityService {
       }
     }
 
+    if (this.recentBeaconsByToken.size >= SerendipityService.MAX_BEACON_TOKENS && !this.recentBeaconsByToken.has(token)) {
+      const oldestToken = this.recentBeaconsByToken.keys().next().value;
+      if (oldestToken) this.recentBeaconsByToken.delete(oldestToken);
+    }
     existingList.push(entry);
     this.recentBeaconsByToken.set(token, existingList);
 
@@ -185,14 +203,26 @@ export class SerendipityService {
     selectedChoice: 'A' | 'B',
   ): Promise<{ showdown: CityShowdownSessionEntity; goldenBalanceScore: number }> {
     const nowMs = Date.now();
-    const result = await this.store.castCityShowdownVote({
-      voteId: randomUUID(),
-      showdownId,
-      userId,
-      districtId,
-      selectedChoice,
-      nowUnixMs: nowMs,
-    });
+    let result: { showdown: CityShowdownSessionEntity; goldenBalanceScore: number };
+    try {
+      result = await this.store.castCityShowdownVote({
+        voteId: randomUUID(),
+        showdownId,
+        userId,
+        districtId,
+        selectedChoice,
+        nowUnixMs: nowMs,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('SHOWDOWN_NOT_FOUND')) {
+        throw new NotFoundException('SHOWDOWN_NOT_FOUND');
+      }
+      if (msg.includes('ALREADY_VOTED') || msg.includes('uq_showdown_user_vote')) {
+        throw new ConflictException('ALREADY_VOTED');
+      }
+      throw err;
+    }
 
     await this.natsBus.publish(
       'flare.showdown.countdown',
@@ -229,8 +259,12 @@ export class SerendipityService {
     const memoryId = `mem_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const nowMs = Date.now();
 
-    // User's secret salt is derived per-user
-    const userSalt = `user_salt_${userId}`;
+    // Derive per-user vault key using the user's shreddable wrappedUserMasterDek
+    const owner = await this.store.getUserById(userId);
+    if (!owner || owner.isCryptoShredded) {
+      throw new ForbiddenException('USER_CRYPTO_SHREDDED_OR_NOT_FOUND');
+    }
+    const userSalt = `${userId}:${owner.wrappedUserMasterDek}`;
     const sealed = sealConstellationMemory(
       this.config.CONSTELLATION_KMS_MASTER_KEY,
       userSalt,

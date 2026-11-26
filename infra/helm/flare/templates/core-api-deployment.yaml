@@ -17,7 +17,7 @@ spec:
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/path: "/metrics"
-        prometheus.io/port: "3000"
+        prometheus.io/port: "4000"
     spec:
       nodeSelector:
         kubernetes.io/arch: arm64
@@ -27,12 +27,14 @@ spec:
           imagePullPolicy: {{ .Values.global.imagePullPolicy }}
           ports:
             - name: http
-              containerPort: 3000
+              containerPort: 4000
           env:
             - name: NODE_ENV
               value: "production"
-            - name: PORT
-              value: "3000"
+            - name: CORE_API_PORT
+              value: "4000"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.global.otelExporterEndpoint | quote }}
           resources:
             {{- toYaml .Values.coreApi.resources | nindent 12 }}
           readinessProbe:

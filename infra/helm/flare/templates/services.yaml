@@ -5,8 +5,8 @@ metadata:
 spec:
   type: ClusterIP
   ports:
-    - port: 3000
-      targetPort: 3000
+    - port: 4000
+      targetPort: 4000
       protocol: TCP
       name: http
   selector:
@@ -39,3 +39,31 @@ spec:
       name: http
   selector:
     app.kubernetes.io/name: flare-ai-worker
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flare-web
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3000
+      targetPort: 3000
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: flare-web
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flare-command-center
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3001
+      targetPort: 3001
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: flare-command-center
