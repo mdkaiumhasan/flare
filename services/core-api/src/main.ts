@@ -9,6 +9,7 @@ import type { IncomingMessage } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { CoreApiAppModule, type CoreApiModuleOptions } from './app.module.js';
 import { loadCoreApiConfig, parseCorsAllowedOrigins } from './common/config.js';
+import { TelemetryService } from './common/telemetry.js';
 import { createTraceparent, parseTraceparent } from './common/trace-context.js';
 
 export async function createCoreApiFastifyApp(
@@ -37,15 +38,34 @@ export async function createCoreApiFastifyApp(
     credentials: true,
   });
 
-  // W3C Trace Context propagation (OpenTelemetry wire-compatible).
-  // Full OpenTelemetry SDK + OTLP exporter is wired in Phase 12.
-  app
-    .getHttpAdapter()
-    .getInstance()
-    .addHook('onRequest', async (request, reply) => {
-      const incoming = parseTraceparent(request.headers['traceparent']);
-      reply.header('traceparent', createTraceparent(incoming?.traceId, incoming?.flags ?? '01'));
-    });
+  // W3C Trace Context propagation + Phase 12 OTLP span recorder
+  const telemetry = app.get(TelemetryService);
+  const fastify = app.getHttpAdapter().getInstance();
+  fastify.addHook('onRequest', async (request, reply) => {
+    const incoming = parseTraceparent(request.headers['traceparent']);
+    const outbound = createTraceparent(incoming?.traceId, incoming?.flags ?? '01');
+    (request as unknown as Record<string, unknown>)['__flareTraceStartMs'] = performance.now();
+    (request as unknown as Record<string, unknown>)['__flareInboundParentSpan'] = incoming?.spanId ?? null;
+    (request as unknown as Record<string, unknown>)['__flareOutboundTrace'] = outbound;
+    reply.header('traceparent', outbound);
+  });
+
+  fastify.addHook('onResponse', async (request, reply) => {
+    const meta = request as unknown as Record<string, unknown>;
+    const startMs = typeof meta['__flareTraceStartMs'] === 'number' ? meta['__flareTraceStartMs'] : performance.now();
+    const outbound = typeof meta['__flareOutboundTrace'] === 'string' ? parseTraceparent(meta['__flareOutboundTrace']) : null;
+    if (outbound) {
+      telemetry.recordOtlpSpan({
+        traceId: outbound.traceId,
+        spanId: outbound.spanId,
+        parentSpanId: typeof meta['__flareInboundParentSpan'] === 'string' ? meta['__flareInboundParentSpan'] : null,
+        operationName: `${request.method} ${request.url.split('?')[0]}`,
+        statusCode: reply.statusCode,
+        durationMs: Math.round((performance.now() - startMs) * 1000) / 1000,
+        startedAtUnixMs: Date.now(),
+      });
+    }
+  });
 
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
@@ -74,8 +94,10 @@ export * from './common/config.js';
 export * from './common/nats-bus.service.js';
 export * from './common/telemetry.js';
 export * from './common/trace-context.js';
+export * from './modules/billing/billing.service.js';
 export * from './modules/governance/governance.service.js';
 export * from './modules/orbits/orbits.service.js';
+export * from './modules/partners/partners.service.js';
 export * from './modules/pods/pods.service.js';
 export * from './store/core-store.interface.js';
 export * from './store/in-memory-core.store.js';

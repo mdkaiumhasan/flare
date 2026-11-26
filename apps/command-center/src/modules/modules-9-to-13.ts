@@ -201,7 +201,9 @@ export class MerkleAuditVerifierController {
       genesisHash: first ? first.entryHash : '',
       latestHash: last ? last.entryHash : '',
       verifiedAtUnixMs: Date.now(),
-      tamperingDetectedAtSequence: res.valid ? null : res.tamperedIndex + 1,
+      tamperingDetectedAtSequence: res.valid
+        ? null
+        : (records[res.tamperedIndex]?.sequence ?? res.tamperedIndex + 1),
     };
   }
 }

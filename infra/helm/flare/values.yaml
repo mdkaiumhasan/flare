@@ -1,0 +1,84 @@
+global:
+  environment: production
+  imageRegistry: "ghcr.io/mdkaiumhasan/flare"
+  imagePullPolicy: IfNotPresent
+  otelExporterEndpoint: "http://otel-collector.monitoring.svc.cluster.local:4318"
+  nodeSelector:
+    kubernetes.io/arch: arm64
+
+coreApi:
+  replicaCount: 6
+  image:
+    repository: "ghcr.io/mdkaiumhasan/flare/core-api"
+    tag: "latest"
+  resources:
+    limits:
+      cpu: "2000m"
+      memory: "4096Mi"
+    requests:
+      cpu: "500m"
+      memory: "1024Mi"
+  hpa:
+    minReplicas: 6
+    maxReplicas: 30
+    targetCPUUtilizationPercentage: 65
+
+realtimeGo:
+  replicaCount: 12
+  image:
+    repository: "ghcr.io/mdkaiumhasan/flare/realtime-go"
+    tag: "latest"
+  resources:
+    limits:
+      cpu: "4000m"
+      memory: "8192Mi"
+    requests:
+      cpu: "1000m"
+      memory: "2048Mi"
+  hpa:
+    minReplicas: 12
+    maxReplicas: 60
+    targetCPUUtilizationPercentage: 60
+
+aiWorker:
+  replicaCount: 4
+  image:
+    repository: "ghcr.io/mdkaiumhasan/flare/ai-worker"
+    tag: "latest"
+  resources:
+    limits:
+      cpu: "4000m"
+      memory: "8192Mi"
+    requests:
+      cpu: "1000m"
+      memory: "2048Mi"
+  hpa:
+    minReplicas: 4
+    maxReplicas: 20
+    targetCPUUtilizationPercentage: 70
+
+commandCenter:
+  replicaCount: 2
+  image:
+    repository: "ghcr.io/mdkaiumhasan/flare/command-center"
+    tag: "latest"
+  resources:
+    limits:
+      cpu: "1000m"
+      memory: "2048Mi"
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+
+web:
+  replicaCount: 6
+  image:
+    repository: "ghcr.io/mdkaiumhasan/flare/web"
+    tag: "latest"
+  resources:
+    limits:
+      cpu: "1000m"
+      memory: "2048Mi"
+    requests:
+      cpu: "250m"
+      memory: "512Mi"

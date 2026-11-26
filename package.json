@@ -13,7 +13,8 @@
     "packages/ui-tokens",
     "services/core-api",
     "services/ai-worker",
-    "apps/*"
+    "apps/*",
+    "packages/launch-seal"
   ],
   "scripts": {
     "build": "npm run proto:gen && npm run build --workspaces --if-present",

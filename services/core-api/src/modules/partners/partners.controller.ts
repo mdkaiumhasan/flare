@@ -59,15 +59,29 @@ export class PartnersController {
   ) {}
 
   @Post('orgs')
-  async createOrg(@Body() body: unknown) {
+  async createOrg(
+    @Headers('authorization') authHeader: string,
+    @Body() body: unknown,
+  ) {
+    const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
     const parsed = CreateOrgSchema.parse(body);
-    return this.partnersService.createPartnerOrg(parsed);
+    return this.partnersService.createPartnerOrg({
+      ownerUserId: claims.sub,
+      ...parsed,
+    });
   }
 
   @Post('venues')
-  async createVenue(@Body() body: unknown) {
+  async createVenue(
+    @Headers('authorization') authHeader: string,
+    @Body() body: unknown,
+  ) {
+    const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
     const parsed = CreateVenueSchema.parse(body);
-    return this.partnersService.createVenue(parsed);
+    return this.partnersService.createVenue({
+      callerUserId: claims.sub,
+      ...parsed,
+    });
   }
 
   @Get('venues')
@@ -76,13 +90,24 @@ export class PartnersController {
     return this.partnersService.listVenuesByMetro(metroCode);
   }
 
+  @Get('venues/:venueId/pacing')
+  async getVenuePacing(
+    @Headers('authorization') authHeader: string,
+    @Param('venueId') venueId: string,
+  ) {
+    const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
+    return this.partnersService.getVenuePacing(venueId, claims.sub);
+  }
+
   @Post('venues/:venueId/cpa-bid')
   async updateCpaBid(
+    @Headers('authorization') authHeader: string,
     @Param('venueId') venueId: string,
     @Body() body: unknown,
   ) {
+    const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
     const parsed = UpdateCpaBidSchema.parse(body);
-    return this.partnersService.updateCpaBid(venueId, parsed.bidCents);
+    return this.partnersService.updateCpaBid(venueId, parsed.bidCents, claims.sub);
   }
 
   @Post('venues/:venueId/checkin')
@@ -104,28 +129,65 @@ export class PartnersController {
 
   @Post('checkins/:checkinId/attest')
   async attestCheckin(
+    @Headers('authorization') authHeader: string | undefined,
+    @Headers('x-flare-venue-sig') venueTerminalSig: string | undefined,
     @Param('checkinId') checkinId: string,
     @Body() body: unknown,
   ) {
     const parsed = VenueAttestSchema.parse(body);
-    return this.partnersService.attestVenueCheckin(checkinId, parsed.venueAttestedAtUnixMs);
+    let callerUserId: string | undefined;
+    if (authHeader) {
+      const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
+      callerUserId = claims.sub;
+    }
+    return this.partnersService.attestVenueCheckin({
+      checkinId,
+      venueAttestedAtUnixMs: parsed.venueAttestedAtUnixMs,
+      callerUserId,
+      venueTerminalSig,
+    });
   }
 
   @Post('showdowns/sponsor')
-  async sponsorShowdown(@Body() body: unknown) {
+  async sponsorShowdown(
+    @Headers('authorization') authHeader: string,
+    @Body() body: unknown,
+  ) {
+    const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
     const parsed = SponsorShowdownSchema.parse(body);
-    return this.partnersService.createSponsoredShowdown(parsed);
+    return this.partnersService.createSponsoredShowdown({
+      callerUserId: claims.sub,
+      ...parsed,
+    });
   }
 
   @Post('finops/record')
-  async recordFinOps(@Body() body: unknown) {
+  async recordFinOps(
+    @Headers('x-flare-service-token') serviceToken: string | undefined,
+    @Body() body: unknown,
+  ) {
+    this.partnersService.verifyInternalServiceToken(serviceToken);
     const parsed = RecordFinOpsSchema.parse(body);
     return this.partnersService.recordPodFinOps(parsed);
   }
 
   @Get('finops/metro')
-  async getMetroFinOps(@Query('metroCode') metroCode: string) {
-    if (!metroCode) return { metroCode: '', podCount: 0, totalRevenueCents: 0, totalCostCents: 0, netMarginCents: 0, avgMarginPerPodCents: 0, marginPercentage: 0 };
+  async getMetroFinOps(
+    @Headers('x-flare-service-token') serviceToken: string | undefined,
+    @Query('metroCode') metroCode: string,
+  ) {
+    this.partnersService.verifyInternalServiceToken(serviceToken);
+    if (!metroCode) {
+      return {
+        metroCode: '',
+        podCount: 0,
+        totalRevenueCents: 0,
+        totalCostCents: 0,
+        netMarginCents: 0,
+        avgMarginPerPodCents: 0,
+        marginPercentage: 0,
+      };
+    }
     return this.partnersService.getMetroFinOpsSnapshot(metroCode);
   }
 }

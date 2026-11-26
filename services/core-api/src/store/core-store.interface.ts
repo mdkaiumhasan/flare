@@ -239,10 +239,19 @@ export interface CoreControlStore {
   chargeVenueCpa(venueId: string, amountCents: number): Promise<PartnerVenueEntity>;
 
   recordVenueCheckin(checkin: VenueCheckinEntity): Promise<VenueCheckinEntity>;
-  attestVenueCheckin(checkinId: string, venueAttestedAtUnixMs: number): Promise<VenueCheckinEntity>;
+  attestVenueCheckin(
+    checkinId: string,
+    params: {
+      venueAttestedAtUnixMs: number;
+      isDualAttested: boolean;
+      cpaChargedCents: number;
+      fraudFlags: readonly string[];
+    },
+  ): Promise<VenueCheckinEntity>;
   getVenueCheckin(checkinId: string): Promise<VenueCheckinEntity | null>;
   listVenueCheckins(venueId: string, limit?: number): Promise<readonly VenueCheckinEntity[]>;
 
+  claimBillingWebhookEvent(eventId: string, eventType: string, nowUnixMs: number): Promise<boolean>;
   upsertSubscription(sub: FlarePlusSubscriptionEntity): Promise<FlarePlusSubscriptionEntity>;
   getSubscriptionByUser(userId: string): Promise<FlarePlusSubscriptionEntity | null>;
   cancelSubscription(userId: string, cancelledAtUnixMs: number): Promise<FlarePlusSubscriptionEntity>;
@@ -258,6 +267,7 @@ export interface CoreControlStore {
 
 export interface PartnerOrgEntity {
   readonly orgId: string;
+  readonly ownerUserId: string;
   readonly orgName: string;
   readonly billingEmail: string;
   readonly stripeCustomerId: string | null;

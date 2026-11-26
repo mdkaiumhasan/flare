@@ -87,6 +87,7 @@ export class InMemoryCoreStore implements CoreControlStore {
   private readonly subscriptions = new Map<string, FlarePlusSubscriptionEntity>();
   private readonly sponsoredShowdowns = new Map<string, SponsoredShowdownEntity>();
   private readonly finOpsSummaries = new Map<string, FinOpsPodSummaryEntity>();
+  private readonly claimedWebhookEvents = new Map<string, { eventType: string; processedAt: number }>();
 
   constructor() {
     for (const seed of DEFAULT_NORTH_AMERICA_SAFE_HAVENS) {
@@ -1117,10 +1118,24 @@ export class InMemoryCoreStore implements CoreControlStore {
     return frozen;
   }
 
-  async attestVenueCheckin(checkinId: string, venueAttestedAtUnixMs: number): Promise<VenueCheckinEntity> {
+  async attestVenueCheckin(
+    checkinId: string,
+    params: {
+      venueAttestedAtUnixMs: number;
+      isDualAttested: boolean;
+      cpaChargedCents: number;
+      fraudFlags: readonly string[];
+    },
+  ): Promise<VenueCheckinEntity> {
     const c = this.venueCheckins.get(checkinId);
     if (!c) throw new Error(`CHECKIN_NOT_FOUND:${checkinId}`);
-    const updated = Object.freeze({ ...c, venueAttestedAtUnixMs, isDualAttested: true });
+    const updated = Object.freeze({
+      ...c,
+      venueAttestedAtUnixMs: params.venueAttestedAtUnixMs,
+      isDualAttested: params.isDualAttested,
+      cpaChargedCents: params.cpaChargedCents,
+      fraudFlags: Object.freeze([...params.fraudFlags]),
+    });
     this.venueCheckins.set(checkinId, updated);
     return updated;
   }
@@ -1134,6 +1149,16 @@ export class InMemoryCoreStore implements CoreControlStore {
       .filter(c => c.venueId === venueId)
       .sort((a, b) => b.createdAtUnixMs - a.createdAtUnixMs)
       .slice(0, limit);
+  }
+
+  async claimBillingWebhookEvent(eventId: string, eventType: string, nowUnixMs: number): Promise<boolean> {
+    if (this.claimedWebhookEvents.has(eventId)) return false;
+    if (this.claimedWebhookEvents.size >= 50_000) {
+      const oldestKey = this.claimedWebhookEvents.keys().next().value;
+      if (oldestKey) this.claimedWebhookEvents.delete(oldestKey);
+    }
+    this.claimedWebhookEvents.set(eventId, { eventType, processedAt: nowUnixMs });
+    return true;
   }
 
   async upsertSubscription(sub: FlarePlusSubscriptionEntity): Promise<FlarePlusSubscriptionEntity> {

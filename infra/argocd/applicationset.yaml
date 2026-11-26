@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: flare-multi-region
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - cluster: us-east-1
+            url: https://flare-prod-us-east-1.eks.amazonaws.com
+            metroGroup: east
+          - cluster: us-west-2
+            url: https://flare-prod-us-west-2.eks.amazonaws.com
+            metroGroup: west
+  template:
+    metadata:
+      name: 'flare-{{cluster}}'
+    spec:
+      project: default
+      source:
+        repoURL: 'https://github.com/mdkaiumhasan/flare.git'
+        targetRevision: main
+        path: infra/helm/flare
+        helm:
+          valueFiles:
+            - values.yaml
+      destination:
+        server: '{{url}}'
+        namespace: flare-prod
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

@@ -4,17 +4,16 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   validateCpaBid,
   validateDualAttestation,
   calculateBudgetPacing,
   calculatePodUnitEconomics,
   estimatePodComputeCost,
-  estimateFlarePlusProRata,
   aggregateMetroFinOps,
-  type PodRevenueBreakdown,
   type PodUnitEconomics,
 } from '@flare/shared';
 import type { CoreApiConfig } from '../../common/config.js';
@@ -31,6 +30,16 @@ import {
 } from '../../store/core-store.interface.js';
 import { CORE_API_CONFIG } from '../auth/auth.service.js';
 
+export function signVenueTerminalAttestation(
+  secretHex: string,
+  checkinId: string,
+  venueAttestedAtUnixMs: number,
+): string {
+  return createHmac('sha256', Buffer.from(secretHex, 'hex'))
+    .update(`venue-attest:v1:${checkinId}:${venueAttestedAtUnixMs}`, 'utf8')
+    .digest('hex');
+}
+
 @Injectable()
 export class PartnersService {
   constructor(
@@ -40,12 +49,41 @@ export class PartnersService {
     private readonly natsBus: NatsEventBusService,
   ) {}
 
+  verifyInternalServiceToken(tokenHeader: string | undefined): void {
+    if (!tokenHeader) {
+      throw new UnauthorizedException('UNAUTHORIZED_INTERNAL_SERVICE');
+    }
+    const a = Buffer.from(tokenHeader, 'utf8');
+    const b = Buffer.from(this.config.INTERNAL_SERVICE_AUTH_SECRET, 'utf8');
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      throw new UnauthorizedException('UNAUTHORIZED_INTERNAL_SERVICE');
+    }
+  }
+
+  private async assertOrgOwner(orgId: string, callerUserId: string): Promise<PartnerOrgEntity> {
+    const org = await this.store.getPartnerOrg(orgId);
+    if (!org) throw new NotFoundException('PARTNER_ORG_NOT_FOUND');
+    if (org.ownerUserId !== callerUserId) {
+      throw new ForbiddenException('FORBIDDEN_TENANT_ACCESS');
+    }
+    return org;
+  }
+
+  private async assertVenueOwner(venueId: string, callerUserId: string): Promise<PartnerVenueEntity> {
+    const venue = await this.store.getPartnerVenue(venueId);
+    if (!venue) throw new NotFoundException('VENUE_NOT_FOUND');
+    await this.assertOrgOwner(venue.orgId, callerUserId);
+    return venue;
+  }
+
   async createPartnerOrg(input: {
+    ownerUserId: string;
     orgName: string;
     billingEmail: string;
   }): Promise<PartnerOrgEntity> {
     const org: PartnerOrgEntity = {
       orgId: `org_${randomUUID()}`,
+      ownerUserId: input.ownerUserId,
       orgName: input.orgName,
       billingEmail: input.billingEmail,
       stripeCustomerId: null,
@@ -58,6 +96,7 @@ export class PartnersService {
   }
 
   async createVenue(input: {
+    callerUserId: string;
     orgId: string;
     venueName: string;
     metroCode: string;
@@ -68,8 +107,7 @@ export class PartnersService {
     cpaBidCents?: number;
     dailyBudgetCents?: number;
   }): Promise<PartnerVenueEntity> {
-    const org = await this.store.getPartnerOrg(input.orgId);
-    if (!org) throw new NotFoundException('PARTNER_ORG_NOT_FOUND');
+    await this.assertOrgOwner(input.orgId, input.callerUserId);
 
     const bidCents = input.cpaBidCents ?? 500;
     if (bidCents < 300 || bidCents > 1000) throw new BadRequestException('CPA_BID_OUT_OF_RANGE');
@@ -99,7 +137,22 @@ export class PartnersService {
     return this.store.listPartnerVenuesByMetro(metroCode);
   }
 
-  async updateCpaBid(venueId: string, bidCents: number): Promise<PartnerVenueEntity> {
+  async getVenuePacing(venueId: string, callerUserId: string) {
+    const venue = await this.assertVenueOwner(venueId, callerUserId);
+    const now = new Date();
+    return calculateBudgetPacing(
+      venue.dailyBudgetCents,
+      venue.dailySpentCents,
+      now.getUTCHours(),
+    );
+  }
+
+  async updateCpaBid(
+    venueId: string,
+    bidCents: number,
+    callerUserId: string,
+  ): Promise<PartnerVenueEntity> {
+    await this.assertVenueOwner(venueId, callerUserId);
     if (bidCents < 300 || bidCents > 1000) throw new BadRequestException('CPA_BID_OUT_OF_RANGE');
     return this.store.updateVenueCpaBid(venueId, bidCents);
   }
@@ -134,41 +187,76 @@ export class PartnersService {
     return created;
   }
 
-  async attestVenueCheckin(checkinId: string, venueAttestedAtUnixMs: number): Promise<VenueCheckinEntity> {
-    const checkin = await this.store.getVenueCheckin(checkinId);
+  async attestVenueCheckin(params: {
+    checkinId: string;
+    venueAttestedAtUnixMs: number;
+    callerUserId?: string;
+    venueTerminalSig?: string;
+  }): Promise<VenueCheckinEntity> {
+    const checkin = await this.store.getVenueCheckin(params.checkinId);
     if (!checkin) throw new NotFoundException('CHECKIN_NOT_FOUND');
     if (checkin.isDualAttested) throw new BadRequestException('ALREADY_DUAL_ATTESTED');
 
     const venue = await this.store.getPartnerVenue(checkin.venueId);
     if (!venue) throw new NotFoundException('VENUE_NOT_FOUND');
 
-    // Validate dual attestation anti-fraud
+    // Verify either cryptographic Venue Terminal HMAC or authenticated Org Owner session
+    let terminalAuthorized = false;
+    if (params.venueTerminalSig && /^[0-9a-fA-F]{64}$/.test(params.venueTerminalSig)) {
+      const expectedHex = signVenueTerminalAttestation(
+        this.config.ATTESTATION_CHALLENGE_SECRET,
+        params.checkinId,
+        params.venueAttestedAtUnixMs,
+      );
+      const a = Buffer.from(params.venueTerminalSig.toLowerCase(), 'hex');
+      const b = Buffer.from(expectedHex, 'hex');
+      if (a.length === b.length && timingSafeEqual(a, b)) {
+        terminalAuthorized = true;
+      }
+    }
+
+    if (!terminalAuthorized) {
+      if (!params.callerUserId) {
+        throw new UnauthorizedException('VENUE_ATTESTATION_AUTH_REQUIRED');
+      }
+      if (params.callerUserId === checkin.userId) {
+        throw new ForbiddenException('PATRON_SELF_ATTESTATION_FORBIDDEN');
+      }
+      await this.assertOrgOwner(venue.orgId, params.callerUserId);
+    }
+
     const attestResult = validateDualAttestation({
-      checkinId,
+      checkinId: params.checkinId,
       venueId: checkin.venueId,
       userId: checkin.userId,
       userAttestedAtUnixMs: checkin.userAttestedAtUnixMs,
-      venueAttestedAtUnixMs,
+      venueAttestedAtUnixMs: params.venueAttestedAtUnixMs,
       checkinMethod: checkin.checkinMethod,
       secretHex: this.config.ATTESTATION_CHALLENGE_SECRET,
     });
 
     if (!attestResult.isDualAttested) {
-      // Record fraud flags but still save the attestation
-      const updated = await this.store.attestVenueCheckin(checkinId, venueAttestedAtUnixMs);
+      const flagged = await this.store.attestVenueCheckin(params.checkinId, {
+        venueAttestedAtUnixMs: params.venueAttestedAtUnixMs,
+        isDualAttested: false,
+        cpaChargedCents: 0,
+        fraudFlags: attestResult.fraudFlags,
+      });
       this.telemetry.increment('partners_checkin_fraud_flags_total');
-      return { ...updated, fraudFlags: attestResult.fraudFlags, isDualAttested: false };
+      return flagged;
     }
 
-    // Validate CPA budget
     const todayStr = new Date().toISOString().slice(0, 10);
-    const bidResult = validateCpaBid({
-      venueId: venue.venueId,
-      bidCents: venue.cpaBidCents,
-      dailyBudgetCents: venue.dailyBudgetCents,
-      dailySpentCents: venue.dailySpentCents,
-      budgetResetDate: venue.budgetResetDate,
-    }, todayStr);
+    const bidResult = validateCpaBid(
+      {
+        venueId: venue.venueId,
+        bidCents: venue.cpaBidCents,
+        dailyBudgetCents: venue.dailyBudgetCents,
+        dailySpentCents: venue.dailySpentCents,
+        budgetResetDate: venue.budgetResetDate,
+      },
+      todayStr,
+    );
 
     let cpaCharged = 0;
     if (bidResult.isValid) {
@@ -176,28 +264,38 @@ export class PartnersService {
       await this.store.chargeVenueCpa(venue.venueId, cpaCharged);
     }
 
-    const updated = await this.store.attestVenueCheckin(checkinId, venueAttestedAtUnixMs);
-    const nowMs = Date.now();
-    this.natsBus.publish('flare.partners.checkin.dual_attested', randomUUID(), {
-      checkinId,
-      venueId: checkin.venueId,
-      userId: checkin.userId,
+    const updated = await this.store.attestVenueCheckin(params.checkinId, {
+      venueAttestedAtUnixMs: params.venueAttestedAtUnixMs,
+      isDualAttested: true,
       cpaChargedCents: cpaCharged,
-    }, nowMs);
+      fraudFlags: [],
+    });
+    const nowMs = Date.now();
+    this.natsBus.publish(
+      'flare.partners.checkin.dual_attested',
+      randomUUID(),
+      {
+        checkinId: params.checkinId,
+        venueId: checkin.venueId,
+        userId: checkin.userId,
+        cpaChargedCents: cpaCharged,
+      },
+      nowMs,
+    );
     this.telemetry.increment('partners_checkins_dual_attested_total');
 
-    return { ...updated, cpaChargedCents: cpaCharged };
+    return updated;
   }
 
   async createSponsoredShowdown(input: {
+    callerUserId: string;
     showdownId: string;
     sponsorOrgId: string;
     sponsorBranding: string;
     cpaPerVoteCents: number;
     totalBudgetCents: number;
   }): Promise<SponsoredShowdownEntity> {
-    const org = await this.store.getPartnerOrg(input.sponsorOrgId);
-    if (!org) throw new NotFoundException('PARTNER_ORG_NOT_FOUND');
+    await this.assertOrgOwner(input.sponsorOrgId, input.callerUserId);
     if (input.cpaPerVoteCents < 0 || input.cpaPerVoteCents > 50) {
       throw new BadRequestException('CPA_PER_VOTE_OUT_OF_RANGE');
     }
@@ -231,7 +329,11 @@ export class PartnersService {
     const economics = calculatePodUnitEconomics(
       input.podId,
       input.metroCode,
-      { cpaCheckinRevenueCents: input.cpaCheckinRevenue, flarePlusProRataCents: input.flarePlusRevenue, sponsoredShowdownCents: input.showdownRevenue },
+      {
+        cpaCheckinRevenueCents: input.cpaCheckinRevenue,
+        flarePlusProRataCents: input.flarePlusRevenue,
+        sponsoredShowdownCents: input.showdownRevenue,
+      },
       costs,
     );
 
@@ -260,12 +362,21 @@ export class PartnersService {
     const podEconomics: PodUnitEconomics[] = snapshots.map(s => ({
       podId: s.podId,
       metroCode: s.metroCode,
-      revenue: { cpaCheckinRevenueCents: s.cpaCheckinRevenue, flarePlusProRataCents: s.flarePlusRevenue, sponsoredShowdownCents: s.showdownRevenue },
-      costs: { computeCostCents: s.computeCost, livekitSfuCostCents: s.livekitCost, aiInferenceCostCents: s.aiInferenceCost },
+      revenue: {
+        cpaCheckinRevenueCents: s.cpaCheckinRevenue,
+        flarePlusProRataCents: s.flarePlusRevenue,
+        sponsoredShowdownCents: s.showdownRevenue,
+      },
+      costs: {
+        computeCostCents: s.computeCost,
+        livekitSfuCostCents: s.livekitCost,
+        aiInferenceCostCents: s.aiInferenceCost,
+      },
       totalRevenueCents: s.totalRevenueCents,
       totalCostCents: s.totalCostCents,
       netMarginCents: s.netMarginCents,
-      marginPercentage: s.totalRevenueCents > 0 ? Math.round((s.netMarginCents / s.totalRevenueCents) * 10000) / 100 : 0,
+      marginPercentage:
+        s.totalRevenueCents > 0 ? Math.round((s.netMarginCents / s.totalRevenueCents) * 10000) / 100 : 0,
       isMarginPositive: s.netMarginCents > 0,
     }));
     return aggregateMetroFinOps(metroCode, podEconomics);

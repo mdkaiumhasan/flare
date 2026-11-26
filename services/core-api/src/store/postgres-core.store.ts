@@ -1694,22 +1694,23 @@ export class PostgresCoreStore implements CoreControlStore {
 
   async createPartnerOrg(org: PartnerOrgEntity): Promise<PartnerOrgEntity> {
     await this.pool.query(
-      `INSERT INTO core.partner_orgs (org_id, org_name, billing_email, stripe_customer_id, is_verified, created_at)
-       VALUES ($1,$2,$3,$4,$5,to_timestamp($6/1000.0))`,
-      [org.orgId, org.orgName, org.billingEmail, org.stripeCustomerId, org.isVerified, org.createdAtUnixMs],
+      `INSERT INTO core.partner_orgs (org_id, owner_user_id, org_name, billing_email, stripe_customer_id, is_verified, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,to_timestamp($7/1000.0))`,
+      [org.orgId, org.ownerUserId, org.orgName, org.billingEmail, org.stripeCustomerId, org.isVerified, org.createdAtUnixMs],
     );
     return org;
   }
 
   async getPartnerOrg(orgId: string): Promise<PartnerOrgEntity | null> {
     const res = await this.pool.query(
-      `SELECT org_id, org_name, billing_email, stripe_customer_id, is_verified,
+      `SELECT org_id, owner_user_id, org_name, billing_email, stripe_customer_id, is_verified,
               EXTRACT(EPOCH FROM created_at)*1000 AS created_ms
        FROM core.partner_orgs WHERE org_id=$1`, [orgId]);
     const r = res.rows[0];
     if (!r) return null;
     return {
       orgId: String(r['org_id']),
+      ownerUserId: String(r['owner_user_id']),
       orgName: String(r['org_name']),
       billingEmail: String(r['billing_email']),
       stripeCustomerId: r['stripe_customer_id'] ? String(r['stripe_customer_id']) : null,
@@ -1793,11 +1794,21 @@ export class PostgresCoreStore implements CoreControlStore {
     return checkin;
   }
 
-  async attestVenueCheckin(checkinId: string, venueAttestedAtUnixMs: number): Promise<VenueCheckinEntity> {
+  async attestVenueCheckin(
+    checkinId: string,
+    params: {
+      venueAttestedAtUnixMs: number;
+      isDualAttested: boolean;
+      cpaChargedCents: number;
+      fraudFlags: readonly string[];
+    },
+  ): Promise<VenueCheckinEntity> {
     const res = await this.pool.query(
-      `UPDATE core.venue_checkins SET venue_attested_at=$2, is_dual_attested=TRUE WHERE checkin_id=$1
+      `UPDATE core.venue_checkins
+       SET venue_attested_at=$2, is_dual_attested=$3, cpa_charged_cents=$4, fraud_flags=$5
+       WHERE checkin_id=$1
        RETURNING checkin_id, venue_id, user_id, pod_id, checkin_method, user_attested_at, venue_attested_at, is_dual_attested, cpa_charged_cents, fraud_flags, EXTRACT(EPOCH FROM created_at)*1000 AS created_ms`,
-      [checkinId, venueAttestedAtUnixMs]);
+      [checkinId, params.venueAttestedAtUnixMs, params.isDualAttested, params.cpaChargedCents, params.fraudFlags]);
     const r = res.rows[0];
     if (!r) throw new Error(`CHECKIN_NOT_FOUND:${checkinId}`);
     return this.mapCheckinRow(r);
@@ -1833,6 +1844,17 @@ export class PostgresCoreStore implements CoreControlStore {
       fraudFlags: Array.isArray(r['fraud_flags']) ? (r['fraud_flags'] as string[]) : [],
       createdAtUnixMs: Number(r['created_ms']),
     };
+  }
+
+  async claimBillingWebhookEvent(eventId: string, eventType: string, nowUnixMs: number): Promise<boolean> {
+    const res = await this.pool.query(
+      `INSERT INTO core.billing_webhook_events (event_id, event_type, processed_at)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (event_id) DO NOTHING
+       RETURNING event_id`,
+      [eventId, eventType, nowUnixMs],
+    );
+    return (res.rowCount ?? 0) > 0;
   }
 
   async upsertSubscription(sub: FlarePlusSubscriptionEntity): Promise<FlarePlusSubscriptionEntity> {

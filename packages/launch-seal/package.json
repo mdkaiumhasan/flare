@@ -1,0 +1,29 @@
+{
+  "name": "@flare/launch-seal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@flare/proto": "*",
+    "@flare/shared": "*",
+    "@flare/ui-tokens": "*",
+    "@flare/core-api": "*",
+    "@flare/ai-worker": "*",
+    "@flare/web": "*",
+    "@flare/mobile": "*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "node ../../scripts/lint-zero-emoji.mjs",
+    "test": "node --test ./dist/launch-seal.test.js"
+  }
+}

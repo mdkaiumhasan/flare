@@ -4,11 +4,21 @@
 -- Partner organizations (B2B clients: bars, coffee shops, event spaces)
 CREATE TABLE IF NOT EXISTS core.partner_orgs (
   org_id          TEXT PRIMARY KEY,
+  owner_user_id   TEXT NOT NULL,
   org_name        TEXT NOT NULL,
   billing_email   TEXT NOT NULL,
   stripe_customer_id TEXT,
   is_verified     BOOLEAN NOT NULL DEFAULT FALSE,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_partner_orgs_owner ON core.partner_orgs(owner_user_id);
+
+-- Idempotent Stripe / RevenueCat webhook event ledger
+CREATE TABLE IF NOT EXISTS core.billing_webhook_events (
+  event_id     TEXT PRIMARY KEY,
+  event_type   TEXT NOT NULL,
+  processed_at BIGINT NOT NULL
 );
 
 -- Partner venue portal: each org can register multiple venues

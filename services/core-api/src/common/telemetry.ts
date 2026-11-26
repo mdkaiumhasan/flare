@@ -60,9 +60,41 @@ export function redactSensitiveFields(input: unknown, seen = new WeakSet<object>
   return input;
 }
 
+export interface W3cTraceContext {
+  readonly version: '00';
+  readonly traceId: string;
+  readonly parentSpanId: string;
+  readonly traceFlags: string;
+}
+
+export interface OtlpRecordedSpan {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly parentSpanId: string | null;
+  readonly operationName: string;
+  readonly statusCode: number;
+  readonly durationMs: number;
+  readonly startedAtUnixMs: number;
+}
+
+const W3C_TRACEPARENT_REGEX = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/i;
+
+export function parseW3cTraceparent(header: string | undefined): W3cTraceContext | null {
+  if (!header) return null;
+  const match = W3C_TRACEPARENT_REGEX.exec(header.trim());
+  if (!match) return null;
+  const traceId = (match[1] ?? '').toLowerCase();
+  const parentSpanId = (match[2] ?? '').toLowerCase();
+  const traceFlags = (match[3] ?? '01').toLowerCase();
+  if (/^0+$/.test(traceId) || /^0+$/.test(parentSpanId)) return null;
+  return { version: '00', traceId, parentSpanId, traceFlags };
+}
+
 @Injectable()
 export class TelemetryService {
   private readonly counters = new Map<string, number>();
+  private readonly otlpSpanBuffer: OtlpRecordedSpan[] = [];
+  private static readonly MAX_SPAN_BUFFER = 2_048;
 
   increment(metricName: string, delta = 1): void {
     const current = this.counters.get(metricName) ?? 0;
@@ -73,11 +105,25 @@ export class TelemetryService {
     return this.counters.get(metricName) ?? 0;
   }
 
+  recordOtlpSpan(span: OtlpRecordedSpan): void {
+    if (this.otlpSpanBuffer.length >= TelemetryService.MAX_SPAN_BUFFER) {
+      this.otlpSpanBuffer.shift();
+    }
+    this.otlpSpanBuffer.push(span);
+    this.increment('otlp_spans_recorded_total');
+  }
+
+  drainOtlpSpanBatch(maxBatchSize = 256): readonly OtlpRecordedSpan[] {
+    return this.otlpSpanBuffer.splice(0, maxBatchSize);
+  }
+
   renderPrometheusMetrics(): string {
     const lines: string[] = [
       '# HELP flare_core_api_up Whether the FLARE NestJS Fastify Control Plane is healthy.',
       '# TYPE flare_core_api_up gauge',
       'flare_core_api_up 1',
+      '# TYPE flare_core_api_otlp_spans_buffered gauge',
+      `flare_core_api_otlp_spans_buffered ${this.otlpSpanBuffer.length}`,
     ];
     for (const [name, value] of [...this.counters.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       lines.push(`# TYPE ${name} counter`);

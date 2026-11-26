@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const TARGET_DIRS = ['apps', 'services', 'packages', 'scripts', 'infra'];
+const TARGET_DIRS = ['apps', 'services', 'packages', 'scripts', 'infra', 'docs', '.github'];
 const CHECKED_EXTENSIONS = new Set([
   '.ts',
   '.tsx',
@@ -25,6 +25,8 @@ const CHECKED_EXTENSIONS = new Set([
   '.json',
   '.yaml',
   '.yml',
+  '.tf',
+  '.md',
 ]);
 const IGNORED_FILES = new Set(['package-lock.json']);
 const IGNORED_REAL_PATHS = new Set(['scripts/lint-zero-emoji.mjs']);

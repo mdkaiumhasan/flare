@@ -3,14 +3,14 @@ import { z } from 'zod';
 import { AuthService } from '../auth/auth.service.js';
 import { BillingService } from './billing.service.js';
 
-const CheckoutSchema = z.object({});
-
 const WebhookSchema = z.object({
+  eventId: z.string().min(4).max(128),
   eventType: z.string().min(1),
   payload: z.record(z.string(), z.unknown()),
 });
 
 const DirectActivateSchema = z.object({
+  userId: z.string().min(1).optional(),
   tier: z.enum(['FREE', 'PLUS']),
   stripeSubId: z.string().nullable().optional(),
   durationDays: z.number().int().min(1).max(365).default(30),
@@ -32,10 +32,21 @@ export class BillingController {
   }
 
   @Post('webhook')
-  async handleWebhook(@Body() body: unknown) {
+  async handleWebhook(
+    @Headers('stripe-signature') stripeSigHeader: string | undefined,
+    @Body() body: unknown,
+  ) {
     const parsed = WebhookSchema.parse(body);
-    await this.billingService.handleStripeWebhook(parsed.eventType, parsed.payload);
-    return { received: true };
+    this.billingService.verifyStripeWebhookSignature(
+      stripeSigHeader,
+      parsed.eventId,
+      parsed.eventType,
+    );
+    return this.billingService.handleStripeWebhook(
+      parsed.eventId,
+      parsed.eventType,
+      parsed.payload,
+    );
   }
 
   @Get('subscription')
@@ -48,13 +59,22 @@ export class BillingController {
 
   @Post('activate')
   async activateDirect(
-    @Headers('authorization') authHeader: string,
+    @Headers('authorization') authHeader: string | undefined,
+    @Headers('x-flare-service-token') serviceToken: string | undefined,
     @Body() body: unknown,
   ) {
-    const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
+    this.billingService.verifyInternalServiceToken(serviceToken);
     const parsed = DirectActivateSchema.parse(body);
+    let targetUserId = parsed.userId;
+    if (!targetUserId && authHeader) {
+      const claims = await this.authService.verifyActiveSessionPrincipal(authHeader);
+      targetUserId = claims.sub;
+    }
+    if (!targetUserId) {
+      targetUserId = 'missing';
+    }
     return this.billingService.activateSubscriptionDirectly(
-      claims.sub,
+      targetUserId,
       parsed.tier,
       parsed.stripeSubId ?? null,
       parsed.durationDays,

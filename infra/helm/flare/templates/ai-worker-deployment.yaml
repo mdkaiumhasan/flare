@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flare-ai-worker
+  labels:
+    app.kubernetes.io/name: flare-ai-worker
+    app.kubernetes.io/part-of: flare
+spec:
+  replicas: {{ .Values.aiWorker.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flare-ai-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: flare-ai-worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: "4200"
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      containers:
+        - name: ai-worker
+          image: "{{ .Values.aiWorker.image.repository }}:{{ .Values.aiWorker.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 4200
+          resources:
+            {{- toYaml .Values.aiWorker.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 15

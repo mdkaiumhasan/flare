@@ -26,11 +26,26 @@ import {
 test('10.1 Tactical Day/Night Shell, Passkey Session, Cmd+K Palette & Nuclear Bar', async () => {
   const shell = new SovereignOverwatchShell('night');
   assert.equal(shell.getTheme(), 'night');
+  assert.equal(shell.getSemanticTheme().surface, 'overwatch');
 
   shell.toggleTheme();
   assert.equal(shell.getTheme(), 'day');
+  assert.equal(shell.getSemanticTheme().mode, 'day');
+  assert.equal(shell.getSemanticTheme().surface, 'overwatch');
   shell.toggleTheme();
   assert.equal(shell.getTheme(), 'night');
+
+  // SRE_OPS (role=6) must NOT be allowed to execute FOUNDER_SOVEREIGN (role=1) nuclear command
+  shell.authenticateStaff({
+    staffId: 'staff_sre_low',
+    handle: 'sre_oncall',
+    role: StaffRole.STAFF_ROLE_SRE_OPS,
+    authenticatedAtUnixMs: Date.now(),
+    credentialId: 'cred_passkey_sre_01',
+  });
+  const blockedNuclear = await shell.executeCommand('nuclear.emergency-killswitch');
+  assert.equal(blockedNuclear.success, false);
+  assert.match(blockedNuclear.message, /Insufficient role privileges/i);
 
   shell.authenticateStaff({
     staffId: 'staff_sovereign_01',

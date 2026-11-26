@@ -4,8 +4,7 @@
 
 import { StaffRole, NuclearApprovalStatus } from '@flare/proto';
 import {
-  OBSIDIAN_CARBON_NIGHT,
-  ALABASTER_PRECISION_DAY,
+  resolveSemanticTheme,
   type ThemeMode,
   type FlareSemanticTheme,
 } from '@flare/ui-tokens';
@@ -38,7 +37,7 @@ export class SovereignOverwatchShell {
   }
 
   public getSemanticTheme(): FlareSemanticTheme {
-    return this.currentTheme === 'night' ? OBSIDIAN_CARBON_NIGHT : ALABASTER_PRECISION_DAY;
+    return resolveSemanticTheme(this.currentTheme, 'overwatch');
   }
 
   public toggleTheme(): ThemeMode {
@@ -104,7 +103,8 @@ export class SovereignOverwatchShell {
       if (!this.staffSession) {
         return { success: false, message: 'Authentication required for this action' };
       }
-      if (this.staffSession.role < action.requiredRole) {
+      const isFounder = this.staffSession.role === StaffRole.STAFF_ROLE_FOUNDER_SOVEREIGN;
+      if (!isFounder && this.staffSession.role !== action.requiredRole) {
         return { success: false, message: 'Insufficient role privileges' };
       }
     }
@@ -139,6 +139,9 @@ export class SovereignOverwatchShell {
     const dir = this.pendingDirectives.get(directiveId);
     if (!dir) {
       return { success: false, message: 'Directive not found' };
+    }
+    if (dir.status !== NuclearApprovalStatus.NUCLEAR_APPROVAL_STATUS_PENDING_SECOND_KEY) {
+      return { success: false, message: 'Directive is not pending second-key approval' };
     }
     if (dir.initiatorStaffId === cosignerStaffId) {
       return { success: false, message: 'Self-cosigning is strictly forbidden by Two-Key Nuclear Protocol' };

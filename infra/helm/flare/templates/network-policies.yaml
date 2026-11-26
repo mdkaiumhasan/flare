@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flare-ai-worker-zero-trust-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: flare-ai-worker
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: flare-core-api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: flare-realtime-go
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: flare-command-center
+      ports:
+        - protocol: TCP
+          port: 4200

@@ -1,43 +1,61 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { AlibiPersona } from '@flare/proto';
 import {
   MobileSkiaRadarController,
   MobileVisionCameraController,
+  MobileLiveKitCampfireController,
   MobileCoreHapticsController,
+  MobileCallKitAlibiController,
   IosInstantAppClipController,
   IosDynamicIslandController,
 } from './index.js';
 
-test('11.2 apps/mobile: 120fps Skia Radar, VisionCamera Freshness, CoreHaptics Orb', () => {
-  // 120fps Skia Hex Radar
-  const radar = new MobileSkiaRadarController(30.2672, -97.7431);
-  const state = radar.updatePosition(30.2675, -97.7435);
-  assert.equal(state.targetFps, 120);
-  assert.equal(state.isTrackingLocation, true);
-  assert.ok(state.currentCell.cellId.startsWith('fh3:r9:'));
+const TEST_ENCLAVE_SECRET = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+const TEST_ALIBI_SECRET = 'bbccddeeff00112233445566778899aabbccddeeff00112233445566778899aa';
 
-  const vertices = radar.getHexVertices();
-  assert.equal(vertices.length, 6); // Hexagonal polygon vertices
+test('11.2 apps/mobile: 120fps Skia Day/Night Radar, VisionCamera Shield, LiveKit 6s Glimpse, CoreHaptics & CallKit Alibi', () => {
+  // 1. 120fps Skia Hex Radar in both Night & Day shader modes (<8.33ms frame budget)
+  const radar = new MobileSkiaRadarController(30.2672, -97.7431, 'night');
+  const nightState = radar.updatePosition(30.2675, -97.7435);
+  assert.equal(nightState.targetFps, 120);
+  assert.equal(nightState.ringCellCount, 7);
+  assert.equal(nightState.shaderTheme.mode, 'night');
+  assert.ok(nightState.measuredRenderPrepMs < nightState.frameBudgetMs);
+  assert.ok(nightState.currentCell.cellId.startsWith('fh3:r9:'));
 
-  // VisionCamera v4 Freshness & CoreML NSFW Shield
+  const dayShader = radar.setThemeMode('day');
+  assert.equal(dayShader.mode, 'day');
+  assert.equal(radar.getHexVertices().length, 6);
+
+  // 2. VisionCamera v4 Freshness & <5ms CoreML NSFW HMAC Shield
   const camera = new MobileVisionCameraController();
   const now = Date.now();
-  // Fresh frame captured 2s ago with low NSFW score -> passes
-  const goodProof = camera.evaluateFrame('sha_frame_01', now - 2000, 0.04, now);
+  const goodProof = camera.evaluateFrame('sha_frame_01', now - 2000, 0.04, now, TEST_ENCLAVE_SECRET);
   assert.equal(goodProof.isFresh, true);
   assert.equal(goodProof.passesCoreMlShield, true);
+  assert.equal(goodProof.enclaveShieldToken?.length, 64);
 
-  // Stale frame captured 15s ago (gallery upload attempt) -> fails
-  const staleProof = camera.evaluateFrame('sha_frame_02', now - 15000, 0.04, now);
+  const staleProof = camera.evaluateFrame('sha_frame_02', now - 15000, 0.04, now, TEST_ENCLAVE_SECRET);
   assert.equal(staleProof.isFresh, false);
   assert.equal(staleProof.passesCoreMlShield, false);
+  assert.equal(staleProof.enclaveShieldToken, undefined);
 
-  // Fresh frame with high NSFW score -> fails
-  const unsafeProof = camera.evaluateFrame('sha_frame_03', now - 1000, 0.65, now);
+  const unsafeProof = camera.evaluateFrame('sha_frame_03', now - 1000, 0.65, now, TEST_ENCLAVE_SECRET);
   assert.equal(unsafeProof.isFresh, true);
   assert.equal(unsafeProof.passesCoreMlShield, false);
 
-  // CoreHaptics Touch & Zero-JSON Binary Heartbeat Frame
+  // 3. LiveKit Campfire Spatial Voice Seating & 6s Live Camera Glimpse Auto-Expiry
+  const campfire = new MobileLiveKitCampfireController();
+  const seating = campfire.computeSpatialSeating(['u_a', 'u_b', 'u_c', 'u_d']);
+  assert.equal(seating.length, 4);
+  assert.ok(seating[0]!.stereoPan < 0 && seating[3]!.stereoPan > 0);
+
+  campfire.startSixSecondGlimpse('glimpse_01', 'u_a', now);
+  assert.equal(campfire.getActiveGlimpses(now + 3000).length, 1);
+  assert.equal(campfire.getActiveGlimpses(now + 6001).length, 0); // Expired at 6s!
+
+  // 4. CoreHaptics Touch & Zero-JSON Binary Heartbeat Frame
   const haptics = new MobileCoreHapticsController();
   const touchActive = haptics.triggerOrbTouch(true, 0.5);
   assert.ok(touchActive.intensity > 0);
@@ -47,35 +65,81 @@ test('11.2 apps/mobile: 120fps Skia Radar, VisionCamera Freshness, CoreHaptics O
   assert.equal(touchResonated.isResonated, true);
   assert.equal(touchResonated.intensity, 1.0);
 
-  const binFrame = haptics.createBinaryHeartbeatFrame(42, true);
-  assert.ok(binFrame instanceof Uint8Array);
-  assert.ok(binFrame.length > 0);
+  const binFrame = haptics.createBinaryHeartbeatFrame(42, true, 'pod_atx_77');
+  const decodedClient = haptics.inspectClientFrame(binFrame);
+  assert.equal(decodedClient.podId, 'pod_atx_77');
+  assert.equal(decodedClient.holdingForQuorum, true);
+
+  // 5. CallKit Alibi Rescue Incoming Call Verifier
+  const alibi = new MobileCallKitAlibiController();
+  const sig = MobileCallKitAlibiController.signAlibiPayload(
+    TEST_ALIBI_SECRET,
+    'call_uuid_01',
+    'usr_1',
+    AlibiPersona.ALIBI_PERSONA_LOCKED_OUT_ROOMMATE,
+    now,
+  );
+  const incomingCall = alibi.verifyAndBuildIncomingCall({
+    signingSecretHex: TEST_ALIBI_SECRET,
+    callUuid: 'call_uuid_01',
+    userId: 'usr_1',
+    persona: AlibiPersona.ALIBI_PERSONA_LOCKED_OUT_ROOMMATE,
+    issuedAtUnixMs: now,
+    signatureHex: sig,
+    nowUnixMs: now + 500,
+  });
+  assert.equal(incomingCall.verifiedSignature, true);
+  assert.equal(incomingCall.callerDisplayName, 'Alex (Roommate)');
+  assert.throws(() =>
+    alibi.verifyAndBuildIncomingCall({
+      signingSecretHex: TEST_ALIBI_SECRET,
+      callUuid: 'call_uuid_01',
+      userId: 'usr_1',
+      persona: AlibiPersona.ALIBI_PERSONA_LOCKED_OUT_ROOMMATE,
+      issuedAtUnixMs: now,
+      signatureHex: '0'.repeat(64),
+      nowUnixMs: now + 500,
+    }),
+  );
 });
 
-test('11.3 apps/mobile: Native Viral Targets (<15MB App Clip & Dynamic Island)', () => {
-  // iOS Instant App Clip Package Limit (<15MB)
+test('11.3 apps/mobile: Native Viral Targets (<15MB App Clip, 60s Single-Use Pod Pass & Dynamic Island)', () => {
   const clip = new IosInstantAppClipController();
-  const validSize = 12 * 1024 * 1024; // 12MB
-  const validClip = clip.validateClipPackage(validSize);
-  assert.equal(validClip.isWithinInstantAppClipLimit, true);
+  assert.equal(clip.validateClipPackage(12 * 1024 * 1024).isWithinInstantAppClipLimit, true);
+  assert.equal(clip.validateClipPackage(18 * 1024 * 1024).isWithinInstantAppClipLimit, false);
 
-  const oversized = 18 * 1024 * 1024; // 18MB
-  const invalidClip = clip.validateClipPackage(oversized);
-  assert.equal(invalidClip.isWithinInstantAppClipLimit, false);
-
-  // URL Invocation parser
-  const parsed = clip.parseAppClipInvocationUrl('https://flare.app/clip?pod=pod_atx_77&pass=flare_pass_test');
+  // Mint 60s single-use Pod Pass -> parse URL -> redeem once -> block replay & expiry
+  const now = Date.now();
+  const { pass, invocationUrl } = clip.mintClipInvitationPass('usr_host', 'pod_atx_77', now);
+  const parsed = clip.parseAppClipInvocationUrl(invocationUrl);
   assert.equal(parsed.podId, 'pod_atx_77');
-  assert.equal(parsed.passToken, 'flare_pass_test');
+  assert.equal(parsed.passToken, pass.passToken);
 
-  // iOS Dynamic Island Live Activities
+  const firstRedeem = clip.redeemClipInvitationPass(parsed.passToken!, pass, now + 15_000);
+  assert.equal(firstRedeem.isValid, true);
+
+  const replayRedeem = clip.redeemClipInvitationPass(parsed.passToken!, pass, now + 20_000);
+  assert.equal(replayRedeem.isValid, false); // Single-use enforced!
+
+  const { pass: expiredPass } = clip.mintClipInvitationPass('usr_host', 'pod_atx_78', now);
+  const lateRedeem = clip.redeemClipInvitationPass(expiredPass.passToken, expiredPass, now + 61_000);
+  assert.equal(lateRedeem.isValid, false); // 60s self-destruct enforced!
+
+  // iOS Dynamic Island Live Activities with strict @flare/ui-tokens icon names
   const island = new IosDynamicIslandController();
   const podActivity = island.createPodActivity('pod_atx_77', 1800);
   assert.equal(podActivity.state, 'POD_ACTIVE');
-  assert.ok(podActivity.progressPercent > 0);
-  assert.equal(podActivity.leadingIcon, 'flame');
+  assert.equal(podActivity.leadingIcon, 'pod-campfire');
+
+  const lockedActivity = island.applyQuorumResonanceLock(1800);
+  assert.equal(lockedActivity.state, 'QUORUM_LOCKED');
+  assert.equal(lockedActivity.remainingSeconds, 2700); // +900s (+15m)
 
   const showdownActivity = island.createShowdownCountdown(1200);
   assert.equal(showdownActivity.state, 'SHOWDOWN_COUNTDOWN');
-  assert.equal(showdownActivity.leadingIcon, 'lightning');
+  assert.equal(showdownActivity.leadingIcon, 'showdown-pulse');
+
+  const alibiActivity = island.createAlibiIncomingActivity('Sarah (Team Lead)');
+  assert.equal(alibiActivity.state, 'RESCUE_ALIBI_INCOMING');
+  assert.equal(alibiActivity.leadingIcon, 'alibi-rescue-call');
 });

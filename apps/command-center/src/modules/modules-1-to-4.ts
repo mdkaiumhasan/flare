@@ -123,14 +123,33 @@ export class OracleConsoleController {
 
   public submitPrompt(prompt: string, staffRole: string): OracleQueryResponse {
     const start = Date.now();
-    const forbiddenSchemas = ['governance.', 'billing.', 'passkeys.'];
+    const forbiddenTokens = [
+      'governance.',
+      'billing.',
+      'passkeys.',
+      'core.',
+      'spatial.',
+      'system.',
+      'auth_sessions',
+      'oidc_identities',
+      'drop ',
+      'delete ',
+      'insert ',
+      'update ',
+      'alter ',
+      'truncate ',
+      'union ',
+      ';',
+      '--',
+      '/*',
+    ];
     const lower = prompt.toLowerCase();
-    for (const schema of forbiddenSchemas) {
-      if (lower.includes(schema)) {
+    for (const token of forbiddenTokens) {
+      if (lower.includes(token)) {
         const res: OracleQueryResponse = {
           query: prompt,
           translatedSql: '',
-          explanation: `BLOCKED: Direct query access to ${schema} is strictly prohibited by Zero-PII Firewall.`,
+          explanation: `BLOCKED: Query token "${token.trim()}" is strictly prohibited by Zero-PII & Read-Only Analytics Firewall.`,
           latencyMs: Date.now() - start,
           isAllowed: false,
           error: 'ACCESS_CONTROL_VIOLATION',

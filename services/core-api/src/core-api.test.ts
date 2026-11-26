@@ -17,6 +17,8 @@ import {
   loadCoreApiConfig,
   parseTraceparent,
   redactSensitiveFields,
+  signStripeWebhookHeader,
+  signVenueTerminalAttestation,
 } from './main.js';
 
 interface TestIdentity {
@@ -1617,23 +1619,51 @@ test('Phase 09: B2B Partner Venue Portal, Dynamic CPA Bidding, Dual-Attestation 
   }
 
   try {
+    const ownerA = await registerUser('Rainey Owner A', 'owner_a_p9', 30.2672, -97.7431);
+    const ownerB = await registerUser('Rival Owner B', 'owner_b_p9', 30.2701, -97.7401);
     const patron = await registerUser('Patron User', 'patron_p9', 30.2672, -97.7431);
 
-    // 1. Partner Org Creation
+    // 1. Partner Org Creation (Requires authenticated owner session)
+    const unauthOrgRes = await app.inject({
+      method: 'POST',
+      url: '/v1/partners/orgs',
+      payload: { orgName: 'Unauth Org', billingEmail: 'x@example.com' },
+    });
+    assert.equal(unauthOrgRes.statusCode, 401);
+
     const orgRes = await app.inject({
       method: 'POST',
       url: '/v1/partners/orgs',
+      headers: { authorization: ownerA.authHdr },
       payload: { orgName: 'Rainey Hospitality Group', billingEmail: 'finance@raineygroup.com' },
     });
     assert.equal(orgRes.statusCode, 201);
     const org = orgRes.json();
     assert.ok(org.orgId.startsWith('org_'));
+    assert.equal(org.ownerUserId, ownerA.user.userId);
     assert.equal(org.orgName, 'Rainey Hospitality Group');
 
-    // 2. Partner Venue Creation
+    // Cross-tenant venue creation attempt by Owner B under Owner A's org -> 403 FORBIDDEN_TENANT_ACCESS
+    const crossTenantVenueRes = await app.inject({
+      method: 'POST',
+      url: '/v1/partners/venues',
+      headers: { authorization: ownerB.authHdr },
+      payload: {
+        orgId: org.orgId,
+        venueName: 'Hijacked Lounge',
+        metroCode: 'ATX',
+        spatialCellId: 'fh3:r9:-4191:1437',
+        lat: 30.2672,
+        lng: -97.7431,
+      },
+    });
+    assert.equal(crossTenantVenueRes.statusCode, 403);
+
+    // 2. Partner Venue Creation by legitimate Owner A
     const venueRes = await app.inject({
       method: 'POST',
       url: '/v1/partners/venues',
+      headers: { authorization: ownerA.authHdr },
       payload: {
         orgId: org.orgId,
         venueName: 'The Alibi Lounge',
@@ -1651,10 +1681,20 @@ test('Phase 09: B2B Partner Venue Portal, Dynamic CPA Bidding, Dual-Attestation 
     assert.ok(venue.venueId.startsWith('venue_'));
     assert.equal(venue.cpaBidCents, 650);
 
-    // Update CPA bid within allowed bounds ($3-$10)
+    // Cross-tenant CPA bid manipulation by Owner B -> 403 FORBIDDEN_TENANT_ACCESS
+    const crossTenantBidRes = await app.inject({
+      method: 'POST',
+      url: `/v1/partners/venues/${venue.venueId}/cpa-bid`,
+      headers: { authorization: ownerB.authHdr },
+      payload: { bidCents: 1000 },
+    });
+    assert.equal(crossTenantBidRes.statusCode, 403);
+
+    // Update CPA bid within allowed bounds ($3-$10) by Owner A
     const bidUpdateRes = await app.inject({
       method: 'POST',
       url: `/v1/partners/venues/${venue.venueId}/cpa-bid`,
+      headers: { authorization: ownerA.authHdr },
       payload: { bidCents: 750 },
     });
     assert.equal(bidUpdateRes.statusCode, 201);
@@ -1680,22 +1720,59 @@ test('Phase 09: B2B Partner Venue Portal, Dynamic CPA Bidding, Dual-Attestation 
     assert.ok(checkin.checkinId.startsWith('chk_'));
     assert.equal(checkin.isDualAttested, false);
 
-    // Venue attests checkin within 60s
-    const nowMs = Date.now();
+    // Patron attempts self-attestation of own QR scan -> 403 PATRON_SELF_ATTESTATION_FORBIDDEN
+    const selfAttestRes = await app.inject({
+      method: 'POST',
+      url: `/v1/partners/checkins/${checkin.checkinId}/attest`,
+      headers: { authorization: patron.authHdr },
+      payload: { venueAttestedAtUnixMs: checkin.userAttestedAtUnixMs + 1500 },
+    });
+    assert.equal(selfAttestRes.statusCode, 403);
+
+    // Venue terminal attests checkin within 60s via cryptographic HMAC
+    const venueAttestTs = checkin.userAttestedAtUnixMs + 1500;
+    const venueSig = signVenueTerminalAttestation(
+      TEST_CFG.ATTESTATION_CHALLENGE_SECRET,
+      checkin.checkinId,
+      venueAttestTs,
+    );
     const attestRes = await app.inject({
       method: 'POST',
       url: `/v1/partners/checkins/${checkin.checkinId}/attest`,
-      payload: { venueAttestedAtUnixMs: nowMs + 1500 }, // 1.5s gap: valid
+      headers: { 'x-flare-venue-sig': venueSig },
+      payload: { venueAttestedAtUnixMs: venueAttestTs },
     });
     assert.equal(attestRes.statusCode, 201);
     const attested = attestRes.json();
     assert.equal(attested.isDualAttested, true);
     assert.equal(attested.cpaChargedCents, 750);
 
-    // 4. Sponsored Showdown
+    // Sub-500ms automated bot QR scan trap -> isDualAttested: false, cpaChargedCents: 0
+    const botCheckin = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/partners/venues/${venue.venueId}/checkin`,
+        headers: { authorization: patron.authHdr },
+        payload: { checkinMethod: 'QR', podId: 'pod_atx_bot' },
+      })
+    ).json();
+    const botAttestTs = botCheckin.userAttestedAtUnixMs + 100; // 100ms < 500ms human floor!
+    const botAttestRes = await app.inject({
+      method: 'POST',
+      url: `/v1/partners/checkins/${botCheckin.checkinId}/attest`,
+      headers: { authorization: ownerA.authHdr },
+      payload: { venueAttestedAtUnixMs: botAttestTs },
+    });
+    assert.equal(botAttestRes.statusCode, 201);
+    assert.equal(botAttestRes.json().isDualAttested, false);
+    assert.equal(botAttestRes.json().cpaChargedCents, 0);
+    assert.ok(botAttestRes.json().fraudFlags.length >= 1);
+
+    // 4. Sponsored Showdown (Owner A authorized)
     const showdownRes = await app.inject({
       method: 'POST',
       url: '/v1/partners/showdowns/sponsor',
+      headers: { authorization: ownerA.authHdr },
       payload: {
         showdownId: 'showdown_atx_today',
         sponsorOrgId: org.orgId,
@@ -1707,8 +1784,16 @@ test('Phase 09: B2B Partner Venue Portal, Dynamic CPA Bidding, Dual-Attestation 
     assert.equal(showdownRes.statusCode, 201);
     assert.ok(showdownRes.json().campaignId.startsWith('camp_'));
 
-    // 5. FLARE+ Subscription Lifecycle
-    // Checkout session creation
+    // 5. FLARE+ Subscription Lifecycle (HMAC-verified + Idempotent Stripe Webhook)
+    // Normal patron cannot self-activate PLUS via internal endpoint -> 401
+    const unauthActivate = await app.inject({
+      method: 'POST',
+      url: '/v1/billing/activate',
+      headers: { authorization: patron.authHdr },
+      payload: { tier: 'PLUS', durationDays: 365 },
+    });
+    assert.equal(unauthActivate.statusCode, 401);
+
     const checkoutRes = await app.inject({
       method: 'POST',
       url: '/v1/billing/checkout',
@@ -1717,7 +1802,6 @@ test('Phase 09: B2B Partner Venue Portal, Dynamic CPA Bidding, Dual-Attestation 
     assert.equal(checkoutRes.statusCode, 201);
     assert.ok(checkoutRes.json().checkoutUrl.includes('stripe.com'));
 
-    // Check status prior to activation (FREE)
     const subFreeRes = await app.inject({
       method: 'GET',
       url: '/v1/billing/subscription',
@@ -1727,12 +1811,34 @@ test('Phase 09: B2B Partner Venue Portal, Dynamic CPA Bidding, Dual-Attestation 
     assert.equal(subFreeRes.json().tier, 'FREE');
     assert.equal(subFreeRes.json().features.globalTeleport, false);
 
-    // Activate PLUS via Stripe webhook
-    const webhookRes = await app.inject({
+    // Unsigned Stripe webhook rejected -> 401
+    const unsignedWebhook = await app.inject({
       method: 'POST',
       url: '/v1/billing/webhook',
       payload: {
+        eventId: 'evt_unsigned_01',
         eventType: 'checkout.session.completed',
+        payload: { userId: patron.user.userId, stripeSubscriptionId: 'sub_fake' },
+      },
+    });
+    assert.equal(unsignedWebhook.statusCode, 401);
+
+    // Signed Stripe webhook activates PLUS, and replay is 100% idempotent
+    const webhookEventId = 'evt_stripe_checkout_909';
+    const webhookEventType = 'checkout.session.completed';
+    const stripeSig = signStripeWebhookHeader(
+      TEST_CFG.STRIPE_WEBHOOK_SECRET,
+      Math.floor(Date.now() / 1000),
+      webhookEventId,
+      webhookEventType,
+    );
+    const webhookRes = await app.inject({
+      method: 'POST',
+      url: '/v1/billing/webhook',
+      headers: { 'stripe-signature': stripeSig },
+      payload: {
+        eventId: webhookEventId,
+        eventType: webhookEventType,
         payload: {
           userId: patron.user.userId,
           stripeSubscriptionId: 'sub_stripe_12345',
@@ -1741,8 +1847,25 @@ test('Phase 09: B2B Partner Venue Portal, Dynamic CPA Bidding, Dual-Attestation 
     });
     assert.equal(webhookRes.statusCode, 201);
     assert.equal(webhookRes.json().received, true);
+    assert.equal(webhookRes.json().alreadyProcessed, false);
 
-    // Check status after activation (PLUS unlocked)
+    // Duplicate Stripe webhook delivery -> idempotent no-op!
+    const dupWebhookRes = await app.inject({
+      method: 'POST',
+      url: '/v1/billing/webhook',
+      headers: { 'stripe-signature': stripeSig },
+      payload: {
+        eventId: webhookEventId,
+        eventType: webhookEventType,
+        payload: {
+          userId: patron.user.userId,
+          stripeSubscriptionId: 'sub_stripe_12345',
+        },
+      },
+    });
+    assert.equal(dupWebhookRes.statusCode, 201);
+    assert.equal(dupWebhookRes.json().alreadyProcessed, true);
+
     const subPlusRes = await app.inject({
       method: 'GET',
       url: '/v1/billing/subscription',
@@ -1754,10 +1877,18 @@ test('Phase 09: B2B Partner Venue Portal, Dynamic CPA Bidding, Dual-Attestation 
     assert.equal(subPlusRes.json().features.globalTeleport, true);
     assert.equal(subPlusRes.json().features.rewind24h, true);
 
-    // 6. FinOps Pod Unit Economics & Metro Snapshot
+    // 6. FinOps Pod Unit Economics & Metro Snapshot (Internal Service Auth Enforced)
+    const unauthFinOps = await app.inject({
+      method: 'POST',
+      url: '/v1/partners/finops/record',
+      payload: { podId: 'pod_spoof', metroCode: 'ATX' },
+    });
+    assert.equal(unauthFinOps.statusCode, 401);
+
     const finOpsRecordRes = await app.inject({
       method: 'POST',
       url: '/v1/partners/finops/record',
+      headers: { 'x-flare-service-token': TEST_CFG.INTERNAL_SERVICE_AUTH_SECRET },
       payload: {
         podId: 'pod_atx_44',
         metroCode: 'ATX',
@@ -1778,6 +1909,7 @@ test('Phase 09: B2B Partner Venue Portal, Dynamic CPA Bidding, Dual-Attestation 
     const metroFinOpsRes = await app.inject({
       method: 'GET',
       url: '/v1/partners/finops/metro?metroCode=ATX',
+      headers: { 'x-flare-service-token': TEST_CFG.INTERNAL_SERVICE_AUTH_SECRET },
     });
     assert.equal(metroFinOpsRes.statusCode, 200);
     const metroSummary = metroFinOpsRes.json();
