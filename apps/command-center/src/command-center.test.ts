@@ -16,6 +16,7 @@ import {
   RemoteThemeOtaController,
   LegalVaultController,
   MerkleAuditVerifierController,
+  renderOverwatchConsoleHtml,
 } from './index.js';
 import {
   computeMerkleAuditHash,
@@ -78,6 +79,11 @@ test('10.1 Tactical Day/Night Shell, Passkey Session, Cmd+K Palette & Nuclear Ba
   const peerCosign = shell.cosignNuclearDirective('dir_nuke_01', 'staff_sre_02');
   assert.equal(peerCosign.success, true);
   assert.match(peerCosign.message, /executed successfully/i);
+  assert.equal(shell.getNuclearBarState().pendingDirectives.length, 0);
+
+  const html = renderOverwatchConsoleHtml(shell);
+  assert.ok(html.includes('data-surface="overwatch"'));
+  assert.ok(html.includes('All 13 Enterprise Overwatch Modules'));
 });
 
 test('10.2 Command Center Modules 1 to 4: Digital Twin, HSGE War-Room, ORACLE, 9:09 Director', () => {

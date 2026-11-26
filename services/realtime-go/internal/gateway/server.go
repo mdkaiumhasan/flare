@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/auth"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/billing"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/cache"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/config"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/hsge"
@@ -23,6 +24,7 @@ import (
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/orbit"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/pod"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/radar"
+	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/serendipity"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/telemetry"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/vortex"
 	"github.com/mdkaiumhasan/flare/services/realtime-go/internal/ws"
@@ -45,9 +47,11 @@ type RealtimeGateway struct {
 	Radar     *radar.SpatialRadarEngine
 	Vortex    *vortex.RealityVortexDetector
 	Hsge      *hsge.HsgeOmegaCoordinator
-	Pods      *pod.EphemeralPodEngine
-	Orbit     *orbit.AmbientOrbitEngine
-	ClockFn   func() time.Time
+	Pods        *pod.EphemeralPodEngine
+	Orbit       *orbit.AmbientOrbitEngine
+	Serendipity *serendipity.SerendipityEngine
+	Billing     *billing.PartnerVenueCache
+	ClockFn     func() time.Time
 
 	allowedOrigins map[string]struct{}
 	mux            *http.ServeMux
@@ -132,6 +136,12 @@ func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
 	if err != nil {
 		return nil, err
 	}
+	serendipityEngine := serendipity.NewSerendipityEngine(
+		l2,
+		nats,
+		cfg.AttestationChallengeHex,
+	)
+	billingCache := billing.NewPartnerVenueCache(l1)
 	hub := ws.NewShardedHub(cfg.MaxWebSocketConnections, metrics)
 
 	origins := make(map[string]struct{}, len(cfg.CorsAllowedOrigins))
@@ -154,6 +164,8 @@ func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
 		Hsge:           hsgeCoord,
 		Pods:           podEngine,
 		Orbit:          ambientEngine,
+		Serendipity:    serendipityEngine,
+		Billing:        billingCache,
 		ClockFn:        time.Now,
 		allowedOrigins: origins,
 		mux:            http.NewServeMux(),
@@ -248,6 +260,9 @@ func (g *RealtimeGateway) wireNatsSubscriptions() {
 				g.Pods.PurgeShreddedUser(userID, nowMs)
 				if g.Orbit != nil {
 					g.Orbit.PurgeShreddedUser(userID)
+				}
+				if g.Serendipity != nil {
+					g.Serendipity.PurgeShreddedUser(userID)
 				}
 				g.Metrics.ShredPurges.Add(1)
 			}
@@ -497,6 +512,12 @@ func (g *RealtimeGateway) registerRoutes() {
 	g.mux.HandleFunc("/v1/realtime/orbit/presence", g.handleOrbitPresence)
 	g.mux.HandleFunc("/v1/realtime/orbit/opendoor/beacon", g.handleOpenDoorBeacon)
 	g.mux.HandleFunc("/v1/realtime/safety/guardian/escalate-notify", g.handleGuardianEscalateNotify)
+	g.mux.HandleFunc("/v1/realtime/serendipity/glitch", g.handleSerendipityGlitch)
+	g.mux.HandleFunc("/v1/realtime/serendipity/soundtrack", g.handleSerendipitySoundtrack)
+	g.mux.HandleFunc("/v1/realtime/serendipity/showdown/vote", g.handleSerendipityShowdownVote)
+	g.mux.HandleFunc("/v1/realtime/serendipity/pod-pass", g.handleSerendipityPodPass)
+	g.mux.HandleFunc("/v1/realtime/billing/venue", g.handleBillingVenueUpsert)
+	g.mux.HandleFunc("/v1/realtime/billing/checkin-validate", g.handleBillingCheckinValidate)
 }
 
 func (g *RealtimeGateway) handleHealthz(w http.ResponseWriter, _ *http.Request) {
@@ -1937,5 +1958,182 @@ func (g *RealtimeGateway) handleGuardianEscalateNotify(w http.ResponseWriter, r 
 		"dispatched":      true,
 		"guardianCount":   len(req.GuardianUserIDs),
 		"timestampUnixMs": nowMs,
+	})
+}
+
+func (g *RealtimeGateway) handleSerendipityGlitch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	var req struct {
+		Lat float64 `json:"lat"`
+		Lng float64 `json:"lng"`
+	}
+	if err := decodeStrictJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MALFORMED_JSON_PAYLOAD"})
+		return
+	}
+	res, err := g.Serendipity.RecordGlitchBeacon(claims.Sub, req.Lat, req.Lng, nowMs)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"recorded": true, "discovery": res})
+}
+
+func (g *RealtimeGateway) handleSerendipitySoundtrack(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	var req struct {
+		ISRC      string `json:"isrc"`
+		OffsetSec int32  `json:"offsetSec"`
+	}
+	if err := decodeStrictJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MALFORMED_JSON_PAYLOAD"})
+		return
+	}
+	match, err := g.Serendipity.RecordPlayback(claims.Sub, req.ISRC, req.OffsetSec, nowMs)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reported": true, "match": match})
+}
+
+func (g *RealtimeGateway) handleSerendipityShowdownVote(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	var req struct {
+		ShowdownID string `json:"showdownId"`
+		DistrictID string `json:"districtId"`
+		Choice     string `json:"choice"`
+	}
+	if err := decodeStrictJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MALFORMED_JSON_PAYLOAD"})
+		return
+	}
+	res, err := g.Serendipity.CastShowdownVote(req.ShowdownID, claims.Sub, req.DistrictID, req.Choice, nowMs)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+		return
+	}
+	g.Hsge.Hawkes.RecordEvent(claims.Sub, hsge.EventShowdownVoted, nowMs)
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (g *RealtimeGateway) handleSerendipityPodPass(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	nowMs := g.nowUnixMs()
+	claims, _, err := g.authenticateRequest(r, nowMs)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	var req struct {
+		Action      string `json:"action"`
+		TargetPodID string `json:"targetPodId"`
+		PassToken   string `json:"passToken"`
+	}
+	if err := decodeStrictJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MALFORMED_JSON_PAYLOAD"})
+		return
+	}
+	if req.Action == "redeem" {
+		res, err := g.Serendipity.RedeemPodPass(req.PassToken, claims.Sub, nowMs)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+	res, err := g.Serendipity.GeneratePodPass(claims.Sub, req.TargetPodID, nowMs)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, res)
+}
+
+func (g *RealtimeGateway) handleBillingVenueUpsert(w http.ResponseWriter, r *http.Request) {
+	if !g.verifyInternalServiceHeader(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "UNAUTHORIZED_INTERNAL_SERVICE"})
+		return
+	}
+	switch r.Method {
+	case http.MethodPost:
+		var cfg billing.VenueCpaConfig
+		if err := decodeStrictJSON(r, &cfg); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MALFORMED_JSON_PAYLOAD"})
+			return
+		}
+		ok, reason := billing.ValidateCpaBid(cfg.CpaBidCents, cfg.DailyBudgetCents, cfg.DailySpentCents)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": reason})
+			return
+		}
+		g.Billing.UpsertVenue(&cfg)
+		writeJSON(w, http.StatusOK, cfg)
+	case http.MethodGet:
+		venueID := strings.TrimSpace(r.URL.Query().Get("venueId"))
+		v, ok := g.Billing.GetVenue(venueID)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "VENUE_NOT_FOUND"})
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+	}
+}
+
+func (g *RealtimeGateway) handleBillingCheckinValidate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "METHOD_NOT_ALLOWED"})
+		return
+	}
+	if !g.verifyInternalServiceHeader(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "UNAUTHORIZED_INTERNAL_SERVICE"})
+		return
+	}
+	var req struct {
+		UserAttestedMs  int64 `json:"userAttestedMs"`
+		VenueAttestedMs int64 `json:"venueAttestedMs"`
+	}
+	if err := decodeStrictJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "MALFORMED_JSON_PAYLOAD"})
+		return
+	}
+	res := billing.ValidateDualAttestation(req.UserAttestedMs, req.VenueAttestedMs)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"isDualAttested": res.IsDualAttested,
+		"fraudFlags":     res.FraudFlags,
+		"timeDeltaMs":    res.TimeDeltaMs,
 	})
 }

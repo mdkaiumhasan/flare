@@ -7,6 +7,8 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "dev": "node --watch ./dist/server.js",
+    "start": "node ./dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "node ../../scripts/lint-zero-emoji.mjs",
     "test": "node --test ./dist/command-center.test.js"

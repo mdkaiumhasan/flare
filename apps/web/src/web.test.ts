@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FlareWebRouter } from './index.js';
+import { FlareWebRouter, renderWebDashboardHtml } from './index.js';
 
 const TEST_KMS_KEY = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
 const TEST_BLIND_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -106,4 +106,12 @@ test('11.1 apps/web: Day/Night WCAG parity, Lucide/Phosphor icons, all 6 consume
   assert.throws(() => router.updateVenueBid('venue_alibi_atx', 800, 'usr_intruder_99'), /FORBIDDEN_TENANT_ACCESS/);
   assert.throws(() => router.updateVenueBid('venue_alibi_atx', 200), /between 300 and 1000/);
   assert.throws(() => router.updateVenueBid('venue_alibi_atx', 1200), /between 300 and 1000/);
+
+  // Zero-Emoji Dual-Polarity SVG HTML Render verification (Night & Day)
+  const nightHtml = renderWebDashboardHtml(router);
+  assert.ok(nightHtml.includes('data-theme="night"'));
+  assert.ok(nightHtml.includes('<svg'));
+  router.toggleTheme();
+  const dayHtml = renderWebDashboardHtml(router);
+  assert.ok(dayHtml.includes('data-theme="day"'));
 });

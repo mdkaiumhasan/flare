@@ -73,9 +73,13 @@ func NewPartnerVenueCache(store *cache.ShardedL1Cache) *PartnerVenueCache {
 
 // UpsertVenue adds or updates a venue CPA config in the real-time cache.
 func (c *PartnerVenueCache) UpsertVenue(cfg *VenueCpaConfig) {
+	if cfg == nil || cfg.VenueID == "" {
+		return
+	}
+	cloned := *cfg
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.venues[cfg.VenueID] = cfg
+	c.venues[cfg.VenueID] = &cloned
 }
 
 // GetVenue retrieves a venue CPA config from the cache.
@@ -83,7 +87,11 @@ func (c *PartnerVenueCache) GetVenue(venueID string) (*VenueCpaConfig, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	v, ok := c.venues[venueID]
-	return v, ok
+	if !ok || v == nil {
+		return nil, false
+	}
+	cloned := *v
+	return &cloned, true
 }
 
 // ValidateCpaBid checks if a CPA bid is within allowed range and has budget.

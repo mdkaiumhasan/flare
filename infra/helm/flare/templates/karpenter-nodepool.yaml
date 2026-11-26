@@ -1,4 +1,18 @@
-apiVersion: karpenter.sh/v1beta1
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: flare-arm64-nodeclass
+spec:
+  amiFamily: AL2023
+  role: "flare-prod-karpenter-node-role"
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "flare-prod"
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "flare-prod"
+---
+apiVersion: karpenter.sh/v1
 kind: NodePool
 metadata:
   name: flare-graviton-nodepool
@@ -16,10 +30,12 @@ spec:
           operator: In
           values: ["on-demand", "spot"]
       nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
         name: flare-arm64-nodeclass
   limits:
     cpu: 1000
     memory: 4000Gi
   disruption:
-    consolidationPolicy: WhenUnderutilized
-    expireAfter: 720h
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 30s

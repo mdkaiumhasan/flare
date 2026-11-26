@@ -219,6 +219,9 @@ func (e *SerendipityEngine) RecordPlayback(
 	if err != nil {
 		return nil, err
 	}
+	if offsetSec < 0 || offsetSec > 86400 {
+		return nil, errors.New("offsetSec must be between 0 and 86400")
+	}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -332,11 +335,12 @@ func (e *SerendipityEngine) CastShowdownVote(
 	e.votedUsers[voteKey] = true
 	e.showdowns[showdownID] = st
 
+	snapshot := *st
 	if e.nats != nil {
-		e.nats.Publish("flare.showdown.countdown", showdownID, st, nowUnixMs)
+		e.nats.Publish("flare.showdown.countdown", showdownID, &snapshot, nowUnixMs)
 	}
 
-	return st, nil
+	return &snapshot, nil
 }
 
 func (e *SerendipityEngine) GeneratePodPass(
@@ -400,5 +404,49 @@ func (e *SerendipityEngine) RedeemPodPass(
 	}
 
 	pass.IsRedeemed = true
-	return pass, nil
+	snapshot := *pass
+	return &snapshot, nil
+}
+
+// PurgeShreddedUser removes all ephemeral serendipity beacons, soundtrack state, and pod passes for a shredded user.
+func (e *SerendipityEngine) PurgeShreddedUser(userID string) {
+	if userID == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	for token, list := range e.glitchIndex {
+		filtered := list[:0]
+		for _, entry := range list {
+			if entry.UserID != userID {
+				filtered = append(filtered, entry)
+			}
+		}
+		if len(filtered) == 0 {
+			delete(e.glitchIndex, token)
+		} else {
+			e.glitchIndex[token] = filtered
+		}
+	}
+
+	for isrc, list := range e.soundtrackIndex {
+		filtered := list[:0]
+		for _, entry := range list {
+			if entry.UserID != userID {
+				filtered = append(filtered, entry)
+			}
+		}
+		if len(filtered) == 0 {
+			delete(e.soundtrackIndex, isrc)
+		} else {
+			e.soundtrackIndex[isrc] = filtered
+		}
+	}
+
+	for hash, pass := range e.podPasses {
+		if pass.IssuerUserID == userID {
+			delete(e.podPasses, hash)
+		}
+	}
 }
