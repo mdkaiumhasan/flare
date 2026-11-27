@@ -38,7 +38,55 @@ import {
   type KeystrokeSample,
 } from '@flare/shared';
 import { WEB_BLIND_PAIR_KEY, WEB_KMS_MASTER_KEY } from './router.js';
-import type { ConsumerSurfaceId, WebSessionState } from './types.js';
+import type {
+  ConsumerSurfaceId,
+  ProfileGender,
+  ProfileRelationshipStatus,
+  ProfileUpdateInput,
+  ProfileVisibility,
+  UserProfileView,
+  WebSessionState,
+} from './types.js';
+
+const ALLOWED_GENDERS = new Set(['male', 'female', 'non-binary', 'other', 'prefer-not-to-say']);
+const ALLOWED_RELATIONSHIPS = new Set([
+  'single',
+  'in-a-relationship',
+  'engaged',
+  'married',
+  'complicated',
+  'prefer-not-to-say',
+]);
+
+export function sanitizeWebsiteUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) {
+    throw new Error('Enter a valid https:// website link.');
+  }
+  const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProto);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('Enter a valid https:// website link.');
+    }
+    return parsed.toString().slice(0, 220);
+  } catch {
+    throw new Error('Enter a valid website address (for example, https://example.com).');
+  }
+}
+
+export function validateProfileImageDataUrl(raw: string | null | undefined, label: string, maxLen: number): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '') return null;
+  if (!/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(raw)) {
+    throw new Error(`Choose a valid JPG, PNG, or WebP image for your ${label}.`);
+  }
+  if (raw.length > maxLen) {
+    throw new Error(`Your ${label} image is too large. Please choose a smaller photo.`);
+  }
+  return raw;
+}
 
 const DEFAULT_PG_URL =
   'postgres://flare_admin:225387@127.0.0.1:5435/flare_enterprise';
@@ -89,6 +137,31 @@ export class WebPostgresPersistence {
     this.checkedConnection = true;
     try {
       await this.pool.query('SELECT 1');
+      await this.pool.query(`
+        CREATE TABLE IF NOT EXISTS core.user_profiles (
+          user_id               UUID PRIMARY KEY REFERENCES core.users(user_id) ON DELETE CASCADE,
+          avatar_data_url       TEXT,
+          cover_photo_data_url  TEXT,
+          headline              TEXT NOT NULL DEFAULT '',
+          bio                   TEXT NOT NULL DEFAULT '',
+          gender                TEXT CHECK (gender IS NULL OR gender IN ('male', 'female', 'non-binary', 'other', 'prefer-not-to-say')),
+          pronouns              TEXT NOT NULL DEFAULT '',
+          birthday              TEXT,
+          relationship_status   TEXT CHECK (relationship_status IS NULL OR relationship_status IN ('single', 'in-a-relationship', 'engaged', 'married', 'complicated', 'prefer-not-to-say')),
+          workplace             TEXT NOT NULL DEFAULT '',
+          job_title             TEXT NOT NULL DEFAULT '',
+          education             TEXT NOT NULL DEFAULT '',
+          high_school           TEXT NOT NULL DEFAULT '',
+          hometown              TEXT NOT NULL DEFAULT '',
+          website               TEXT NOT NULL DEFAULT '',
+          phone                 TEXT NOT NULL DEFAULT '',
+          languages             TEXT NOT NULL DEFAULT '',
+          interests             TEXT NOT NULL DEFAULT '',
+          profile_visibility    TEXT NOT NULL DEFAULT 'public' CHECK (profile_visibility IN ('public', 'connections-only')),
+          show_contact_info     BOOLEAN NOT NULL DEFAULT FALSE,
+          updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
       this.isConnected = true;
       return true;
     } catch {
@@ -197,6 +270,11 @@ export class WebPostgresPersistence {
         [handle, userId, pwSalt, pwHash, bioStatus, cityLabel, lat, lng],
       );
 
+      await client.query(
+        `INSERT INTO core.user_profiles (user_id, bio) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING`,
+        [userId, bioStatus === 'Available nearby' ? '' : bioStatus],
+      );
+
       if (campusDomain && campusEmailHash) {
         await client.query(
           `INSERT INTO core.campus_memberships (user_id, campus_domain, blinded_email_uniqueness_hash)
@@ -287,10 +365,12 @@ export class WebPostgresPersistence {
       `SELECT s.active_surface, s.theme_mode, s.campus_ring_active, s.curiosity_unlocked, s.active_pod_id,
               u.user_id, u.display_name, u.is_verified_adult, u.campus_domain, u.trust_aura,
               u.wrapped_user_master_dek, u.is_crypto_shredded,
-              a.handle, a.bio_status, a.city_label, a.lat, a.lng
+              a.handle, a.bio_status, a.city_label, a.lat, a.lng,
+              pr.avatar_data_url
        FROM core.web_sessions s
        JOIN core.users u ON u.user_id = s.user_id
        JOIN core.web_accounts a ON a.user_id = s.user_id
+       LEFT JOIN core.user_profiles pr ON pr.user_id = s.user_id
        WHERE s.token_sha256 = $1 AND s.expires_at > NOW() AND u.is_crypto_shredded = FALSE`,
       [tokenSha],
     );
@@ -308,6 +388,7 @@ export class WebPostgresPersistence {
         userId: String(r.user_id),
         handle: String(r.handle),
         displayName: String(r.display_name),
+        avatarDataUrl: r.avatar_data_url ? String(r.avatar_data_url) : null,
         bioStatus: String(r.bio_status),
         cityLabel: String(r.city_label),
         lat: Number(r.lat),
@@ -1339,6 +1420,353 @@ export class WebPostgresPersistence {
     };
   }
 
+  // ── 8B. SURFACE 8: SOVEREIGN USER PROFILES, PRIVACY ENFORCEMENT & DIRECTORY ──
+
+  public async getUserProfileByHandle(
+    sess: AuthenticatedSessionRecord,
+    targetHandle?: string,
+  ): Promise<UserProfileView> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const cleanHandle = (targetHandle ?? sess.user.handle ?? '').trim().replace(/^@+/, '').toLowerCase();
+    if (!cleanHandle) {
+      throw new Error('Specify a valid username to view.');
+    }
+
+    const res = await this.pool.query(
+      `SELECT u.user_id, u.display_name, u.is_verified_adult, u.campus_domain, u.trust_aura, u.created_at,
+              a.handle, a.bio_status, a.city_label,
+              pr.avatar_data_url, pr.cover_photo_data_url, pr.headline, pr.bio, pr.gender, pr.pronouns,
+              pr.birthday, pr.relationship_status, pr.workplace, pr.job_title, pr.education, pr.high_school,
+              pr.hometown, pr.website, pr.phone, pr.languages, pr.interests, pr.profile_visibility, pr.show_contact_info
+       FROM core.web_accounts a
+       JOIN core.users u ON u.user_id = a.user_id
+       LEFT JOIN core.user_profiles pr ON pr.user_id = u.user_id
+       WHERE a.handle = $1 AND u.is_crypto_shredded = FALSE`,
+      [cleanHandle],
+    );
+    const r = res.rows[0];
+    if (!r) {
+      throw new Error('User profile not found.');
+    }
+
+    const targetUserId = String(r.user_id);
+    const isOwnProfile = targetUserId === sess.user.userId;
+
+    let viewerConnectionTier: 'SELF' | 'INNER' | 'OUTER' | 'NONE' = isOwnProfile ? 'SELF' : 'NONE';
+    if (!isOwnProfile) {
+      const connRes = await this.pool.query(
+        `SELECT orbit_tier FROM core.orbit_connections
+         WHERE (user_a_id = $1 AND user_b_id = $2) OR (user_a_id = $2 AND user_b_id = $1)`,
+        [sess.user.userId, targetUserId],
+      );
+      if (connRes.rows[0]) {
+        viewerConnectionTier = Number(connRes.rows[0].orbit_tier) === 1 ? 'INNER' : 'OUTER';
+      }
+    }
+
+    const subRes = await this.pool.query(
+      `SELECT tier FROM core.flare_plus_subscriptions WHERE user_id = $1::text AND is_active = TRUE`,
+      [targetUserId],
+    );
+    const tier: 'FREE' | 'PLUS' = subRes.rows[0]?.tier === 'PLUS' ? 'PLUS' : 'FREE';
+
+    const countsRes = await this.pool.query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM core.live_flare_capsules WHERE author_user_id = $1) AS post_count,
+         (SELECT COUNT(*)::int FROM core.orbit_connections WHERE user_a_id = $1 OR user_b_id = $1) AS conn_count,
+         (SELECT COUNT(*)::int FROM core.orbit_connections WHERE (user_a_id = $1 OR user_b_id = $1) AND orbit_tier = 1) AS inner_count`,
+      [targetUserId],
+    );
+    const postCount = Number(countsRes.rows[0]?.post_count ?? 0);
+    const connectionCount = Number(countsRes.rows[0]?.conn_count ?? 0);
+    const innerCircleCount = Number(countsRes.rows[0]?.inner_count ?? 0);
+
+    const visibility: ProfileVisibility =
+      r.profile_visibility === 'connections-only' ? 'connections-only' : 'public';
+    const showContactInfo = Boolean(r.show_contact_info);
+    const isRestrictedByPrivacy =
+      !isOwnProfile && visibility === 'connections-only' && viewerConnectionTier === 'NONE';
+    const canSeeContact = isOwnProfile || (showContactInfo && !isRestrictedByPrivacy);
+
+    let recentPosts: UserProfileView['recentPosts'] = [];
+    if (!isRestrictedByPrivacy) {
+      const postsRes = await this.pool.query(
+        `SELECT capsule_id, pod_id, cell_id, kind, title, masked_preview, unlocked_topic,
+                participant_count, campus_only, modality, author_user_id, author_display_name,
+                author_handle, city_label, audio_data_url, audio_duration_sec, media_data_url,
+                EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms
+         FROM core.live_flare_capsules
+         WHERE author_user_id = $1 AND ($2::boolean = TRUE OR campus_only = FALSE OR $3::text IS NOT NULL)
+         ORDER BY created_at DESC
+         LIMIT 20`,
+        [targetUserId, isOwnProfile, sess.user.campusDomain],
+      );
+      const isUnlocked = isOwnProfile || sess.curiosityUnlocked || viewerConnectionTier !== 'NONE';
+      recentPosts = postsRes.rows.map((p) => ({
+        capsuleId: String(p.capsule_id),
+        podId: String(p.pod_id),
+        cellId: String(p.cell_id),
+        kind: String(p.kind) as 'pod' | 'vortex' | 'music' | 'campus',
+        title: String(p.title),
+        authorUserId: String(p.author_user_id),
+        authorDisplayName: String(p.author_display_name),
+        authorHandle: String(p.author_handle),
+        authorAvatarDataUrl: r.avatar_data_url ? String(r.avatar_data_url) : null,
+        authorLocationLabel: String(p.city_label),
+        maskedPreview: String(p.masked_preview),
+        unlockedTopic: isUnlocked ? String(p.unlocked_topic) : '',
+        isUnlockedForViewer: isUnlocked,
+        participantCount: Number(p.participant_count),
+        distanceMiles: 0.1,
+        campusOnly: Boolean(p.campus_only),
+        modality: String(p.modality) as 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_KEYSTROKE',
+        audioDataUrl: isUnlocked && p.audio_data_url ? String(p.audio_data_url) : null,
+        audioDurationSec: Number(p.audio_duration_sec ?? 0),
+        mediaDataUrl: isUnlocked && p.media_data_url ? String(p.media_data_url) : null,
+        createdAtUnixMs: Math.round(Number(p.crt_ms)),
+      }));
+    }
+
+    const joinedDate = r.created_at ? new Date(String(r.created_at)) : new Date();
+    const joinedAtLabel = joinedDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+
+    return {
+      userId: targetUserId,
+      handle: String(r.handle),
+      displayName: String(r.display_name),
+      bioStatus: String(r.bio_status ?? ''),
+      cityLabel: String(r.city_label ?? 'Dhaka'),
+      isVerifiedAdult: Boolean(r.is_verified_adult),
+      campusDomain: r.campus_domain ? String(r.campus_domain) : null,
+      trustAura: Number(r.trust_aura ?? 85),
+      tier,
+      joinedAtLabel,
+      postCount,
+      connectionCount,
+      innerCircleCount,
+      isOwnProfile,
+      viewerConnectionTier,
+      isRestrictedByPrivacy,
+      avatarDataUrl: r.avatar_data_url ? String(r.avatar_data_url) : null,
+      coverPhotoDataUrl: r.cover_photo_data_url ? String(r.cover_photo_data_url) : null,
+      headline: String(r.headline ?? ''),
+      bio: isRestrictedByPrivacy ? '' : String(r.bio ?? ''),
+      gender: isRestrictedByPrivacy ? null : ((r.gender as ProfileGender) ?? null),
+      pronouns: String(r.pronouns ?? ''),
+      birthday: canSeeContact && r.birthday ? String(r.birthday) : null,
+      relationshipStatus: isRestrictedByPrivacy
+        ? null
+        : ((r.relationship_status as ProfileRelationshipStatus) ?? null),
+      workplace: String(r.workplace ?? ''),
+      jobTitle: String(r.job_title ?? ''),
+      education: String(r.education ?? ''),
+      highSchool: isRestrictedByPrivacy ? '' : String(r.high_school ?? ''),
+      hometown: isRestrictedByPrivacy ? '' : String(r.hometown ?? ''),
+      website: isRestrictedByPrivacy ? '' : String(r.website ?? ''),
+      phone: canSeeContact ? String(r.phone ?? '') : '',
+      languages: String(r.languages ?? ''),
+      interests: isRestrictedByPrivacy ? '' : String(r.interests ?? ''),
+      profileVisibility: visibility,
+      showContactInfo,
+      recentPosts,
+    };
+  }
+
+  public async updateUserProfile(
+    sess: AuthenticatedSessionRecord,
+    input: ProfileUpdateInput,
+  ): Promise<UserProfileView> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+
+    const current = await this.getUserProfileByHandle(sess, sess.user.handle);
+
+    const nextDisplayName =
+      input.displayName !== undefined ? input.displayName.trim() : current.displayName;
+    if (nextDisplayName.length < 2 || nextDisplayName.length > 48) {
+      throw new Error('Enter your full name (2–48 characters).');
+    }
+
+    const nextCity =
+      input.cityLabel !== undefined ? input.cityLabel.trim().slice(0, 64) || 'Dhaka' : current.cityLabel;
+    const nextBioStatus =
+      input.bioStatus !== undefined ? input.bioStatus.trim().slice(0, 100) : current.bioStatus;
+
+    const validatedAvatar = validateProfileImageDataUrl(input.avatarDataUrl, 'profile photo', 3_500_000);
+    const validatedCover = validateProfileImageDataUrl(input.coverPhotoDataUrl, 'cover photo', 4_500_000);
+
+    const nextAvatar = validatedAvatar !== undefined ? validatedAvatar : current.avatarDataUrl;
+    const nextCover = validatedCover !== undefined ? validatedCover : current.coverPhotoDataUrl;
+
+    let nextGender: ProfileGender = current.gender;
+    if (input.gender !== undefined) {
+      if (input.gender === null || (input.gender as string) === '') {
+        nextGender = null;
+      } else if (ALLOWED_GENDERS.has(input.gender)) {
+        nextGender = input.gender;
+      } else {
+        throw new Error('Choose a valid gender option.');
+      }
+    }
+
+    let nextRelationship: ProfileRelationshipStatus = current.relationshipStatus;
+    if (input.relationshipStatus !== undefined) {
+      if (input.relationshipStatus === null || (input.relationshipStatus as string) === '') {
+        nextRelationship = null;
+      } else if (ALLOWED_RELATIONSHIPS.has(input.relationshipStatus)) {
+        nextRelationship = input.relationshipStatus;
+      } else {
+        throw new Error('Choose a valid relationship status.');
+      }
+    }
+
+    let nextBirthday: string | null = current.birthday;
+    if (input.birthday !== undefined) {
+      const b = (input.birthday ?? '').trim();
+      if (!b) {
+        nextBirthday = null;
+      } else {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(b)) {
+          throw new Error('Enter your birthday in YYYY-MM-DD format.');
+        }
+        nextBirthday = b;
+      }
+    }
+
+    const nextWebsite =
+      input.website !== undefined ? sanitizeWebsiteUrl(input.website) : current.website;
+    const nextVisibility: ProfileVisibility =
+      input.profileVisibility === 'connections-only'
+        ? 'connections-only'
+        : input.profileVisibility === 'public'
+          ? 'public'
+          : current.profileVisibility;
+    const nextShowContact =
+      input.showContactInfo !== undefined ? Boolean(input.showContactInfo) : current.showContactInfo;
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`UPDATE core.users SET display_name = $2, updated_at = NOW() WHERE user_id = $1`, [
+        sess.user.userId,
+        nextDisplayName,
+      ]);
+      await client.query(
+        `UPDATE core.web_accounts SET bio_status = $2, city_label = $3 WHERE user_id = $1`,
+        [sess.user.userId, nextBioStatus, nextCity],
+      );
+      await client.query(
+        `UPDATE core.live_flare_capsules SET author_display_name = $2, city_label = $3 WHERE author_user_id = $1`,
+        [sess.user.userId, nextDisplayName, nextCity],
+      );
+      await client.query(
+        `INSERT INTO core.user_profiles (
+           user_id, avatar_data_url, cover_photo_data_url, headline, bio, gender, pronouns,
+           birthday, relationship_status, workplace, job_title, education, high_school,
+           hometown, website, phone, languages, interests, profile_visibility, show_contact_info, updated_at
+         ) VALUES (
+           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,NOW()
+         )
+         ON CONFLICT (user_id) DO UPDATE SET
+           avatar_data_url = EXCLUDED.avatar_data_url,
+           cover_photo_data_url = EXCLUDED.cover_photo_data_url,
+           headline = EXCLUDED.headline,
+           bio = EXCLUDED.bio,
+           gender = EXCLUDED.gender,
+           pronouns = EXCLUDED.pronouns,
+           birthday = EXCLUDED.birthday,
+           relationship_status = EXCLUDED.relationship_status,
+           workplace = EXCLUDED.workplace,
+           job_title = EXCLUDED.job_title,
+           education = EXCLUDED.education,
+           high_school = EXCLUDED.high_school,
+           hometown = EXCLUDED.hometown,
+           website = EXCLUDED.website,
+           phone = EXCLUDED.phone,
+           languages = EXCLUDED.languages,
+           interests = EXCLUDED.interests,
+           profile_visibility = EXCLUDED.profile_visibility,
+           show_contact_info = EXCLUDED.show_contact_info,
+           updated_at = NOW()`,
+        [
+          sess.user.userId,
+          nextAvatar,
+          nextCover,
+          input.headline !== undefined ? input.headline.trim().slice(0, 120) : current.headline,
+          input.bio !== undefined ? input.bio.trim().slice(0, 600) : current.bio,
+          nextGender,
+          input.pronouns !== undefined ? input.pronouns.trim().slice(0, 32) : current.pronouns,
+          nextBirthday,
+          nextRelationship,
+          input.workplace !== undefined ? input.workplace.trim().slice(0, 100) : current.workplace,
+          input.jobTitle !== undefined ? input.jobTitle.trim().slice(0, 100) : current.jobTitle,
+          input.education !== undefined ? input.education.trim().slice(0, 120) : current.education,
+          input.highSchool !== undefined ? input.highSchool.trim().slice(0, 120) : current.highSchool,
+          input.hometown !== undefined ? input.hometown.trim().slice(0, 80) : current.hometown,
+          nextWebsite,
+          input.phone !== undefined ? input.phone.trim().slice(0, 32) : current.phone,
+          input.languages !== undefined ? input.languages.trim().slice(0, 140) : current.languages,
+          input.interests !== undefined ? input.interests.trim().slice(0, 240) : current.interests,
+          nextVisibility,
+          nextShowContact,
+        ],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    const refreshedSess: AuthenticatedSessionRecord = {
+      ...sess,
+      user: {
+        ...sess.user,
+        displayName: nextDisplayName,
+        bioStatus: nextBioStatus,
+        cityLabel: nextCity,
+        avatarDataUrl: nextAvatar,
+      },
+    };
+    return this.getUserProfileByHandle(refreshedSess, sess.user.handle);
+  }
+
+  public async searchDirectoryProfiles(sess: AuthenticatedSessionRecord, query: string) {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const q = query.trim().replace(/^@+/, '').toLowerCase();
+    const pattern = `%${q}%`;
+    const res = await this.pool.query(
+      `SELECT u.user_id, u.display_name, u.campus_domain, u.trust_aura,
+              a.handle, a.bio_status, a.city_label,
+              pr.avatar_data_url, pr.headline, pr.workplace, pr.job_title, pr.education
+       FROM core.users u
+       JOIN core.web_accounts a ON a.user_id = u.user_id
+       LEFT JOIN core.user_profiles pr ON pr.user_id = u.user_id
+       WHERE u.is_crypto_shredded = FALSE
+         AND ($1 = '' OR LOWER(a.handle) LIKE $2 OR LOWER(u.display_name) LIKE $2
+              OR LOWER(COALESCE(a.city_label, '')) LIKE $2
+              OR LOWER(COALESCE(pr.workplace, '')) LIKE $2
+              OR LOWER(COALESCE(pr.education, '')) LIKE $2)
+       ORDER BY (u.user_id = $3) DESC, u.created_at DESC
+       LIMIT 25`,
+      [q, pattern, sess.user.userId],
+    );
+    return res.rows.map((r) => ({
+      userId: String(r.user_id),
+      handle: String(r.handle),
+      displayName: String(r.display_name),
+      avatarDataUrl: r.avatar_data_url ? String(r.avatar_data_url) : null,
+      headline: String(r.headline ?? ''),
+      bioStatus: String(r.bio_status ?? ''),
+      cityLabel: String(r.city_label ?? 'Dhaka'),
+      workplace: String(r.workplace ?? ''),
+      jobTitle: String(r.job_title ?? ''),
+      education: String(r.education ?? ''),
+      campusDomain: r.campus_domain ? String(r.campus_domain) : null,
+      trustAura: Number(r.trust_aura ?? 85),
+    }));
+  }
+
   // ── 9. FULL REAL-TIME DATABASE SNAPSHOT FOR LOGGED-IN USER ──
 
   public async buildUserSnapshot(sess: AuthenticatedSessionRecord) {
@@ -1355,9 +1783,11 @@ export class WebPostgresPersistence {
               c.participant_count, c.campus_only, c.modality, c.author_user_id, c.author_display_name,
               c.author_handle, c.city_label, c.audio_data_url, c.audio_duration_sec, c.media_data_url,
               EXTRACT(EPOCH FROM c.created_at)*1000 AS crt_ms,
-              a.lat AS author_lat, a.lng AS author_lng
+              a.lat AS author_lat, a.lng AS author_lng,
+              pr.avatar_data_url AS author_avatar
        FROM core.live_flare_capsules c
        LEFT JOIN core.web_accounts a ON a.user_id = c.author_user_id
+       LEFT JOIN core.user_profiles pr ON pr.user_id = c.author_user_id
        WHERE ($1::boolean = FALSE OR c.campus_only = TRUE)
        ORDER BY c.created_at DESC
        LIMIT 50`,
@@ -1380,6 +1810,7 @@ export class WebPostgresPersistence {
         authorUserId: String(r.author_user_id),
         authorDisplayName: String(r.author_display_name),
         authorHandle: String(r.author_handle),
+        authorAvatarDataUrl: r.author_avatar ? String(r.author_avatar) : null,
         authorLocationLabel: String(r.city_label),
         maskedPreview: String(r.masked_preview),
         unlockedTopic: isUnlocked ? String(r.unlocked_topic) : '',
@@ -1398,9 +1829,11 @@ export class WebPostgresPersistence {
     // 2. Real Registered Nearby Users (Excluding Self)
     const usersRes = await this.pool.query(
       `SELECT u.user_id, u.display_name, u.campus_domain, u.trust_aura,
-              a.handle, a.bio_status, a.city_label, a.lat, a.lng
+              a.handle, a.bio_status, a.city_label, a.lat, a.lng,
+              pr.avatar_data_url, pr.headline, pr.workplace, pr.education
        FROM core.users u
        JOIN core.web_accounts a ON a.user_id = u.user_id
+       LEFT JOIN core.user_profiles pr ON pr.user_id = u.user_id
        WHERE u.user_id <> $1 AND u.is_crypto_shredded = FALSE
        ORDER BY u.created_at DESC
        LIMIT 20`,
@@ -1410,6 +1843,10 @@ export class WebPostgresPersistence {
       userId: String(u.user_id),
       handle: String(u.handle),
       displayName: String(u.display_name),
+      avatarDataUrl: u.avatar_data_url ? String(u.avatar_data_url) : null,
+      headline: String(u.headline ?? ''),
+      workplace: String(u.workplace ?? ''),
+      education: String(u.education ?? ''),
       bioStatus: String(u.bio_status),
       cityLabel: String(u.city_label),
       campusDomain: u.campus_domain ? String(u.campus_domain) : null,
@@ -1661,11 +2098,14 @@ export class WebPostgresPersistence {
        ORDER BY v.created_at DESC`,
     );
 
+    const myProfile = await this.getUserProfileByHandle(sess, sess.user.handle);
+
     return {
       authenticated: true,
       theme: sess.themeMode,
       activeSurface: sess.activeSurface,
       session: sess.user,
+      profile: myProfile,
       nearbyUsers,
       openPods: openPodsRes.rows.map((p) => ({
         podId: String(p.pod_id),

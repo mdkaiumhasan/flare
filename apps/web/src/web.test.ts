@@ -32,15 +32,18 @@ test('11.1 apps/web: Zero-Mock Clean Slate, WCAG Day/Night parity, Lucide/Phosph
   router.toggleTheme();
   assert.equal(router.getTheme(), 'night');
 
-  // Strict canonical @flare/ui-tokens SVG icon binding across all 7 routes (0 emojis)
+  // Strict canonical @flare/ui-tokens SVG icon binding across all 8 routes (0 emojis)
   const navItems = router.getResolvedNavigation();
-  assert.equal(navItems.length, 7);
+  assert.equal(navItems.length, 8);
   const activeRadarNav = navItems.find((n) => n.id === 'radar');
   assert.ok(activeRadarNav);
   assert.equal(activeRadarNav.iconPlan.library, 'phosphor');
   const inactivePodNav = navItems.find((n) => n.id === 'pod-room');
   assert.ok(inactivePodNav);
   assert.equal(inactivePodNav.iconPlan.library, 'lucide');
+  const profileNav = navItems.find((n) => n.id === 'profile');
+  assert.ok(profileNav);
+  assert.equal(profileNav.iconName, 'human-attested-shield');
 
   // Surface 1: H3 Hex Radar + 3s Mutual Curiosity Gate
   const lockedRadar = router.computeRadarNeighborhood(23.8103, 90.4125, 1800);
@@ -350,6 +353,102 @@ test('11.2 apps/web live HTTP server: Real Two-User E2E Flow (Auth, Real Audio V
     const botCheckin = await api('POST', '/api/partner/checkin', token2, { venueId, timeDeltaMs: 100 });
     assert.equal(botCheckin.data['isDualAttested'], false);
     assert.equal(botCheckin.data['cpaChargedCents'], 0);
+
+    // 10. Super-Featured User Profile: Cover/Avatar Photos, Bio, Work, Education, Privacy & Public Visiting
+    const reg3 = await api('POST', '/api/auth/register', '', {
+      displayName: 'Tanvir Ahmed',
+      handle: 'tanvir',
+      password: 'password789',
+      cityLabel: 'Sylhet',
+      over18Confirmed: true,
+    });
+    assert.equal(reg3.status, 200);
+    const token3 = String(reg3.data['token']);
+
+    const sampleAvatarUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const sampleCoverUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+
+    // Block dangerous javascript: URL in website field
+    const xssWebAttempt = await api('POST', '/api/profile/update', token1, {
+      website: 'javascript:alert(1)',
+    });
+    assert.equal(xssWebAttempt.status, 400);
+
+    // Update User 1 full Facebook-grade profile (with showContactInfo: false initially)
+    const profUpdate1 = await api('POST', '/api/profile/update', token1, {
+      displayName: 'Rifat Hasan',
+      headline: 'Principal Systems Architect | Sovereign Social',
+      bioStatus: 'Building Flare in Dhaka',
+      bio: 'Passionate about distributed systems, cryptography, and third-place communities.',
+      avatarDataUrl: sampleAvatarUrl,
+      coverPhotoDataUrl: sampleCoverUrl,
+      gender: 'male',
+      pronouns: 'he/him',
+      birthday: '2001-05-14',
+      relationshipStatus: 'single',
+      workplace: 'Flare Sovereign Labs',
+      jobTitle: 'Founder & Lead Engineer',
+      education: 'BUET — Computer Science & Engineering',
+      highSchool: 'Notre Dame College, Dhaka',
+      cityLabel: 'Dhaka',
+      hometown: 'Rajshahi',
+      website: 'rifathasan.dev',
+      phone: '+8801700000000',
+      languages: 'Bangla, English',
+      interests: 'Distributed Systems, Espresso, Acoustic Guitar, Photography',
+      profileVisibility: 'public',
+      showContactInfo: false,
+    });
+    assert.equal(profUpdate1.status, 200);
+    const myProf1 = profUpdate1.data['profile'] as Record<string, unknown>;
+    assert.equal(myProf1['isOwnProfile'], true);
+    assert.equal(myProf1['workplace'], 'Flare Sovereign Labs');
+    assert.equal(myProf1['education'], 'BUET — Computer Science & Engineering');
+    assert.equal(myProf1['website'], 'https://rifathasan.dev/'); // Auto-normalized to https://
+    assert.equal(myProf1['phone'], '+8801700000000'); // Owner can see own phone
+    assert.equal(myProf1['birthday'], '2001-05-14'); // Owner can see own birthday
+    assert.equal(myProf1['avatarDataUrl'], sampleAvatarUrl);
+    assert.equal(myProf1['coverPhotoDataUrl'], sampleCoverUrl);
+
+    // Stranger (User 3) visits User 1's public profile: sees bio, work, education, cover/avatar, but NOT private phone/birthday!
+    const visitByStranger = await api('GET', '/api/profile/view?handle=rifat', token3);
+    assert.equal(visitByStranger.status, 200);
+    assert.equal(visitByStranger.data['isOwnProfile'], false);
+    assert.equal(visitByStranger.data['viewerConnectionTier'], 'NONE');
+    assert.equal(visitByStranger.data['isRestrictedByPrivacy'], false);
+    assert.equal(visitByStranger.data['workplace'], 'Flare Sovereign Labs');
+    assert.equal(visitByStranger.data['education'], 'BUET — Computer Science & Engineering');
+    assert.equal(visitByStranger.data['gender'], 'male');
+    assert.equal(visitByStranger.data['relationshipStatus'], 'single');
+    assert.equal(visitByStranger.data['phone'], ''); // Strictly protected!
+    assert.equal(visitByStranger.data['birthday'], null); // Strictly protected!
+
+    // Now User 1 sets profileVisibility to 'connections-only'
+    await api('POST', '/api/profile/update', token1, {
+      profileVisibility: 'connections-only',
+    });
+
+    // Stranger (User 3, not in User 1's Close Circle) is now restricted from private bio/posts/details
+    const restrictedVisit = await api('GET', '/api/profile/u/rifat', token3);
+    assert.equal(restrictedVisit.status, 200);
+    assert.equal(restrictedVisit.data['isRestrictedByPrivacy'], true);
+    assert.equal(restrictedVisit.data['bio'], '');
+    assert.equal((restrictedVisit.data['recentPosts'] as unknown[]).length, 0);
+
+    // Mutual Inner-15 friend (User 2) visits User 1's connections-only profile -> Full access!
+    const friendVisit = await api('GET', '/api/profile/view?handle=rifat', token2);
+    assert.equal(friendVisit.status, 200);
+    assert.equal(friendVisit.data['viewerConnectionTier'], 'INNER');
+    assert.equal(friendVisit.data['isRestrictedByPrivacy'], false);
+    assert.equal(friendVisit.data['hometown'], 'Rajshahi');
+    assert.equal((friendVisit.data['recentPosts'] as unknown[]).length, 1);
+
+    // Directory Search by university / name / handle
+    const searchRes = await api('GET', '/api/profile/search?q=buet', token3);
+    assert.equal(searchRes.status, 200);
+    const foundList = searchRes.data['results'] as Array<Record<string, unknown>>;
+    assert.equal(foundList.length, 1);
+    assert.equal(foundList[0]?.['handle'], 'rifat');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

@@ -249,4 +249,26 @@ test('11.4 apps/mobile: Unified Client Engine (Flame Logo, Day-First Theme, Gmai
   assert.equal(signed.signature.length, 64);
   assert.equal(signed.nonce.length, 24);
   assert.ok(signed.timestamp > 0);
+
+  // 9. Rich Mobile Profile Update, Cover/Avatar Assets & Privacy Guard
+  const updatedAccount = app.updateProfile({
+    headline: 'Mobile Engineer at Flare',
+    bio: 'Building native 120fps spatial experiences.',
+    workplace: 'Flare Labs',
+    jobTitle: 'Mobile Architect',
+    education: 'BUET',
+    gender: 'male',
+    relationshipStatus: 'single',
+    hometown: 'Dhaka',
+    website: 'flare.app',
+    phone: '+8801711111111',
+    showContactInfo: false,
+  });
+  assert.equal(updatedAccount.profile.workplace, 'Flare Labs');
+  assert.equal(updatedAccount.profile.education, 'BUET');
+  assert.equal(updatedAccount.profile.website, 'https://flare.app');
+  const myView = app.viewUserProfile('kaium');
+  assert.equal(myView.isOwnProfile, true);
+  assert.equal(myView.phone, '+8801711111111');
+  assert.equal(myView.postCount, 1);
 });

@@ -16,12 +16,100 @@ export type ConsumerSurfaceId =
   | 'showdown'           // Surface 4: 9:09 PM Cultural Showdown, Golden-Split & 60s App Clip Pass
   | 'constellation'      // Surface 5: AES-256-GCM Constellation Memory Vault & 1-Click Crypto-Shred
   | 'orbits'             // Surface 6: Concentric Orbits (15/150), Blind Open Door, Safe-Haven Midpoint & Alibi Call
-  | 'partner-portal';    // Surface 7: B2B Third-Place Partner Venue Exchange & Dual-Attestation Terminal
+  | 'partner-portal'     // Surface 7: B2B Third-Place Partner Venue Exchange & Dual-Attestation Terminal
+  | 'profile';           // Surface 8: Sovereign Rich User Profile, Bio, Cover/Avatar, Work, Education & Public Directory
+
+export type ProfileGender =
+  | 'male'
+  | 'female'
+  | 'non-binary'
+  | 'other'
+  | 'prefer-not-to-say'
+  | null;
+
+export type ProfileRelationshipStatus =
+  | 'single'
+  | 'in-a-relationship'
+  | 'engaged'
+  | 'married'
+  | 'complicated'
+  | 'prefer-not-to-say'
+  | null;
+
+export type ProfileVisibility = 'public' | 'connections-only';
+
+export interface UserProfileDetails {
+  readonly avatarDataUrl: string | null;
+  readonly coverPhotoDataUrl: string | null;
+  readonly headline: string;
+  readonly bio: string;
+  readonly gender: ProfileGender;
+  readonly pronouns: string;
+  readonly birthday: string | null;
+  readonly relationshipStatus: ProfileRelationshipStatus;
+  readonly workplace: string;
+  readonly jobTitle: string;
+  readonly education: string;
+  readonly highSchool: string;
+  readonly hometown: string;
+  readonly website: string;
+  readonly phone: string;
+  readonly languages: string;
+  readonly interests: string;
+  readonly profileVisibility: ProfileVisibility;
+  readonly showContactInfo: boolean;
+}
+
+export interface UserProfileView extends UserProfileDetails {
+  readonly userId: string;
+  readonly handle: string;
+  readonly displayName: string;
+  readonly bioStatus: string;
+  readonly cityLabel: string;
+  readonly isVerifiedAdult: boolean;
+  readonly campusDomain: string | null;
+  readonly trustAura: number;
+  readonly tier: 'FREE' | 'PLUS';
+  readonly joinedAtLabel: string;
+  readonly postCount: number;
+  readonly connectionCount: number;
+  readonly innerCircleCount: number;
+  readonly isOwnProfile: boolean;
+  readonly viewerConnectionTier: 'SELF' | 'INNER' | 'OUTER' | 'NONE';
+  readonly isRestrictedByPrivacy: boolean;
+  readonly recentPosts: readonly RadarCapsuleNode[];
+}
+
+export interface ProfileUpdateInput {
+  readonly displayName?: string;
+  readonly bioStatus?: string;
+  readonly cityLabel?: string;
+  readonly avatarDataUrl?: string | null;
+  readonly coverPhotoDataUrl?: string | null;
+  readonly headline?: string;
+  readonly bio?: string;
+  readonly gender?: ProfileGender;
+  readonly pronouns?: string;
+  readonly birthday?: string | null;
+  readonly relationshipStatus?: ProfileRelationshipStatus;
+  readonly workplace?: string;
+  readonly jobTitle?: string;
+  readonly education?: string;
+  readonly highSchool?: string;
+  readonly hometown?: string;
+  readonly website?: string;
+  readonly phone?: string;
+  readonly languages?: string;
+  readonly interests?: string;
+  readonly profileVisibility?: ProfileVisibility;
+  readonly showContactInfo?: boolean;
+}
 
 export interface WebSessionState {
   readonly userId: string;
   readonly handle?: string;
   readonly displayName: string;
+  readonly avatarDataUrl?: string | null;
   readonly bioStatus?: string;
   readonly cityLabel?: string;
   readonly lat?: number;
@@ -55,6 +143,7 @@ export interface RadarCapsuleNode {
   readonly authorUserId?: string;
   readonly authorDisplayName?: string;
   readonly authorHandle?: string;
+  readonly authorAvatarDataUrl?: string | null;
   readonly authorLocationLabel?: string;
   readonly maskedPreview: string;
   readonly unlockedTopic: string;

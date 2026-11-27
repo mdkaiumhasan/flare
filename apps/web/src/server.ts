@@ -34,9 +34,23 @@ import {
   type OpticalIconSize,
   type ThemeMode,
 } from '@flare/ui-tokens';
-import { WebPostgresPersistence } from './db-sync.js';
+import {
+  WebPostgresPersistence,
+  sanitizeWebsiteUrl,
+  validateProfileImageDataUrl,
+} from './db-sync.js';
 import { FlareWebRouter, WEB_BLIND_PAIR_KEY, WEB_KMS_MASTER_KEY } from './router.js';
-import type { ConsumerSurfaceId, WebSessionState } from './types.js';
+import type {
+  ConsumerSurfaceId,
+  ProfileGender,
+  ProfileRelationshipStatus,
+  ProfileUpdateInput,
+  ProfileVisibility,
+  RadarCapsuleNode,
+  UserProfileDetails,
+  UserProfileView,
+  WebSessionState,
+} from './types.js';
 
 const escapeHtml = (t: string): string =>
   t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -75,6 +89,7 @@ export function renderWebDashboardHtml(
     theme: router.getTheme(),
     activeSurface: router.getActiveSurface(),
     session: null,
+    profile: null,
     nearbyUsers: [],
     openPods: [],
     radar: {
@@ -236,12 +251,36 @@ export function renderWebDashboardHtml(
     .story-ring { width: 52px; height: 52px; border-radius: 50%; padding: 2px; background: var(--flare-gradient); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .story-ring-in { width: 100%; height: 100%; border-radius: 50%; background: var(--bg-card); padding: 2.5px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
     .story-ring-in .avatar { width: 100%; height: 100%; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
-    .story-ring-in .avatar svg { width: 100%; height: 100%; display: block; border-radius: 50%; }
+    .story-ring-in .avatar svg, .story-ring-in .avatar img.avatar-img { width: 100%; height: 100%; display: block; border-radius: 50%; object-fit: cover; }
     .story-name { font-size: 11.5px; font-weight: 600; color: var(--txt-label); max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
 
     .avatar { width: 38px; height: 38px; border-radius: 50%; overflow: hidden; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; }
     .avatar.sm { width: 32px; height: 32px; }
-    .avatar svg { width: 100%; height: 100%; display: block; border-radius: 50%; }
+    .avatar svg, .avatar img.avatar-img { width: 100%; height: 100%; display: block; border-radius: 50%; object-fit: cover; }
+
+    /* Sovereign Rich User Profile Styles */
+    .prof-hero { background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 22px; overflow: hidden; margin-bottom: 14px; box-shadow: var(--shadow); }
+    .prof-cover { position: relative; height: 194px; background: linear-gradient(125deg, #FF512F 0%, #F02E7A 52%, #6366F1 100%); background-size: cover; background-position: center; }
+    .prof-cover-actions { position: absolute; right: 14px; bottom: 12px; display: flex; gap: 6px; z-index: 3; }
+    .prof-cover-btn { border: 1px solid rgba(255,255,255,0.28); background: rgba(15, 23, 42, 0.68); backdrop-filter: blur(8px); color: #FFF; height: 32px; padding: 0 12px; border-radius: 999px; font-family: var(--font-sans); font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .prof-cover-btn:hover { background: rgba(15, 23, 42, 0.85); }
+    .prof-head-body { padding: 0 22px 18px; position: relative; }
+    .prof-top-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: -48px; margin-bottom: 12px; flex-wrap: wrap; }
+    .prof-avatar-wrap { position: relative; width: 104px; height: 104px; border-radius: 50%; background: var(--bg-card); padding: 4px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14); flex-shrink: 0; }
+    .prof-avatar-wrap .avatar { width: 100%; height: 100%; }
+    .prof-cam-btn { position: absolute; right: 2px; bottom: 2px; width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--bg-card); background: var(--bg-soft); color: var(--txt-main); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.16); }
+    .prof-cam-btn:hover { background: var(--pink); color: #FFF; }
+    .prof-stats-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 12px 0; border-top: 1px solid var(--bdr-input); border-bottom: 1px solid var(--bdr-input); margin: 14px 0 12px; text-align: center; }
+    .prof-stat-val { font-family: var(--font-display); font-size: 16.5px; font-weight: 800; color: var(--txt-main); }
+    .prof-stat-lbl { font-size: 11px; font-weight: 600; color: var(--txt-sub); text-transform: uppercase; letter-spacing: 0.03em; }
+    .prof-detail-list { display: flex; flex-direction: column; gap: 10px; }
+    .prof-detail-row { display: flex; align-items: flex-start; gap: 11px; font-size: 13.5px; color: var(--txt-label); line-height: 1.45; }
+    .prof-detail-ico { width: 32px; height: 32px; border-radius: 10px; background: var(--bg-soft); color: var(--pink); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .prof-chip { display: inline-flex; align-items: center; padding: 5px 11px; border-radius: 999px; background: var(--bg-soft); border: 1px solid var(--bdr-input); font-size: 12px; font-weight: 600; color: var(--txt-label); }
+    .prof-link { cursor: pointer; transition: opacity 130ms ease, color 130ms ease; }
+    .prof-link:hover { color: var(--pink); }
+    .form-label { display: block; font-size: 12px; font-weight: 600; color: var(--txt-label); margin-bottom: 5px; }
+    .edit-sec-title { font-family: var(--font-display); font-size: 14px; font-weight: 700; color: var(--txt-main); margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--bdr-input); }
 
     .badge { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--bg-soft); color: var(--txt-label); }
     .badge.live { background: var(--safe-bg); color: var(--safe); }
@@ -327,6 +366,7 @@ export function renderWebDashboardHtml(
       let mediaRecorder = null, micStream = null, isRec = false, recSec = 0, recTimer = null, recAudioUrl = null, recAudioDur = 0;
       let camStream = null, camOpen = false, camImgUrl = null;
       let activeAudio = null, playingId = null, mintedPass = null, decrypted = {}, lastAlibi = null, geo = null, toastT = null;
+      let viewedProfile = null, profTab = 'timeline', profEditing = false, dirQuery = '', dirResults = null, editAvatarDraft = undefined, editCoverDraft = undefined;
 
       const $ = (id) => document.getElementById(id);
       const val = (id, fb = '') => ($(id) ? $(id).value : fb);
@@ -368,6 +408,13 @@ export function renderWebDashboardHtml(
         spark: svg('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>', 14, 2.1),
         phone: svg('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/>', 15),
         alert: svg('<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12.5"/><line x1="12" y1="16" x2="12.01" y2="16"/>', 15, 2.1),
+        briefcase: svg('<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>', 15),
+        grad: svg('<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>', 15),
+        heart: svg('<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>', 15),
+        calendar: svg('<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>', 15),
+        link: svg('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>', 15),
+        search: svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>', 15),
+        trash: svg('<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>', 14),
       };
 
       const authDraft = {
@@ -395,13 +442,51 @@ export function renderWebDashboardHtml(
         '<input id="' + id + '" type="' + (showPw ? 'text' : 'password') + '" value="' + esc(draftVal) + '" class="input has-l has-r" placeholder="Password" oninput="window.flareApp.clearAuthErr()" required />' +
         '<button type="button" class="field-icon-r" onclick="window.flareApp.togglePw()" aria-label="Show password">' + (showPw ? IC.eyeOff : IC.eye) + '</button></div>';
 
-      function avatar(seed, sm) {
+      function avatar(seed, sm, customUrl) {
         const s = String(seed || 'u');
+        let resolvedImg = customUrl || null;
+        if (!resolvedImg && state && state.session && (s === state.session.handle || s === state.session.displayName) && state.session.avatarDataUrl) {
+          resolvedImg = state.session.avatarDataUrl;
+        }
+        if (resolvedImg && String(resolvedImg).startsWith('data:image/')) {
+          return '<span class="avatar' + (sm ? ' sm' : '') + '"><img src="' + esc(resolvedImg) + '" alt="' + esc(s) + '" class="avatar-img" /></span>';
+        }
         let h = 0;
         for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
         const cols = [['#FF512F', '#EC297B'], ['#6366F1', '#A855F7'], ['#0EA5E9', '#38BDF8'], ['#10B981', '#34D399'], ['#F59E0B', '#FB7185']][h % 5];
         const ini = s.replace(/^@/, '').trim().slice(0, 2).toUpperCase() || 'FL';
         return '<span class="avatar' + (sm ? ' sm' : '') + '"><svg viewBox="0 0 40 40" width="100%" height="100%"><defs><linearGradient id="g_' + (h % 997) + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="' + cols[0] + '"/><stop offset="100%" stop-color="' + cols[1] + '"/></linearGradient></defs><circle cx="20" cy="20" r="20" fill="url(#g_' + (h % 997) + ')"/><text x="20" y="20" text-anchor="middle" dominant-baseline="central" fill="#FFF" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="13.5">' + esc(ini) + '</text></svg></span>';
+      }
+
+      const GENDER_LABELS = { 'male': 'Male', 'female': 'Female', 'non-binary': 'Non-binary', 'other': 'Custom', 'prefer-not-to-say': 'Prefer not to say' };
+      const REL_LABELS = { 'single': 'Single', 'in-a-relationship': 'In a relationship', 'engaged': 'Engaged', 'married': 'Married', 'complicated': 'It is complicated', 'prefer-not-to-say': 'Prefer not to say' };
+
+      function resizeImageFile(file, maxW, maxH, quality) {
+        return new Promise((resolve, reject) => {
+          if (!file || !file.type || !file.type.startsWith('image/')) {
+            return reject(new Error('Choose a JPG, PNG, or WebP image file.'));
+          }
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('Could not read the selected image.'));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Invalid image file.'));
+            img.onload = () => {
+              let w = img.width || maxW, h = img.height || maxH;
+              const ratio = Math.min(maxW / w, maxH / h, 1);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', quality || 0.84));
+            };
+            img.src = String(reader.result || '');
+          };
+          reader.readAsDataURL(file);
+        });
       }
 
       function humanize(raw) {
@@ -447,6 +532,9 @@ export function renderWebDashboardHtml(
       async function sync(msg, redraw = true) {
         const snap = await api('GET', '/api/state');
         state = snap;
+        if (state.profile && (!viewedProfile || viewedProfile.isOwnProfile)) {
+          viewedProfile = state.profile;
+        }
         document.documentElement.setAttribute('data-theme', state.theme || 'day');
         if (redraw) render();
         if (msg) toast(msg, false);
@@ -625,8 +713,8 @@ export function renderWebDashboardHtml(
         if (surf === 'radar') {
           const r = state.radar, near = state.nearbyUsers || [];
           const stories = '<div class="stories-card">' +
-            '<div class="story-item"><div class="story-ring"><div class="story-ring-in">' + avatar(s.handle || s.displayName) + '</div></div><span class="story-name">You</span></div>' +
-            near.map((u) => '<div class="story-item"><div class="story-ring"><div class="story-ring-in">' + avatar(u.handle) + '</div></div><span class="story-name">' + esc(u.displayName) + '</span></div>').join('') +
+            '<div class="story-item prof-link" onclick="window.flareApp.openMyProfile()"><div class="story-ring"><div class="story-ring-in">' + avatar(s.handle || s.displayName, false, s.avatarDataUrl) + '</div></div><span class="story-name">You</span></div>' +
+            near.map((u) => '<div class="story-item prof-link" onclick="window.flareApp.openProfile(\\'' + esc(u.handle) + '\\')"><div class="story-ring"><div class="story-ring-in">' + avatar(u.handle, false, u.avatarDataUrl) + '</div></div><span class="story-name">' + esc(u.displayName) + '</span></div>').join('') +
           '</div>';
 
           const feed = r.capsules.length === 0
@@ -637,7 +725,7 @@ export function renderWebDashboardHtml(
             : r.capsules.map((c) => {
                 const mine = c.authorUserId === s.userId, open = Boolean(c.isUnlockedForViewer);
                 return '<article class="card">' +
-                  '<div class="post-header"><div class="post-author">' + avatar(c.authorHandle || c.authorDisplayName) +
+                  '<div class="post-header"><div class="post-author prof-link" onclick="window.flareApp.openProfile(\\'' + esc(c.authorHandle) + '\\')">' + avatar(c.authorHandle || c.authorDisplayName, false, c.authorAvatarDataUrl) +
                     '<div><div class="post-name">' + esc(c.authorDisplayName) + ' <span style="font-weight:500;color:var(--txt-sub);font-size:12.5px;">@' + esc(c.authorHandle) + '</span>' + (mine ? ' <span class="badge accent">You</span>' : '') + '</div>' +
                     '<div class="post-meta">' + esc(c.authorLocationLabel || 'Nearby') + ' • ' + c.distanceMiles + ' mi</div></div></div>' +
                     '<span class="badge live">' + c.participantCount + ' in pod</span></div>' +
@@ -667,7 +755,7 @@ export function renderWebDashboardHtml(
               '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:14px;">' +
                 p.participants.map((m) => {
                   const me = m.userId === s.userId;
-                  return '<div class="soft-box" style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><div style="display:flex;align-items:center;gap:9px;min-width:0;">' + avatar(m.handle, true) + '<div style="min-width:0;"><div style="font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(m.displayName) + (me ? ' (You)' : '') + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(m.handle) + '</div></div></div>' +
+                  return '<div class="soft-box" style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><div class="prof-link" onclick="window.flareApp.openProfile(\\'' + esc(m.handle) + '\\')" style="display:flex;align-items:center;gap:9px;min-width:0;">' + avatar(m.handle, true) + '<div style="min-width:0;"><div style="font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(m.displayName) + (me ? ' (You)' : '') + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(m.handle) + '</div></div></div>' +
                     (!me ? '<button type="button" class="btn btn-sm btn-pill ' + (m.isMutualSpark ? 'btn-safe' : m.myResonateCast ? 'btn-primary' : '') + '" onclick="window.flareApp.resonate(\\'' + esc(p.podId) + '\\',\\'' + esc(m.userId) + '\\')">' + IC.spark + '<span>' + (m.isMutualSpark ? 'Matched' : m.myResonateCast ? 'Sent' : 'Spark') + '</span></button>' : '') + '</div>';
                 }).join('') +
               '</div>' +
@@ -724,10 +812,257 @@ export function renderWebDashboardHtml(
           const o = state.orbits;
           return '<div class="page-header"><h1 class="page-title">Close Circle</h1><span class="badge accent">' + o.peers.length + ' / 150</span></div>' +
             (o.peers.length === 0 ? '<div class="card" style="text-align:center;padding:28px 20px;"><div style="font-weight:700;font-size:15.5px;margin-bottom:4px;">No connections yet</div><p style="margin:0;font-size:13.5px;color:var(--txt-sub);">Spark mutually inside a Live Pod to connect.</p></div>'
-              : '<div class="card">' + o.peers.map((p, i) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:' + (i ? '12px 0 0' : '0') + ';border-top:' + (i ? '1px solid var(--bdr-input)' : 'none') + ';"><div style="display:flex;align-items:center;gap:10px;">' + avatar(p.handle) + '<div><div style="font-weight:700;font-size:14px;">' + esc(p.displayName) + ' <span class="badge ' + (p.tier === 'INNER' ? 'accent' : '') + '">' + (p.tier === 'INNER' ? 'Close 15' : 'Circle') + '</span></div><div style="font-size:12px;color:var(--txt-sub);">@' + esc(p.handle) + '</div></div></div><div style="display:flex;gap:6px;">' + (p.tier !== 'INNER' ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nominate(\\'' + esc(p.peerId) + '\\')">' + (p.nominatedForInner ? 'Sent' : 'Close 15') + '</button>' : '') + '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openDoor(\\'' + esc(p.peerId) + '\\')">Meet Halfway</button></div></div>').join('') + '</div>') +
+              : '<div class="card">' + o.peers.map((p, i) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:' + (i ? '12px 0 0' : '0') + ';border-top:' + (i ? '1px solid var(--bdr-input)' : 'none') + ';"><div class="prof-link" onclick="window.flareApp.openProfile(\\'' + esc(p.handle) + '\\')" style="display:flex;align-items:center;gap:10px;">' + avatar(p.handle) + '<div><div style="font-weight:700;font-size:14px;">' + esc(p.displayName) + ' <span class="badge ' + (p.tier === 'INNER' ? 'accent' : '') + '">' + (p.tier === 'INNER' ? 'Close 15' : 'Circle') + '</span></div><div style="font-size:12px;color:var(--txt-sub);">@' + esc(p.handle) + '</div></div></div><div style="display:flex;gap:6px;">' + (p.tier !== 'INNER' ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nominate(\\'' + esc(p.peerId) + '\\')">' + (p.nominatedForInner ? 'Sent' : 'Close 15') + '</button>' : '') + '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openDoor(\\'' + esc(p.peerId) + '\\')">Meet Halfway</button></div></div>').join('') + '</div>') +
             (o.activeOpenDoorBeacon ? '<div class="card"><span class="badge live" style="margin-bottom:6px;">Midpoint with ' + esc(o.activeOpenDoorBeacon.peerName) + '</span><div style="font-weight:700;font-size:15px;">' + esc(o.activeOpenDoorBeacon.midpointVenueName) + '</div><div style="font-size:13px;color:var(--txt-sub);">' + esc(o.activeOpenDoorBeacon.midpointAddress) + ' • ~' + o.activeOpenDoorBeacon.myTravelMinutes + 'm walk</div></div>' : '') +
             '<div class="card"><div style="font-weight:700;font-size:15px;margin-bottom:4px;">Safety Call</div><p style="margin:0 0 10px;font-size:13px;color:var(--txt-sub);">Trigger an instant incoming excuse call.</p><div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.alibi(\\'MOM\\')">' + IC.phone + '<span>Mom</span></button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.alibi(\\'ROOMMATE\\')">' + IC.phone + '<span>Roommate</span></button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.alibi(\\'TEAM_LEAD\\')">' + IC.phone + '<span>Work Lead</span></button></div>' +
             (lastAlibi ? '<div class="soft-box" style="margin-top:10px;font-size:13px;"><strong>' + esc(lastAlibi.callerLabel) + ':</strong> "' + esc(lastAlibi.openingLine) + '"</div>' : '') + '</div>';
+        }
+
+        if (surf === 'profile') {
+          const p = viewedProfile || state.profile || {
+            userId: s.userId, handle: s.handle || 'member', displayName: s.displayName, bioStatus: s.bioStatus || '',
+            cityLabel: s.cityLabel || 'Dhaka', isVerifiedAdult: true, campusDomain: s.campusDomain, trustAura: s.trustAura || 85,
+            tier: s.tier || 'FREE', joinedAtLabel: 'Member', postCount: 0, connectionCount: 0, innerCircleCount: 0,
+            isOwnProfile: true, viewerConnectionTier: 'SELF', isRestrictedByPrivacy: false,
+            avatarDataUrl: s.avatarDataUrl || null, coverPhotoDataUrl: null, headline: '', bio: '', gender: null, pronouns: '',
+            birthday: null, relationshipStatus: null, workplace: '', jobTitle: '', education: '', highSchool: '',
+            hometown: '', website: '', phone: '', languages: '', interests: '', profileVisibility: 'public', showContactInfo: false, recentPosts: [],
+          };
+          const isMe = Boolean(p.isOwnProfile);
+          const previewAvatar = isMe && editAvatarDraft !== undefined ? editAvatarDraft : p.avatarDataUrl;
+          const previewCover = isMe && editCoverDraft !== undefined ? editCoverDraft : p.coverPhotoDataUrl;
+          const coverStyle = previewCover ? 'background-image:url(' + esc(previewCover) + ');' : '';
+
+          const searchBar = '<div class="card" style="padding:12px 14px;margin-bottom:14px;">' +
+            '<form onsubmit="event.preventDefault();window.flareApp.searchPeople();" style="display:flex;gap:8px;align-items:center;">' +
+              '<div class="field-wrap" style="flex:1;"><span class="field-icon-l">' + IC.search + '</span><input id="profDirInput" class="input has-l" style="height:38px;" placeholder="Find people by @username, name, work, university, or city..." value="' + esc(dirQuery) + '" /></div>' +
+              '<button type="submit" class="btn btn-primary btn-sm" style="height:38px;padding:0 15px;">Search</button>' +
+              (dirResults !== null ? '<button type="button" class="btn btn-sm btn-pill" style="height:38px;" onclick="window.flareApp.clearSearch()">Close</button>' : '') +
+            '</form>' +
+            (dirResults !== null
+              ? '<div style="margin-top:10px;border-top:1px solid var(--bdr-input);padding-top:10px;display:flex;flex-direction:column;gap:8px;">' +
+                  (dirResults.length === 0
+                    ? '<div style="font-size:13px;color:var(--txt-sub);text-align:center;padding:6px 0;">No matching members found.</div>'
+                    : dirResults.map((u) =>
+                        '<div class="soft-box prof-link" onclick="window.flareApp.openProfile(\\'' + esc(u.handle) + '\\')" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;">' +
+                          '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+                            avatar(u.handle, false, u.avatarDataUrl) +
+                            '<div style="min-width:0;">' +
+                              '<div style="font-weight:700;font-size:13.5px;">' + esc(u.displayName) + ' <span style="font-weight:500;color:var(--txt-sub);font-size:12px;">@' + esc(u.handle) + '</span>' + (u.campusDomain ? ' <span class="badge edu">' + esc(u.campusDomain) + '</span>' : '') + '</div>' +
+                              '<div style="font-size:12px;color:var(--txt-sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(u.headline || (u.jobTitle && u.workplace ? u.jobTitle + ' at ' + u.workplace : u.workplace || u.education || u.cityLabel)) + '</div>' +
+                            '</div>' +
+                          '</div>' +
+                          '<span class="btn btn-sm btn-pill">View</span>' +
+                        '</div>'
+                      ).join('')
+                  ) +
+                '</div>'
+              : '') +
+          '</div>';
+
+          const introRows = [];
+          if (p.jobTitle || p.workplace) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.briefcase + '</span><div>' + (p.jobTitle && p.workplace ? '<strong>' + esc(p.jobTitle) + '</strong> at <strong>' + esc(p.workplace) + '</strong>' : p.jobTitle ? 'Works as <strong>' + esc(p.jobTitle) + '</strong>' : 'Works at <strong>' + esc(p.workplace) + '</strong>') + '</div></div>');
+          }
+          if (p.education) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.grad + '</span><div>Studied at <strong>' + esc(p.education) + '</strong></div></div>');
+          }
+          if (p.highSchool) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.grad + '</span><div>Went to <strong>' + esc(p.highSchool) + '</strong></div></div>');
+          }
+          if (p.cityLabel) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.pin + '</span><div>Lives in <strong>' + esc(p.cityLabel) + '</strong></div></div>');
+          }
+          if (p.hometown) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.globe + '</span><div>From <strong>' + esc(p.hometown) + '</strong></div></div>');
+          }
+          if (p.relationshipStatus && REL_LABELS[p.relationshipStatus]) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.heart + '</span><div><strong>' + esc(REL_LABELS[p.relationshipStatus]) + '</strong></div></div>');
+          }
+          if (p.gender && GENDER_LABELS[p.gender]) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.user + '</span><div>Gender: <strong>' + esc(GENDER_LABELS[p.gender]) + '</strong>' + (p.pronouns ? ' (' + esc(p.pronouns) + ')' : '') + '</div></div>');
+          }
+          if (p.birthday) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.calendar + '</span><div>Born on <strong>' + esc(p.birthday) + '</strong></div></div>');
+          }
+          if (p.languages) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.globe + '</span><div>Speaks <strong>' + esc(p.languages) + '</strong></div></div>');
+          }
+          if (p.website) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.link + '</span><div><a href="' + esc(p.website) + '" target="_blank" rel="noopener noreferrer" style="color:var(--pink);font-weight:600;text-decoration:none;word-break:break-all;">' + esc(p.website.replace(/^https?:\/\//i, '')) + '</a></div></div>');
+          }
+          if (p.phone) {
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.phone + '</span><div>Contact: <strong>' + esc(p.phone) + '</strong></div></div>');
+          }
+
+          const interestTags = (p.interests || '').split(',').map((t) => t.trim()).filter(Boolean);
+
+          const heroCard = '<div class="prof-hero">' +
+            '<div class="prof-cover" style="' + coverStyle + '">' +
+              (isMe
+                ? '<input id="coverFileInput" type="file" accept="image/*" style="display:none;" onchange="window.flareApp.pickProfileImg(\\'cover\\', this)" />' +
+                  '<input id="avatarFileInput" type="file" accept="image/*" style="display:none;" onchange="window.flareApp.pickProfileImg(\\'avatar\\', this)" />' +
+                  '<div class="prof-cover-actions">' +
+                    (previewCover ? '<button type="button" class="prof-cover-btn" onclick="window.flareApp.removeProfileImg(\\'cover\\')">' + IC.trash + '<span>Remove</span></button>' : '') +
+                    '<button type="button" class="prof-cover-btn" onclick="document.getElementById(\\'coverFileInput\\').click()">' + IC.cam + '<span>' + (previewCover ? 'Change Cover' : 'Add Cover Photo') + '</span></button>' +
+                  '</div>'
+                : '') +
+            '</div>' +
+            '<div class="prof-head-body">' +
+              '<div class="prof-top-row">' +
+                '<div class="prof-avatar-wrap">' +
+                  avatar(p.handle || p.displayName, false, previewAvatar) +
+                  (isMe ? '<button type="button" class="prof-cam-btn" title="Change profile photo" onclick="document.getElementById(\\'avatarFileInput\\').click()">' + IC.cam + '</button>' : '') +
+                '</div>' +
+                '<div style="display:flex;gap:7px;flex-wrap:wrap;padding-top:8px;">' +
+                  (isMe
+                    ? '<button type="button" class="btn ' + (profEditing ? '' : 'btn-primary') + ' btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">' + IC.pen + '<span>' + (profEditing ? 'Cancel Editing' : 'Edit Profile') + '</span></button>'
+                    : (p.viewerConnectionTier === 'INNER' || p.viewerConnectionTier === 'OUTER'
+                        ? '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openDoor(\\'' + esc(p.userId) + '\\')">Meet Halfway</button>' +
+                          (p.viewerConnectionTier === 'OUTER' ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nominate(\\'' + esc(p.userId) + '\\')">Close 15</button>' : '')
+                        : '') +
+                      '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openMyProfile()">My Profile</button>'
+                  ) +
+                '</div>' +
+              '</div>' +
+              '<div>' +
+                '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">' +
+                  '<h2 style="margin:0;font-family:var(--font-display);font-size:22px;font-weight:800;letter-spacing:-0.02em;">' + esc(p.displayName) + '</h2>' +
+                  (p.pronouns ? '<span style="font-size:12.5px;color:var(--txt-sub);font-weight:500;">(' + esc(p.pronouns) + ')</span>' : '') +
+                  (p.isVerifiedAdult ? '<span class="badge live">' + IC.shield + '<span>Verified</span></span>' : '') +
+                  (p.campusDomain ? '<span class="badge edu">' + esc(p.campusDomain) + '</span>' : '') +
+                  (!isMe && p.viewerConnectionTier === 'INNER' ? '<span class="badge accent">Close 15</span>' : !isMe && p.viewerConnectionTier === 'OUTER' ? '<span class="badge">In Your Circle</span>' : '') +
+                  '<span class="badge">' + (p.profileVisibility === 'connections-only' ? 'Circle Only' : 'Public') + '</span>' +
+                '</div>' +
+                '<div style="font-size:13.5px;color:var(--txt-sub);margin-top:2px;">@' + esc(p.handle) + ' • ' + esc(p.cityLabel || 'Nearby') + ' •Joined ' + esc(p.joinedAtLabel || 'Recently') + '</div>' +
+                (p.headline ? '<div style="font-size:14px;font-weight:600;color:var(--txt-main);margin-top:8px;">' + esc(p.headline) + '</div>' : '') +
+                (p.bio ? '<p style="margin:6px 0 0;font-size:13.5px;color:var(--txt-label);white-space:pre-wrap;line-height:1.5;">' + esc(p.bio) + '</p>' : p.bioStatus ? '<p style="margin:6px 0 0;font-size:13.5px;color:var(--txt-label);">' + esc(p.bioStatus) + '</p>' : '') +
+              '</div>' +
+              '<div class="prof-stats-bar">' +
+                '<div><div class="prof-stat-val">' + Number(p.postCount || 0) + '</div><div class="prof-stat-lbl">Posts</div></div>' +
+                '<div><div class="prof-stat-val">' + Number(p.connectionCount || 0) + '</div><div class="prof-stat-lbl">Circle</div></div>' +
+                '<div><div class="prof-stat-val">' + Number(p.innerCircleCount || 0) + '</div><div class="prof-stat-lbl">Close 15</div></div>' +
+                '<div><div class="prof-stat-val">' + Math.round(Number(p.trustAura || 85)) + '</div><div class="prof-stat-lbl">Trust Aura</div></div>' +
+              '</div>' +
+              '<div class="seg-track">' +
+                '<button type="button" class="seg-btn ' + (!profEditing && profTab === 'timeline' ? 'active' : '') + '" onclick="window.flareApp.setProfTab(\\'timeline\\')">Timeline</button>' +
+                '<button type="button" class="seg-btn ' + (!profEditing && profTab === 'about' ? 'active' : '') + '" onclick="window.flareApp.setProfTab(\\'about\\')">About</button>' +
+                (isMe ? '<button type="button" class="seg-btn ' + (profEditing ? 'active' : '') + '" onclick="window.flareApp.toggleEditProfile()">Edit Details</button>' : '') +
+              '</div>' +
+            '</div>' +
+          '</div>';
+
+          if (isMe && profEditing) {
+            const cities = ['Dhaka', 'Chittagong', 'Sylhet', 'Rajshahi', 'Khulna', 'Austin', 'New York', 'Toronto', 'London'];
+            if (p.cityLabel && !cities.includes(p.cityLabel)) cities.unshift(p.cityLabel);
+            const gOpts = [['', 'Select gender'], ['male', 'Male'], ['female', 'Female'], ['non-binary', 'Non-binary'], ['other', 'Custom'], ['prefer-not-to-say', 'Prefer not to say']]
+              .map(([v, l]) => '<option value="' + v + '"' + ((p.gender || '') === v ? ' selected' : '') + '>' + l + '</option>').join('');
+            const rOpts = [['', 'Select relationship status'], ['single', 'Single'], ['in-a-relationship', 'In a relationship'], ['engaged', 'Engaged'], ['married', 'Married'], ['complicated', 'It is complicated'], ['prefer-not-to-say', 'Prefer not to say']]
+              .map(([v, l]) => '<option value="' + v + '"' + ((p.relationshipStatus || '') === v ? ' selected' : '') + '>' + l + '</option>').join('');
+
+            const editCard = '<div class="card">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
+                '<h3 style="margin:0;font-family:var(--font-display);font-size:17px;font-weight:800;">Edit Your Profile</h3>' +
+                (previewAvatar ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.removeProfileImg(\\'avatar\\')">' + IC.trash + '<span>Reset Avatar</span></button>' : '') +
+              '</div>' +
+              '<form onsubmit="event.preventDefault();window.flareApp.saveProfile();" style="display:flex;flex-direction:column;gap:10px;">' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">Full Name</label><input id="epDisplayName" class="input" value="' + esc(p.displayName) + '" required maxlength="48" /></div>' +
+                  '<div><label class="form-label">Pronouns</label><input id="epPronouns" class="input" placeholder="e.g. he/him, she/her" value="' + esc(p.pronouns || '') + '" maxlength="32" /></div>' +
+                '</div>' +
+                '<div><label class="form-label">Headline</label><input id="epHeadline" class="input" placeholder="e.g. Software Architect | Coffee & Systems" value="' + esc(p.headline || '') + '" maxlength="120" /></div>' +
+                '<div><label class="form-label">Current Vibe Status</label><input id="epBioStatus" class="input" placeholder="Short status shown on nearby radar" value="' + esc(p.bioStatus || '') + '" maxlength="100" /></div>' +
+                '<div><label class="form-label">About Bio</label><textarea id="epBio" class="textarea" placeholder="Tell people about yourself, your passions, and what you are building..." maxlength="600">' + esc(p.bio || '') + '</textarea></div>' +
+
+                '<div class="edit-sec-title">Work &amp; Education</div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">Job Title / Role</label><input id="epJobTitle" class="input" placeholder="e.g. Lead Engineer" value="' + esc(p.jobTitle || '') + '" maxlength="100" /></div>' +
+                  '<div><label class="form-label">Workplace / Organization</label><input id="epWorkplace" class="input" placeholder="e.g. Flare Labs" value="' + esc(p.workplace || '') + '" maxlength="100" /></div>' +
+                '</div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">University / College</label><input id="epEducation" class="input" placeholder="e.g. BUET — CSE" value="' + esc(p.education || '') + '" maxlength="120" /></div>' +
+                  '<div><label class="form-label">High School / College</label><input id="epHighSchool" class="input" placeholder="e.g. Notre Dame College" value="' + esc(p.highSchool || '') + '" maxlength="120" /></div>' +
+                '</div>' +
+
+                '<div class="edit-sec-title">Places, Personal Details &amp; Interests</div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">Current City</label><input id="epCity" class="input" placeholder="e.g. Dhaka" value="' + esc(p.cityLabel || '') + '" maxlength="64" /></div>' +
+                  '<div><label class="form-label">Hometown</label><input id="epHometown" class="input" placeholder="e.g. Sylhet" value="' + esc(p.hometown || '') + '" maxlength="80" /></div>' +
+                '</div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">Gender</label><select id="epGender" class="select">' + gOpts + '</select></div>' +
+                  '<div><label class="form-label">Relationship Status</label><select id="epRelationship" class="select">' + rOpts + '</select></div>' +
+                '</div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">Birthday</label><input id="epBirthday" type="date" class="input" value="' + esc(p.birthday || '') + '" /></div>' +
+                  '<div><label class="form-label">Languages</label><input id="epLanguages" class="input" placeholder="e.g. Bangla, English" value="' + esc(p.languages || '') + '" maxlength="140" /></div>' +
+                '</div>' +
+                '<div><label class="form-label">Interests &amp; Hobbies (comma separated)</label><input id="epInterests" class="input" placeholder="e.g. Distributed Systems, Specialty Coffee, Live Acoustic, Photography" value="' + esc(p.interests || '') + '" maxlength="240" /></div>' +
+
+                '<div class="edit-sec-title">Contact &amp; Privacy Controls</div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">Website / Portfolio</label><input id="epWebsite" class="input" placeholder="https://yourwebsite.com" value="' + esc(p.website || '') + '" maxlength="200" /></div>' +
+                  '<div><label class="form-label">Phone (Protected by privacy toggle)</label><input id="epPhone" class="input" placeholder="+880..." value="' + esc(p.phone || '') + '" maxlength="32" /></div>' +
+                '</div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;">' +
+                  '<div><label class="form-label">Profile Visibility</label><select id="epVisibility" class="select"><option value="public"' + (p.profileVisibility !== 'connections-only' ? ' selected' : '') + '>Public (Anyone on Flare)</option><option value="connections-only"' + (p.profileVisibility === 'connections-only' ? ' selected' : '') + '>Close Circle Only (Connections)</option></select></div>' +
+                  '<label class="check-row" style="height:41px;"><input id="epShowContact" type="checkbox" ' + (p.showContactInfo ? 'checked' : '') + ' /><span class="check-box">' + IC.check + '</span><span>Show birthday &amp; phone on profile</span></label>' +
+                '</div>' +
+                '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">' +
+                  '<button type="button" class="btn btn-pill" onclick="window.flareApp.toggleEditProfile()">Cancel</button>' +
+                  '<button type="submit" class="btn btn-primary" style="padding:0 22px;">' + IC.check + '<span>Save Profile</span></button>' +
+                '</div>' +
+              '</form>' +
+            '</div>';
+            return searchBar + heroCard + editCard;
+          }
+
+          if (p.isRestrictedByPrivacy) {
+            return searchBar + heroCard +
+              '<div class="card" style="text-align:center;padding:28px 20px;">' +
+                '<div style="display:inline-flex;color:var(--pink);margin-bottom:6px;">' + IC.lock + '</div>' +
+                '<div style="font-family:var(--font-display);font-size:16px;font-weight:700;margin-bottom:4px;">Close Circle Profile</div>' +
+                '<p style="margin:0;font-size:13.5px;color:var(--txt-sub);">@' + esc(p.handle) + ' shares full profile details and posts only with mutual connections in their Close Circle.</p>' +
+              '</div>';
+          }
+
+          const introCard = '<div class="card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
+              '<div style="font-family:var(--font-display);font-size:16px;font-weight:800;">Intro &amp; Details</div>' +
+              (isMe ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">' + IC.pen + '<span>Update Info</span></button>' : '') +
+            '</div>' +
+            (introRows.length === 0
+              ? '<div style="font-size:13.5px;color:var(--txt-sub);">' + (isMe ? 'Add your work, university, hometown, relationship status, and links so people can get to know you.' : 'No additional details shared yet.') + '</div>'
+              : '<div class="prof-detail-list">' + introRows.join('') + '</div>') +
+            (interestTags.length
+              ? '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bdr-input);"><div style="font-size:12px;font-weight:700;color:var(--txt-sub);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.03em;">Interests &amp; Hobbies</div><div style="display:flex;gap:6px;flex-wrap:wrap;">' + interestTags.map((t) => '<span class="prof-chip">' + esc(t) + '</span>').join('') + '</div></div>'
+              : '') +
+          '</div>';
+
+          if (profTab === 'about') {
+            return searchBar + heroCard + introCard;
+          }
+
+          const posts = p.recentPosts || [];
+          const postsHtml = posts.length === 0
+            ? '<div class="card" style="text-align:center;padding:28px 20px;"><div style="font-weight:700;font-size:15.5px;margin-bottom:4px;">No posts yet</div><p style="margin:0;font-size:13.5px;color:var(--txt-sub);">' + (isMe ? 'Share a live voice note, photo, or thought on Home to build your timeline.' : '@' + esc(p.handle) + ' has not posted any live Flares yet.') + '</p></div>'
+            : posts.map((c) => {
+                const open = Boolean(c.isUnlockedForViewer);
+                return '<article class="card">' +
+                  '<div class="post-header"><div class="post-author">' + avatar(c.authorHandle || c.authorDisplayName, false, c.authorAvatarDataUrl || p.avatarDataUrl) +
+                    '<div><div class="post-name">' + esc(c.authorDisplayName) + ' <span style="font-weight:500;color:var(--txt-sub);font-size:12.5px;">@' + esc(c.authorHandle) + '</span></div>' +
+                    '<div class="post-meta">' + esc(c.authorLocationLabel || p.cityLabel || 'Nearby') + '</div></div></div>' +
+                    '<span class="badge live">' + c.participantCount + ' in pod</span></div>' +
+                  (open
+                    ? (c.unlockedTopic ? '<div class="post-body">' + esc(c.unlockedTopic) + '</div>' : '') + renderVoiceBar(c) +
+                      (c.modality === 'DUAL_LIVE_LENS' && c.mediaDataUrl ? '<img src="' + c.mediaDataUrl + '" alt="Moment" style="width:100%;max-height:300px;border-radius:14px;object-fit:cover;margin:6px 0;" />' : '')
+                    : '<div class="soft-box" style="margin:10px 0;"><div style="font-weight:600;font-size:13.5px;margin-bottom:8px;">Unlock the nearby Curiosity Gate to view this live moment.</div><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.unlock(true)">' + IC.lock + '<span>Unlock Feed</span></button></div>'
+                  ) +
+                  '<div class="post-actions"><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.joinPod(\\'' + esc(c.podId) + '\\')"><span>Join Pod</span>' + IC.arrow + '</button>' +
+                  (c.campusOnly ? '<span class="badge edu">Campus</span>' : '<span style="font-size:11.5px;color:var(--txt-muted);">Live Pod</span>') + '</div></article>';
+              }).join('');
+
+          return searchBar + heroCard + introCard + postsHtml;
         }
 
         const venues = state.partnerPortal.venues || [];
@@ -752,7 +1087,7 @@ export function renderWebDashboardHtml(
             (top ? '<div style="font-weight:700;font-size:14.5px;margin-bottom:3px;">' + esc(top.title) + '</div><div style="font-size:12.5px;color:var(--txt-sub);margin-bottom:10px;">' + top.memberCount + ' active • ' + fmtTime(top.remainingSeconds) + '</div><button type="button" class="btn btn-primary btn-sm" style="width:100%;" onclick="window.flareApp.joinPod(\\'' + esc(top.podId) + '\\')">Join Pod</button>' : '<div style="font-size:13px;color:var(--txt-sub);">No active pods right now.</div>') +
           '</div>' +
           '<div class="card" style="margin:0;"><div class="side-heading"><span style="color:var(--pink);display:inline-flex;">' + IC.user + '</span><span>Nearby (' + near.length + ')</span></div>' +
-            (near.length === 0 ? '<div style="font-size:13px;color:var(--txt-sub);">No one else online nearby yet.</div>' : near.slice(0, 5).map((u) => '<div style="display:flex;align-items:center;gap:9px;padding:5px 0;">' + avatar(u.handle, true) + '<div style="min-width:0;"><div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(u.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(u.handle) + ' • ' + u.distanceMiles + ' mi</div></div></div>').join('')) +
+            (near.length === 0 ? '<div style="font-size:13px;color:var(--txt-sub);">No one else online nearby yet.</div>' : near.slice(0, 5).map((u) => '<div class="prof-link" onclick="window.flareApp.openProfile(\\'' + esc(u.handle) + '\\')" style="display:flex;align-items:center;gap:9px;padding:5px 0;">' + avatar(u.handle, true, u.avatarDataUrl) + '<div style="min-width:0;"><div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(u.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(u.handle) + ' • ' + u.distanceMiles + ' mi</div></div></div>').join('')) +
           '</div>' +
           '<div class="card" style="margin:0;"><div class="side-heading"><span style="color:var(--pink);display:inline-flex;">' + IC.cafe + '</span><span>Partner Cafes</span></div>' +
             (venues.length === 0 ? '<div style="font-size:13px;color:var(--txt-sub);">No partner cafes yet.</div>' : venues.slice(0, 4).map((v) => '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;"><span style="font-weight:600;font-size:13px;">' + esc(v.venueName) + '</span><span class="badge">' + v.totalCheckins + '</span></div>').join('')) +
@@ -774,17 +1109,19 @@ export function renderWebDashboardHtml(
           { id: 'constellation', label: 'Memories', icon: IC.vault },
           { id: 'orbits', label: 'Close Circle', icon: IC.orbit },
           { id: 'partner-portal', label: 'Partner Cafes', icon: IC.cafe },
+          { id: 'profile', label: 'Profile', icon: IC.user },
         ];
+        const mobNavs = [navs[0], navs[1], navs[3], navs[5], navs[7]];
         mount.innerHTML =
           '<header class="mobile-topbar"><div class="brand"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill theme-toggle-icon" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun : IC.moon) + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '</button></div></header>' +
           '<div class="app-layout">' +
-            '<aside class="left-sidebar"><div><div style="padding:2px 6px;"><div class="brand"><div class="brand-logo">' + IC.mark + '</div><span class="brand-title">Flare</span></div></div><nav class="nav-list">' + navs.map((n) => '<button type="button" class="nav-item ' + (surf === n.id ? 'active' : '') + '" onclick="window.flareApp.nav(\\'' + n.id + '\\')">' + n.icon + '<span>' + n.label + '</span></button>').join('') + '</nav></div>' +
-              '<div class="profile-footer"><div style="display:flex;align-items:center;gap:9px;padding:0 4px;">' + avatar(s.handle, true) + '<div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(s.handle) + '</div></div></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill theme-toggle-btn" style="flex:1;" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>') + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '<span>Exit</span></button></div></div>' +
+            '<aside class="left-sidebar"><div><div style="padding:2px 6px;"><div class="brand"><div class="brand-logo">' + IC.mark + '</div><span class="brand-title">Flare</span></div></div><nav class="nav-list">' + navs.map((n) => '<button type="button" class="nav-item ' + (surf === n.id ? 'active' : '') + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '">' + n.icon + '<span>' + n.label + '</span></button>').join('') + '</nav></div>' +
+              '<div class="profile-footer"><div class="prof-link" onclick="window.flareApp.openMyProfile()" style="display:flex;align-items:center;gap:9px;padding:0 4px;">' + avatar(s.handle, true, s.avatarDataUrl) + '<div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(s.handle) + '</div></div></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill theme-toggle-btn" style="flex:1;" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>') + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '<span>Exit</span></button></div></div>' +
             '</aside>' +
             '<main>' + renderSurface() + '</main>' +
             renderRight() +
           '</div>' +
-          '<nav class="mobile-bottom-nav">' + navs.slice(0, 6).map((n) => '<button type="button" class="mob-tab ' + (surf === n.id ? 'active' : '') + '" onclick="window.flareApp.nav(\\'' + n.id + '\\')">' + n.icon + '<span>' + n.label.split(' ')[0] + '</span></button>').join('') + '</nav>';
+          '<nav class="mobile-bottom-nav">' + mobNavs.map((n) => '<button type="button" class="mob-tab ' + (surf === n.id ? 'active' : '') + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '">' + n.icon + '<span>' + n.label.split(' ')[0] + '</span></button>').join('') + '</nav>';
 
         if (surf === 'radar') {
           bindAntiPaste();
@@ -864,7 +1201,8 @@ export function renderWebDashboardHtml(
           try { await api('POST', '/api/auth/logout', {}); } catch (_e) {}
           authToken = '';
           try { sessionStorage.removeItem('flare_auth_token'); } catch (_e) {}
-          state = { authenticated: false, theme: state.theme || 'day', session: null };
+          state = { authenticated: false, theme: state.theme || 'day', session: null, profile: null };
+          viewedProfile = null; profEditing = false; dirQuery = ''; dirResults = null; editAvatarDraft = undefined; editCoverDraft = undefined;
           authDraft.displayName = ''; authDraft.handle = ''; authDraft.password = ''; authDraft.campusEmail = ''; authDraft.bio = ''; authDraft.loginHandle = ''; authDraft.loginPassword = '';
           render();
         },
@@ -982,12 +1320,102 @@ export function renderWebDashboardHtml(
         }),
         bumpBid: act(async (venueId, bidCents) => { await api('POST', '/api/partner/bid', { venueId, bidCents }); await sync('Bid updated'); }),
         checkin: act(async (venueId, timeDeltaMs) => { const r = await api('POST', '/api/partner/checkin', { venueId, timeDeltaMs }); await sync(r.isDualAttested ? 'Checked in ($' + (r.cpaChargedCents / 100).toFixed(2) + ')' : 'Bot attempt blocked'); }),
+        openMyProfile: act(async () => {
+          stopStreams();
+          profEditing = false; editAvatarDraft = undefined; editCoverDraft = undefined;
+          await api('POST', '/api/navigate', { surfaceId: 'profile' });
+          viewedProfile = await api('GET', '/api/profile/me');
+          await sync();
+        }),
+        openProfile: act(async (handle) => {
+          stopStreams();
+          const clean = String(handle || '').trim().replace(/^@+/, '');
+          if (!clean) return;
+          profEditing = false; profTab = 'timeline'; editAvatarDraft = undefined; editCoverDraft = undefined; dirResults = null;
+          await api('POST', '/api/navigate', { surfaceId: 'profile' });
+          viewedProfile = await api('GET', '/api/profile/view?handle=' + encodeURIComponent(clean));
+          state.activeSurface = 'profile';
+          render();
+        }),
+        setProfTab: (t) => { profEditing = false; profTab = t; render(); },
+        toggleEditProfile: () => {
+          profEditing = !profEditing;
+          if (!profEditing) { editAvatarDraft = undefined; editCoverDraft = undefined; }
+          render();
+        },
+        pickProfileImg: act(async (kind, inputEl) => {
+          const file = inputEl && inputEl.files && inputEl.files[0];
+          if (!file) return;
+          const dataUrl = kind === 'cover'
+            ? await resizeImageFile(file, 1200, 420, 0.84)
+            : await resizeImageFile(file, 360, 360, 0.86);
+          if (profEditing) {
+            if (kind === 'cover') editCoverDraft = dataUrl;
+            else editAvatarDraft = dataUrl;
+            render();
+            toast((kind === 'cover' ? 'Cover' : 'Profile') + ' photo ready — click Save Profile', false);
+          } else {
+            const payload = kind === 'cover' ? { coverPhotoDataUrl: dataUrl } : { avatarDataUrl: dataUrl };
+            const r = await api('POST', '/api/profile/update', payload);
+            viewedProfile = r.profile;
+            await sync((kind === 'cover' ? 'Cover' : 'Profile') + ' photo updated');
+          }
+        }),
+        removeProfileImg: act(async (kind) => {
+          if (profEditing) {
+            if (kind === 'cover') editCoverDraft = null;
+            else editAvatarDraft = null;
+            render();
+            return;
+          }
+          const payload = kind === 'cover' ? { coverPhotoDataUrl: null } : { avatarDataUrl: null };
+          const r = await api('POST', '/api/profile/update', payload);
+          viewedProfile = r.profile;
+          await sync((kind === 'cover' ? 'Cover' : 'Profile') + ' photo removed');
+        }),
+        saveProfile: act(async () => {
+          const payload = {
+            displayName: val('epDisplayName'),
+            pronouns: val('epPronouns'),
+            headline: val('epHeadline'),
+            bioStatus: val('epBioStatus'),
+            bio: val('epBio'),
+            jobTitle: val('epJobTitle'),
+            workplace: val('epWorkplace'),
+            education: val('epEducation'),
+            highSchool: val('epHighSchool'),
+            cityLabel: val('epCity'),
+            hometown: val('epHometown'),
+            gender: val('epGender') || null,
+            relationshipStatus: val('epRelationship') || null,
+            birthday: val('epBirthday') || null,
+            languages: val('epLanguages'),
+            interests: val('epInterests'),
+            website: val('epWebsite'),
+            phone: val('epPhone'),
+            profileVisibility: val('epVisibility', 'public'),
+            showContactInfo: Boolean(($('epShowContact') || {}).checked),
+          };
+          if (editAvatarDraft !== undefined) payload.avatarDataUrl = editAvatarDraft;
+          if (editCoverDraft !== undefined) payload.coverPhotoDataUrl = editCoverDraft;
+          const r = await api('POST', '/api/profile/update', payload);
+          profEditing = false; editAvatarDraft = undefined; editCoverDraft = undefined;
+          viewedProfile = r.profile;
+          await sync('Profile saved');
+        }),
+        searchPeople: act(async () => {
+          dirQuery = val('profDirInput').trim();
+          const r = await api('GET', '/api/profile/search?q=' + encodeURIComponent(dirQuery));
+          dirResults = r.results || [];
+          render();
+        }),
+        clearSearch: () => { dirQuery = ''; dirResults = null; render(); },
       };
 
       render();
       if (authToken) sync().catch(() => {});
       setInterval(() => {
-        if (!authToken || !state.authenticated || isRec || camOpen || playingId) return;
+        if (!authToken || !state.authenticated || isRec || camOpen || playingId || profEditing || dirResults !== null) return;
         const tag = document.activeElement ? document.activeElement.tagName : '';
         if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') sync(null, true).catch(() => {});
       }, 3500);
@@ -1011,6 +1439,42 @@ interface MemUser {
   lng: number;
   campusDomain: string | null;
   masterDek: string;
+  createdAtMs: number;
+  profile: UserProfileDetails;
+}
+
+const MEM_ALLOWED_GENDERS = new Set(['male', 'female', 'non-binary', 'other', 'prefer-not-to-say']);
+const MEM_ALLOWED_REL = new Set([
+  'single',
+  'in-a-relationship',
+  'engaged',
+  'married',
+  'complicated',
+  'prefer-not-to-say',
+]);
+
+function createEmptyMemProfile(initialBio = ''): UserProfileDetails {
+  return {
+    avatarDataUrl: null,
+    coverPhotoDataUrl: null,
+    headline: '',
+    bio: initialBio,
+    gender: null,
+    pronouns: '',
+    birthday: null,
+    relationshipStatus: null,
+    workplace: '',
+    jobTitle: '',
+    education: '',
+    highSchool: '',
+    hometown: '',
+    website: '',
+    phone: '',
+    languages: '',
+    interests: '',
+    profileVisibility: 'public',
+    showContactInfo: false,
+  };
 }
 
 class ZeroMockMemoryBackend {
@@ -1114,6 +1578,202 @@ export function createFlareWebServer(
   const db = new WebPostgresPersistence(skipPg ? 'postgres://invalid:invalid@127.0.0.1:1/disabled' : options?.databaseUrl);
   const mem = new ZeroMockMemoryBackend();
 
+  function buildMemProfileView(
+    viewer: MemUser,
+    target: MemUser,
+    viewerCuriosityUnlocked: boolean,
+  ): UserProfileView {
+    const isOwnProfile = viewer.userId === target.userId;
+    let viewerConnectionTier: 'SELF' | 'INNER' | 'OUTER' | 'NONE' = isOwnProfile ? 'SELF' : 'NONE';
+    if (!isOwnProfile) {
+      const edge = mem.orbits.get([viewer.userId, target.userId].sort().join(':'));
+      if (edge) {
+        viewerConnectionTier = edge.tier;
+      }
+    }
+    const targetOrbits = Array.from(mem.orbits.values()).filter(
+      (o) => o.userAId === target.userId || o.userBId === target.userId,
+    );
+    const connectionCount = targetOrbits.length;
+    const innerCircleCount = targetOrbits.filter((o) => o.tier === 'INNER').length;
+    const allTargetPosts = mem.capsules.filter((c) => c['authorUserId'] === target.userId);
+    const postCount = allTargetPosts.length;
+
+    const pr = target.profile;
+    const isRestrictedByPrivacy =
+      !isOwnProfile && pr.profileVisibility === 'connections-only' && viewerConnectionTier === 'NONE';
+    const canSeeContact = isOwnProfile || (pr.showContactInfo && !isRestrictedByPrivacy);
+
+    const isUnlocked = isOwnProfile || viewerCuriosityUnlocked || viewerConnectionTier !== 'NONE';
+    const recentPosts: RadarCapsuleNode[] = isRestrictedByPrivacy
+      ? []
+      : allTargetPosts
+          .filter((c) => isOwnProfile || !c['campusOnly'] || Boolean(viewer.campusDomain))
+          .slice(0, 20)
+          .map((c) => ({
+            capsuleId: String(c['capsuleId']),
+            podId: String(c['podId']),
+            cellId: String(c['cellId']),
+            kind: (c['kind'] as 'pod' | 'vortex' | 'music' | 'campus') ?? 'pod',
+            title: String(c['title']),
+            authorUserId: String(c['authorUserId']),
+            authorDisplayName: target.displayName,
+            authorHandle: target.handle,
+            authorAvatarDataUrl: pr.avatarDataUrl,
+            authorLocationLabel: target.cityLabel,
+            maskedPreview: String(c['maskedPreview'] ?? 'Hidden'),
+            unlockedTopic: isUnlocked ? String(c['unlockedTopic'] ?? '') : '',
+            isUnlockedForViewer: isUnlocked,
+            participantCount: Number(c['participantCount'] ?? 1),
+            distanceMiles: Number(c['distanceMiles'] ?? 0.1),
+            campusOnly: Boolean(c['campusOnly']),
+            modality: (c['modality'] as 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_KEYSTROKE') ?? 'LIVE_KEYSTROKE',
+            audioDataUrl: isUnlocked ? ((c['audioDataUrl'] as string | null) ?? null) : null,
+            audioDurationSec: Number(c['audioDurationSec'] ?? 0),
+            mediaDataUrl: isUnlocked ? ((c['mediaDataUrl'] as string | null) ?? null) : null,
+            createdAtUnixMs: Number(c['createdAtUnixMs'] ?? Date.now()),
+          }));
+
+    const joinedAtLabel = new Date(target.createdAtMs).toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+    });
+
+    return {
+      userId: target.userId,
+      handle: target.handle,
+      displayName: target.displayName,
+      bioStatus: target.bioStatus,
+      cityLabel: target.cityLabel,
+      isVerifiedAdult: true,
+      campusDomain: target.campusDomain,
+      trustAura: 85,
+      tier: 'FREE',
+      joinedAtLabel,
+      postCount,
+      connectionCount,
+      innerCircleCount,
+      isOwnProfile,
+      viewerConnectionTier,
+      isRestrictedByPrivacy,
+      avatarDataUrl: pr.avatarDataUrl,
+      coverPhotoDataUrl: pr.coverPhotoDataUrl,
+      headline: pr.headline,
+      bio: isRestrictedByPrivacy ? '' : pr.bio,
+      gender: isRestrictedByPrivacy ? null : pr.gender,
+      pronouns: pr.pronouns,
+      birthday: canSeeContact ? pr.birthday : null,
+      relationshipStatus: isRestrictedByPrivacy ? null : pr.relationshipStatus,
+      workplace: pr.workplace,
+      jobTitle: pr.jobTitle,
+      education: pr.education,
+      highSchool: isRestrictedByPrivacy ? '' : pr.highSchool,
+      hometown: isRestrictedByPrivacy ? '' : pr.hometown,
+      website: isRestrictedByPrivacy ? '' : pr.website,
+      phone: canSeeContact ? pr.phone : '',
+      languages: pr.languages,
+      interests: isRestrictedByPrivacy ? '' : pr.interests,
+      profileVisibility: pr.profileVisibility,
+      showContactInfo: pr.showContactInfo,
+      recentPosts,
+    };
+  }
+
+  function applyMemProfileUpdate(u: MemUser, body: Record<string, unknown>): void {
+    if (body['displayName'] !== undefined) {
+      const dn = String(body['displayName']).trim();
+      if (dn.length < 2 || dn.length > 48) {
+        throw new Error('Enter your full name (2–48 characters).');
+      }
+      u.displayName = dn;
+    }
+    if (body['cityLabel'] !== undefined) {
+      u.cityLabel = String(body['cityLabel']).trim().slice(0, 64) || 'Dhaka';
+    }
+    if (body['bioStatus'] !== undefined) {
+      u.bioStatus = String(body['bioStatus']).trim().slice(0, 100);
+    }
+
+    const cur = u.profile;
+    const rawAvatar =
+      body['avatarDataUrl'] !== undefined
+        ? body['avatarDataUrl'] === null
+          ? null
+          : String(body['avatarDataUrl'])
+        : undefined;
+    const rawCover =
+      body['coverPhotoDataUrl'] !== undefined
+        ? body['coverPhotoDataUrl'] === null
+          ? null
+          : String(body['coverPhotoDataUrl'])
+        : undefined;
+    const valAvatar = validateProfileImageDataUrl(rawAvatar, 'profile photo', 3_500_000);
+    const valCover = validateProfileImageDataUrl(rawCover, 'cover photo', 4_500_000);
+
+    let nextGender: ProfileGender = cur.gender;
+    if (body['gender'] !== undefined) {
+      const g = body['gender'];
+      if (g === null || g === '') nextGender = null;
+      else if (typeof g === 'string' && MEM_ALLOWED_GENDERS.has(g)) nextGender = g as ProfileGender;
+      else throw new Error('Choose a valid gender option.');
+    }
+
+    let nextRel: ProfileRelationshipStatus = cur.relationshipStatus;
+    if (body['relationshipStatus'] !== undefined) {
+      const r = body['relationshipStatus'];
+      if (r === null || r === '') nextRel = null;
+      else if (typeof r === 'string' && MEM_ALLOWED_REL.has(r)) nextRel = r as ProfileRelationshipStatus;
+      else throw new Error('Choose a valid relationship status.');
+    }
+
+    let nextBirthday: string | null = cur.birthday;
+    if (body['birthday'] !== undefined) {
+      const b = body['birthday'] === null ? '' : String(body['birthday']).trim();
+      if (!b) nextBirthday = null;
+      else if (/^\d{4}-\d{2}-\d{2}$/.test(b)) nextBirthday = b;
+      else throw new Error('Enter your birthday in YYYY-MM-DD format.');
+    }
+
+    const nextWebsite =
+      body['website'] !== undefined ? sanitizeWebsiteUrl(String(body['website'])) : cur.website;
+    const nextVis: ProfileVisibility =
+      body['profileVisibility'] === 'connections-only'
+        ? 'connections-only'
+        : body['profileVisibility'] === 'public'
+          ? 'public'
+          : cur.profileVisibility;
+
+    u.profile = {
+      avatarDataUrl: valAvatar !== undefined ? valAvatar : cur.avatarDataUrl,
+      coverPhotoDataUrl: valCover !== undefined ? valCover : cur.coverPhotoDataUrl,
+      headline: body['headline'] !== undefined ? String(body['headline']).trim().slice(0, 120) : cur.headline,
+      bio: body['bio'] !== undefined ? String(body['bio']).trim().slice(0, 600) : cur.bio,
+      gender: nextGender,
+      pronouns: body['pronouns'] !== undefined ? String(body['pronouns']).trim().slice(0, 32) : cur.pronouns,
+      birthday: nextBirthday,
+      relationshipStatus: nextRel,
+      workplace: body['workplace'] !== undefined ? String(body['workplace']).trim().slice(0, 100) : cur.workplace,
+      jobTitle: body['jobTitle'] !== undefined ? String(body['jobTitle']).trim().slice(0, 100) : cur.jobTitle,
+      education: body['education'] !== undefined ? String(body['education']).trim().slice(0, 120) : cur.education,
+      highSchool: body['highSchool'] !== undefined ? String(body['highSchool']).trim().slice(0, 120) : cur.highSchool,
+      hometown: body['hometown'] !== undefined ? String(body['hometown']).trim().slice(0, 80) : cur.hometown,
+      website: nextWebsite,
+      phone: body['phone'] !== undefined ? String(body['phone']).trim().slice(0, 32) : cur.phone,
+      languages: body['languages'] !== undefined ? String(body['languages']).trim().slice(0, 140) : cur.languages,
+      interests: body['interests'] !== undefined ? String(body['interests']).trim().slice(0, 240) : cur.interests,
+      profileVisibility: nextVis,
+      showContactInfo: body['showContactInfo'] !== undefined ? Boolean(body['showContactInfo']) : cur.showContactInfo,
+    };
+
+    for (const cap of mem.capsules) {
+      if (cap['authorUserId'] === u.userId) {
+        cap['authorDisplayName'] = u.displayName;
+        cap['authorLocationLabel'] = u.cityLabel;
+        cap['authorAvatarDataUrl'] = u.profile.avatarDataUrl;
+      }
+    }
+  }
+
   const server = createServer(async (req, res) => {
     const t0 = performance.now();
     try {
@@ -1124,7 +1784,9 @@ export function createFlareWebServer(
         res.setHeader(k, v);
       }
 
-      const url = (req.url ?? '/').split('?')[0] ?? '/';
+      const parsedReqUrl = new URL(req.url ?? '/', 'http://localhost');
+      const url = parsedReqUrl.pathname || '/';
+      const searchParams = parsedReqUrl.searchParams;
       const usePg = !skipPg && (await db.ensureConnected());
       const rawToken = extractBearerToken(req);
       const clientIp = (typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0]?.trim() : req.socket.remoteAddress) || '127.0.0.1';
@@ -1219,20 +1881,23 @@ export function createFlareWebServer(
           if (/\.(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/.test(dom)) campusDomain = dom;
         }
         const pwSalt = randomBytes(16).toString('hex');
+        const initBio = String(body['bioStatus'] ?? '').trim();
         const user: MemUser = {
           userId: randomUUID(), handle, displayName, pwSalt,
           pwHash: scryptSync(password, pwSalt, 64).toString('hex'),
-          bioStatus: String(body['bioStatus'] ?? 'Available nearby'),
+          bioStatus: initBio || 'Available nearby',
           cityLabel: String(body['cityLabel'] ?? 'Dhaka'),
           lat: typeof body['lat'] === 'number' ? body['lat'] : 23.8103,
           lng: typeof body['lng'] === 'number' ? body['lng'] : 90.4125,
           campusDomain, masterDek: randomBytes(24).toString('hex'),
+          createdAtMs: Date.now(),
+          profile: createEmptyMemProfile(initBio),
         };
         mem.usersByHandle.set(handle, user);
         mem.usersById.set(user.userId, user);
         const token = `flr_${randomBytes(20).toString('hex')}`;
         mem.sessions.set(token, { token, userId: user.userId, theme: router.getTheme(), activeSurface: 'radar', campusRingActive: false, curiosityUnlocked: false, activePodId: null });
-        const userState: WebSessionState = { userId: user.userId, handle: user.handle, displayName: user.displayName, bioStatus: user.bioStatus, cityLabel: user.cityLabel, lat: user.lat, lng: user.lng, isVerifiedAdult: true, campusDomain: user.campusDomain, trustAura: 85, token, tier: 'FREE' };
+        const userState: WebSessionState = { userId: user.userId, handle: user.handle, displayName: user.displayName, avatarDataUrl: null, bioStatus: user.bioStatus, cityLabel: user.cityLabel, lat: user.lat, lng: user.lng, isVerifiedAdult: true, campusDomain: user.campusDomain, trustAura: 85, token, tier: 'FREE' };
         return sendJson(res, 200, { token, user: userState });
       }
 
@@ -1250,7 +1915,7 @@ export function createFlareWebServer(
         if (comp.length !== stored.length || !timingSafeEqual(comp, stored)) return sendJson(res, 401, { error: 'Incorrect username or password.' });
         const token = `flr_${randomBytes(20).toString('hex')}`;
         mem.sessions.set(token, { token, userId: u.userId, theme: router.getTheme(), activeSurface: 'radar', campusRingActive: false, curiosityUnlocked: false, activePodId: null });
-        return sendJson(res, 200, { token, user: { userId: u.userId, handle: u.handle, displayName: u.displayName, cityLabel: u.cityLabel, isVerifiedAdult: true, campusDomain: u.campusDomain, trustAura: 85, token, tier: 'FREE' } });
+        return sendJson(res, 200, { token, user: { userId: u.userId, handle: u.handle, displayName: u.displayName, avatarDataUrl: u.profile.avatarDataUrl, bioStatus: u.bioStatus, cityLabel: u.cityLabel, isVerifiedAdult: true, campusDomain: u.campusDomain, trustAura: 85, token, tier: 'FREE' } });
       }
 
       if (req.method === 'POST' && url === '/api/auth/logout') {
@@ -1284,8 +1949,9 @@ export function createFlareWebServer(
 
         return sendJson(res, 200, {
           authenticated: true, theme: ms.theme, activeSurface: ms.activeSurface,
-          session: { userId: u.userId, handle: u.handle, displayName: u.displayName, bioStatus: u.bioStatus, cityLabel: u.cityLabel, lat: u.lat, lng: u.lng, isVerifiedAdult: true, campusDomain: u.campusDomain, trustAura: 85, token: ms.token, tier: 'FREE' },
-          nearbyUsers: Array.from(mem.usersById.values()).filter((p) => p.userId !== u.userId).map((p) => ({ userId: p.userId, handle: p.handle, displayName: p.displayName, bioStatus: p.bioStatus, cityLabel: p.cityLabel, campusDomain: p.campusDomain, distanceMiles: 0.2 })),
+          session: { userId: u.userId, handle: u.handle, displayName: u.displayName, avatarDataUrl: u.profile.avatarDataUrl, bioStatus: u.bioStatus, cityLabel: u.cityLabel, lat: u.lat, lng: u.lng, isVerifiedAdult: true, campusDomain: u.campusDomain, trustAura: 85, token: ms.token, tier: 'FREE' },
+          profile: buildMemProfileView(u, u, ms.curiosityUnlocked),
+          nearbyUsers: Array.from(mem.usersById.values()).filter((p) => p.userId !== u.userId).map((p) => ({ userId: p.userId, handle: p.handle, displayName: p.displayName, avatarDataUrl: p.profile.avatarDataUrl, headline: p.profile.headline, workplace: p.profile.workplace, education: p.profile.education, bioStatus: p.bioStatus, cityLabel: p.cityLabel, campusDomain: p.campusDomain, distanceMiles: 0.2 })),
           openPods: Array.from(mem.pods.values()).map((p) => ({ podId: p.podId, title: p.title, quorumLocked: p.quorumLocked, remainingSeconds: Math.max(0, Math.round((p.expiresAtMs - Date.now()) / 1000)), memberCount: p.members.length })),
           radar: {
             centerCell, ringCellCount: hexKRing(centerCell, 1).length, isCuriosityUnlocked: ms.curiosityUnlocked, campusRingActive: ms.campusRingActive,
@@ -1368,6 +2034,83 @@ export function createFlareWebServer(
           }
         }
         if (url === '/api/partner/checkin') return sendJson(res, 200, await db.checkinAtPartnerVenue(sess, String(body['venueId'] ?? ''), Number(body['timeDeltaMs'] ?? 1500)));
+        if (req.method === 'GET' && url === '/api/profile/me') {
+          return sendJson(res, 200, await db.getUserProfileByHandle(sess, sess.user.handle));
+        }
+        if (req.method === 'GET' && (url === '/api/profile/view' || url.startsWith('/api/profile/u/'))) {
+          const targetHandle = url.startsWith('/api/profile/u/')
+            ? decodeURIComponent(url.slice('/api/profile/u/'.length))
+            : String(searchParams.get('handle') ?? '');
+          try {
+            return sendJson(res, 200, await db.getUserProfileByHandle(sess, targetHandle));
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'User profile not found.';
+            return sendJson(res, msg.includes('not found') ? 404 : 400, { error: msg });
+          }
+        }
+        if (req.method === 'GET' && url === '/api/profile/search') {
+          const q = String(searchParams.get('q') ?? '');
+          return sendJson(res, 200, { results: await db.searchDirectoryProfiles(sess, q) });
+        }
+        if (req.method === 'POST' && url === '/api/profile/update') {
+          const patch: ProfileUpdateInput = {
+            displayName: body['displayName'] !== undefined ? String(body['displayName']) : undefined,
+            bioStatus: body['bioStatus'] !== undefined ? String(body['bioStatus']) : undefined,
+            cityLabel: body['cityLabel'] !== undefined ? String(body['cityLabel']) : undefined,
+            avatarDataUrl:
+              body['avatarDataUrl'] !== undefined
+                ? body['avatarDataUrl'] === null
+                  ? null
+                  : String(body['avatarDataUrl'])
+                : undefined,
+            coverPhotoDataUrl:
+              body['coverPhotoDataUrl'] !== undefined
+                ? body['coverPhotoDataUrl'] === null
+                  ? null
+                  : String(body['coverPhotoDataUrl'])
+                : undefined,
+            headline: body['headline'] !== undefined ? String(body['headline']) : undefined,
+            bio: body['bio'] !== undefined ? String(body['bio']) : undefined,
+            gender: body['gender'] !== undefined ? ((body['gender'] as ProfileGender) ?? null) : undefined,
+            pronouns: body['pronouns'] !== undefined ? String(body['pronouns']) : undefined,
+            birthday:
+              body['birthday'] !== undefined
+                ? body['birthday'] === null
+                  ? null
+                  : String(body['birthday'])
+                : undefined,
+            relationshipStatus:
+              body['relationshipStatus'] !== undefined
+                ? ((body['relationshipStatus'] as ProfileRelationshipStatus) ?? null)
+                : undefined,
+            workplace: body['workplace'] !== undefined ? String(body['workplace']) : undefined,
+            jobTitle: body['jobTitle'] !== undefined ? String(body['jobTitle']) : undefined,
+            education: body['education'] !== undefined ? String(body['education']) : undefined,
+            highSchool: body['highSchool'] !== undefined ? String(body['highSchool']) : undefined,
+            hometown: body['hometown'] !== undefined ? String(body['hometown']) : undefined,
+            website: body['website'] !== undefined ? String(body['website']) : undefined,
+            phone: body['phone'] !== undefined ? String(body['phone']) : undefined,
+            languages: body['languages'] !== undefined ? String(body['languages']) : undefined,
+            interests: body['interests'] !== undefined ? String(body['interests']) : undefined,
+            profileVisibility:
+              body['profileVisibility'] !== undefined
+                ? (String(body['profileVisibility']) as ProfileVisibility)
+                : undefined,
+            showContactInfo:
+              body['showContactInfo'] !== undefined ? Boolean(body['showContactInfo']) : undefined,
+          };
+          const updatedProfile = await db.updateUserProfile(sess, patch);
+          return sendJson(res, 200, {
+            profile: updatedProfile,
+            user: {
+              ...sess.user,
+              displayName: updatedProfile.displayName,
+              bioStatus: updatedProfile.bioStatus,
+              cityLabel: updatedProfile.cityLabel,
+              avatarDataUrl: updatedProfile.avatarDataUrl,
+            },
+          });
+        }
         return sendJson(res, 404, { error: 'Page or action not found.' });
       }
 
@@ -1396,7 +2139,7 @@ export function createFlareWebServer(
 
         const podId = `pod_${randomBytes(5).toString('hex')}`, capsuleId = `cap_${randomBytes(5).toString('hex')}`, cell = latLngToHexCell(u.lat, u.lng, 9);
         mem.pods.set(podId, { podId, title: topicText || `${u.displayName}'s Pod`, hostUserId: u.userId, quorumLocked: false, expiresAtMs: Date.now() + 2700_000, lastHex: '', members: [u.userId], messages: [], ballots: new Set() });
-        mem.capsules.unshift({ capsuleId, podId, cellId: cell.cellId, kind: body['campusOnly'] ? 'campus' : 'pod', title: topicText || `${u.displayName}'s Pod`, authorUserId: u.userId, authorDisplayName: u.displayName, authorHandle: u.handle, authorLocationLabel: u.cityLabel, maskedPreview: 'Hidden', unlockedTopic: topicText || 'Voice Flare', participantCount: 1, distanceMiles: 0.1, campusOnly: Boolean(body['campusOnly']), modality, audioDataUrl, audioDurationSec: Number(body['audioDurationSec'] ?? 0), mediaDataUrl, createdAtUnixMs: Date.now() });
+        mem.capsules.unshift({ capsuleId, podId, cellId: cell.cellId, kind: body['campusOnly'] ? 'campus' : 'pod', title: topicText || `${u.displayName}'s Pod`, authorUserId: u.userId, authorDisplayName: u.displayName, authorHandle: u.handle, authorAvatarDataUrl: u.profile.avatarDataUrl, authorLocationLabel: u.cityLabel, maskedPreview: 'Hidden', unlockedTopic: topicText || 'Voice Flare', participantCount: 1, distanceMiles: 0.1, campusOnly: Boolean(body['campusOnly']), modality, audioDataUrl, audioDurationSec: Number(body['audioDurationSec'] ?? 0), mediaDataUrl, createdAtUnixMs: Date.now() });
         ms.curiosityUnlocked = true; ms.activePodId = podId;
         return sendJson(res, 200, { capsuleId, podId, isCuriosityUnlocked: true });
       }
@@ -1533,6 +2276,69 @@ export function createFlareWebServer(
         const charged = bidCheck.isValid ? bidCheck.effectiveBidCents : 0;
         venue.dailySpentCents += charged; venue.totalCheckins += 1;
         return sendJson(res, 200, { isDualAttested: true, cpaChargedCents: charged, fraudFlags: [] });
+      }
+      if (req.method === 'GET' && url === '/api/profile/me') {
+        return sendJson(res, 200, buildMemProfileView(u, u, ms.curiosityUnlocked));
+      }
+      if (req.method === 'GET' && (url === '/api/profile/view' || url.startsWith('/api/profile/u/'))) {
+        const rawTarget = url.startsWith('/api/profile/u/')
+          ? decodeURIComponent(url.slice('/api/profile/u/'.length))
+          : String(searchParams.get('handle') ?? '');
+        const cleanHandle = rawTarget.trim().replace(/^@+/, '').toLowerCase();
+        const targetUser = mem.usersByHandle.get(cleanHandle);
+        if (!targetUser) return sendJson(res, 404, { error: 'User profile not found.' });
+        return sendJson(res, 200, buildMemProfileView(u, targetUser, ms.curiosityUnlocked));
+      }
+      if (req.method === 'GET' && url === '/api/profile/search') {
+        const q = String(searchParams.get('q') ?? '').trim().replace(/^@+/, '').toLowerCase();
+        const results = Array.from(mem.usersById.values())
+          .filter(
+            (m) =>
+              !q ||
+              m.handle.includes(q) ||
+              m.displayName.toLowerCase().includes(q) ||
+              m.cityLabel.toLowerCase().includes(q) ||
+              m.profile.workplace.toLowerCase().includes(q) ||
+              m.profile.education.toLowerCase().includes(q),
+          )
+          .slice(0, 25)
+          .map((m) => ({
+            userId: m.userId,
+            handle: m.handle,
+            displayName: m.displayName,
+            avatarDataUrl: m.profile.avatarDataUrl,
+            headline: m.profile.headline,
+            bioStatus: m.bioStatus,
+            cityLabel: m.cityLabel,
+            workplace: m.profile.workplace,
+            jobTitle: m.profile.jobTitle,
+            education: m.profile.education,
+            campusDomain: m.campusDomain,
+            trustAura: 85,
+          }));
+        return sendJson(res, 200, { results });
+      }
+      if (req.method === 'POST' && url === '/api/profile/update') {
+        applyMemProfileUpdate(u, body);
+        const updatedProfile = buildMemProfileView(u, u, ms.curiosityUnlocked);
+        return sendJson(res, 200, {
+          profile: updatedProfile,
+          user: {
+            userId: u.userId,
+            handle: u.handle,
+            displayName: u.displayName,
+            avatarDataUrl: u.profile.avatarDataUrl,
+            bioStatus: u.bioStatus,
+            cityLabel: u.cityLabel,
+            lat: u.lat,
+            lng: u.lng,
+            isVerifiedAdult: true,
+            campusDomain: u.campusDomain,
+            trustAura: 85,
+            token: ms.token,
+            tier: 'FREE',
+          },
+        });
       }
       return sendJson(res, 404, { error: 'Page or action not found.' });
     } catch (err) {

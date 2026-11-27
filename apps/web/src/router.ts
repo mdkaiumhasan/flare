@@ -59,6 +59,8 @@ import type {
   VaultCapsuleRecord,
   OrbitPeerView,
   PartnerPortalVenueView,
+  UserProfileDetails,
+  ProfileUpdateInput,
 } from './types.js';
 
 export const WEB_KMS_MASTER_KEY =
@@ -92,6 +94,7 @@ export class FlareWebRouter {
   private isVaultCryptoShredded = false;
   private vaultCapsules: VaultCapsuleRecord[] = [];
   private orbitPeers: OrbitPeerView[] = [];
+  private userProfiles: Map<string, UserProfileDetails> = new Map();
 
   constructor(initialTheme: ThemeMode = 'night') {
     this.currentTheme = initialTheme;
@@ -165,7 +168,82 @@ export class FlareWebRouter {
       { id: 'constellation', path: '/vault', shortCode: '05', label: 'Memories', iconName: 'constellation-vault' },
       { id: 'orbits', path: '/orbits', shortCode: '06', label: 'Close Circle', iconName: 'orbit-concentric' },
       { id: 'partner-portal', path: '/partner', shortCode: '07', label: 'Partner Cafes', iconName: 'safe-haven-pin' },
+      { id: 'profile', path: '/profile', shortCode: '08', label: 'Profile', iconName: 'human-attested-shield' },
     ];
+  }
+
+  public getProfileDetails(userId?: string): UserProfileDetails {
+    const uid = userId ?? this.session?.userId ?? '';
+    return (
+      this.userProfiles.get(uid) ?? {
+        avatarDataUrl: null,
+        coverPhotoDataUrl: null,
+        headline: '',
+        bio: '',
+        gender: null,
+        pronouns: '',
+        birthday: null,
+        relationshipStatus: null,
+        workplace: '',
+        jobTitle: '',
+        education: '',
+        highSchool: '',
+        hometown: '',
+        website: '',
+        phone: '',
+        languages: '',
+        interests: '',
+        profileVisibility: 'public',
+        showContactInfo: false,
+      }
+    );
+  }
+
+  public updateProfileDetails(patch: ProfileUpdateInput): UserProfileDetails {
+    if (!this.session) {
+      throw new Error('Sign in to update your profile.');
+    }
+    const cur = this.getProfileDetails(this.session.userId);
+    let cleanWebsite = patch.website !== undefined ? patch.website.trim() : cur.website;
+    if (cleanWebsite && !/^https?:\/\//i.test(cleanWebsite)) {
+      if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(cleanWebsite)) {
+        cleanWebsite = `https://${cleanWebsite}`;
+      } else {
+        throw new Error('Enter a valid website URL (starting with https://).');
+      }
+    }
+    const next: UserProfileDetails = {
+      avatarDataUrl: patch.avatarDataUrl !== undefined ? patch.avatarDataUrl : cur.avatarDataUrl,
+      coverPhotoDataUrl: patch.coverPhotoDataUrl !== undefined ? patch.coverPhotoDataUrl : cur.coverPhotoDataUrl,
+      headline: patch.headline !== undefined ? patch.headline.trim().slice(0, 120) : cur.headline,
+      bio: patch.bio !== undefined ? patch.bio.trim().slice(0, 600) : cur.bio,
+      gender: patch.gender !== undefined ? patch.gender : cur.gender,
+      pronouns: patch.pronouns !== undefined ? patch.pronouns.trim().slice(0, 32) : cur.pronouns,
+      birthday: patch.birthday !== undefined ? patch.birthday : cur.birthday,
+      relationshipStatus: patch.relationshipStatus !== undefined ? patch.relationshipStatus : cur.relationshipStatus,
+      workplace: patch.workplace !== undefined ? patch.workplace.trim().slice(0, 100) : cur.workplace,
+      jobTitle: patch.jobTitle !== undefined ? patch.jobTitle.trim().slice(0, 100) : cur.jobTitle,
+      education: patch.education !== undefined ? patch.education.trim().slice(0, 120) : cur.education,
+      highSchool: patch.highSchool !== undefined ? patch.highSchool.trim().slice(0, 120) : cur.highSchool,
+      hometown: patch.hometown !== undefined ? patch.hometown.trim().slice(0, 80) : cur.hometown,
+      website: cleanWebsite.slice(0, 200),
+      phone: patch.phone !== undefined ? patch.phone.trim().slice(0, 32) : cur.phone,
+      languages: patch.languages !== undefined ? patch.languages.trim().slice(0, 140) : cur.languages,
+      interests: patch.interests !== undefined ? patch.interests.trim().slice(0, 240) : cur.interests,
+      profileVisibility: patch.profileVisibility ?? cur.profileVisibility,
+      showContactInfo: patch.showContactInfo !== undefined ? Boolean(patch.showContactInfo) : cur.showContactInfo,
+    };
+    this.userProfiles.set(this.session.userId, next);
+    if (patch.displayName && patch.displayName.trim().length >= 2) {
+      this.session = {
+        ...this.session,
+        displayName: patch.displayName.trim(),
+        bioStatus: patch.bioStatus !== undefined ? patch.bioStatus.trim() : this.session.bioStatus,
+        cityLabel: patch.cityLabel !== undefined ? patch.cityLabel.trim() : this.session.cityLabel,
+        avatarDataUrl: next.avatarDataUrl,
+      };
+    }
+    return next;
   }
 
   public getResolvedNavigation(): readonly ResolvedWebNavItem[] {

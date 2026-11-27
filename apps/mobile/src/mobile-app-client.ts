@@ -50,6 +50,35 @@ import {
 
 export { FLARE_BRAND_LOGO_PATH, renderFlareBrandLogoSvg, FLARE_OFFICIAL_LOGO_PATH, FLARE_OFFICIAL_LOGO_FILENAME } from '@flare/ui-tokens';
 
+export interface MobileUserProfileDetails {
+  readonly avatarDataUrl: string | null;
+  readonly coverPhotoDataUrl: string | null;
+  readonly headline: string;
+  readonly bio: string;
+  readonly gender: 'male' | 'female' | 'non-binary' | 'other' | 'prefer-not-to-say' | null;
+  readonly pronouns: string;
+  readonly birthday: string | null;
+  readonly relationshipStatus:
+    | 'single'
+    | 'in-a-relationship'
+    | 'engaged'
+    | 'married'
+    | 'complicated'
+    | 'prefer-not-to-say'
+    | null;
+  readonly workplace: string;
+  readonly jobTitle: string;
+  readonly education: string;
+  readonly highSchool: string;
+  readonly hometown: string;
+  readonly website: string;
+  readonly phone: string;
+  readonly languages: string;
+  readonly interests: string;
+  readonly profileVisibility: 'public' | 'connections-only';
+  readonly showContactInfo: boolean;
+}
+
 export interface MobileUserAccount {
   readonly userId: string;
   readonly handle: string;
@@ -61,6 +90,7 @@ export interface MobileUserAccount {
   readonly bioStatus: string;
   readonly isVerifiedAdult: boolean;
   readonly masterDek: string;
+  readonly profile: MobileUserProfileDetails;
 }
 
 export interface MobileAuthDraft {
@@ -92,7 +122,7 @@ export class MobileAppClientEngine {
   private themeMode: ThemeMode;
   private currentUser: MobileUserAccount | null = null;
   private authToken: string | null = null;
-  private currentSurface: 'radar' | 'pod' | 'sync' | 'showdown' | 'vault' | 'orbits' | 'cafes' = 'radar';
+  private currentSurface: 'radar' | 'pod' | 'sync' | 'showdown' | 'vault' | 'orbits' | 'cafes' | 'profile' = 'radar';
   private curiosityUnlocked = false;
   private campusFilterActive = false;
 
@@ -205,6 +235,7 @@ export class MobileAppClientEngine {
     const userId = randomUUID();
     const pwSalt = randomBytes(16).toString('hex');
     const pwHash = scryptSync(input.password, pwSalt, 64).toString('hex');
+    const initBio = input.bio?.trim() ?? '';
     const user: MobileUserAccount = {
       userId,
       handle,
@@ -213,9 +244,30 @@ export class MobileAppClientEngine {
       lat: input.lat ?? 23.8103,
       lng: input.lng ?? 90.4125,
       campusDomain,
-      bioStatus: input.bio?.trim() || 'Available nearby',
+      bioStatus: initBio || 'Available nearby',
       isVerifiedAdult: true,
       masterDek: randomBytes(24).toString('hex'),
+      profile: {
+        avatarDataUrl: null,
+        coverPhotoDataUrl: null,
+        headline: '',
+        bio: initBio,
+        gender: null,
+        pronouns: '',
+        birthday: null,
+        relationshipStatus: null,
+        workplace: '',
+        jobTitle: '',
+        education: '',
+        highSchool: '',
+        hometown: '',
+        website: '',
+        phone: '',
+        languages: '',
+        interests: '',
+        profileVisibility: 'public',
+        showContactInfo: false,
+      },
     };
 
     this.registeredUsers.set(handle, { ...user, pwSalt, pwHash });
@@ -257,6 +309,121 @@ export class MobileAppClientEngine {
 
   public getCurrentUser(): MobileUserAccount | null {
     return this.currentUser;
+  }
+
+  // ── SOVEREIGN USER PROFILE UPDATE & PUBLIC VISITING ──
+
+  public updateProfile(patch: Partial<MobileUserProfileDetails> & {
+    displayName?: string;
+    cityLabel?: string;
+    bioStatus?: string;
+  }): MobileUserAccount {
+    if (!this.currentUser) {
+      throw new Error('Sign in to update your profile.');
+    }
+    const stored = this.registeredUsers.get(this.currentUser.handle);
+    if (!stored) {
+      throw new Error('Account not found.');
+    }
+    const nextDisplayName =
+      patch.displayName !== undefined ? patch.displayName.trim() : this.currentUser.displayName;
+    if (nextDisplayName.length < 2 || nextDisplayName.length > 48) {
+      throw new Error('Enter your full name (2–48 characters).');
+    }
+    let nextWebsite =
+      patch.website !== undefined ? patch.website.trim() : this.currentUser.profile.website;
+    if (nextWebsite) {
+      if (/^(javascript|data|vbscript|file):/i.test(nextWebsite)) {
+        throw new Error('Enter a valid https:// website link.');
+      }
+      if (!/^https?:\/\//i.test(nextWebsite)) {
+        nextWebsite = `https://${nextWebsite}`;
+      }
+    }
+    const curProf = this.currentUser.profile;
+    const updatedProfile: MobileUserProfileDetails = {
+      avatarDataUrl: patch.avatarDataUrl !== undefined ? patch.avatarDataUrl : curProf.avatarDataUrl,
+      coverPhotoDataUrl: patch.coverPhotoDataUrl !== undefined ? patch.coverPhotoDataUrl : curProf.coverPhotoDataUrl,
+      headline: patch.headline !== undefined ? patch.headline.trim().slice(0, 120) : curProf.headline,
+      bio: patch.bio !== undefined ? patch.bio.trim().slice(0, 600) : curProf.bio,
+      gender: patch.gender !== undefined ? patch.gender : curProf.gender,
+      pronouns: patch.pronouns !== undefined ? patch.pronouns.trim().slice(0, 32) : curProf.pronouns,
+      birthday: patch.birthday !== undefined ? patch.birthday : curProf.birthday,
+      relationshipStatus: patch.relationshipStatus !== undefined ? patch.relationshipStatus : curProf.relationshipStatus,
+      workplace: patch.workplace !== undefined ? patch.workplace.trim().slice(0, 100) : curProf.workplace,
+      jobTitle: patch.jobTitle !== undefined ? patch.jobTitle.trim().slice(0, 100) : curProf.jobTitle,
+      education: patch.education !== undefined ? patch.education.trim().slice(0, 120) : curProf.education,
+      highSchool: patch.highSchool !== undefined ? patch.highSchool.trim().slice(0, 120) : curProf.highSchool,
+      hometown: patch.hometown !== undefined ? patch.hometown.trim().slice(0, 80) : curProf.hometown,
+      website: nextWebsite.slice(0, 200),
+      phone: patch.phone !== undefined ? patch.phone.trim().slice(0, 32) : curProf.phone,
+      languages: patch.languages !== undefined ? patch.languages.trim().slice(0, 140) : curProf.languages,
+      interests: patch.interests !== undefined ? patch.interests.trim().slice(0, 240) : curProf.interests,
+      profileVisibility: patch.profileVisibility ?? curProf.profileVisibility,
+      showContactInfo: patch.showContactInfo !== undefined ? Boolean(patch.showContactInfo) : curProf.showContactInfo,
+    };
+
+    const updatedUser: MobileUserAccount = {
+      ...this.currentUser,
+      displayName: nextDisplayName,
+      cityLabel: patch.cityLabel !== undefined ? patch.cityLabel.trim() || 'Dhaka' : this.currentUser.cityLabel,
+      bioStatus: patch.bioStatus !== undefined ? patch.bioStatus.trim() : this.currentUser.bioStatus,
+      profile: updatedProfile,
+    };
+    this.registeredUsers.set(updatedUser.handle, {
+      ...updatedUser,
+      pwSalt: stored.pwSalt,
+      pwHash: stored.pwHash,
+    });
+    this.currentUser = updatedUser;
+    return updatedUser;
+  }
+
+  public viewUserProfile(targetHandle: string) {
+    if (!this.currentUser) {
+      throw new Error('Sign in to view profiles.');
+    }
+    const clean = targetHandle.trim().replace(/^@+/, '').toLowerCase();
+    const target = this.registeredUsers.get(clean);
+    if (!target) {
+      throw new Error('User profile not found.');
+    }
+    const isOwnProfile = target.userId === this.currentUser.userId;
+    const isMutual =
+      this.resonateBallots.has(`${this.currentUser.userId}->${target.userId}`) &&
+      this.resonateBallots.has(`${target.userId}->${this.currentUser.userId}`);
+    const isRestricted =
+      !isOwnProfile && target.profile.profileVisibility === 'connections-only' && !isMutual;
+    const canSeeContact = isOwnProfile || (target.profile.showContactInfo && !isRestricted);
+
+    return {
+      userId: target.userId,
+      handle: target.handle,
+      displayName: target.displayName,
+      cityLabel: target.cityLabel,
+      campusDomain: target.campusDomain,
+      bioStatus: target.bioStatus,
+      isOwnProfile,
+      isRestrictedByPrivacy: isRestricted,
+      avatarDataUrl: target.profile.avatarDataUrl,
+      coverPhotoDataUrl: target.profile.coverPhotoDataUrl,
+      headline: target.profile.headline,
+      bio: isRestricted ? '' : target.profile.bio,
+      gender: isRestricted ? null : target.profile.gender,
+      pronouns: target.profile.pronouns,
+      birthday: canSeeContact ? target.profile.birthday : null,
+      relationshipStatus: isRestricted ? null : target.profile.relationshipStatus,
+      workplace: target.profile.workplace,
+      jobTitle: target.profile.jobTitle,
+      education: target.profile.education,
+      highSchool: isRestricted ? '' : target.profile.highSchool,
+      hometown: isRestricted ? '' : target.profile.hometown,
+      website: isRestricted ? '' : target.profile.website,
+      phone: canSeeContact ? target.profile.phone : '',
+      languages: target.profile.languages,
+      interests: isRestricted ? '' : target.profile.interests,
+      postCount: this.capsules.filter((c) => c.authorUserId === target.userId).length,
+    };
   }
 
   // ── MULTIMODAL MOMENT DROPS (Live Keystroke, Voice Note, Camera) ──
