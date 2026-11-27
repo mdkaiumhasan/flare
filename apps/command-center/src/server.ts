@@ -1,33 +1,7 @@
 /**
  * FLARE Sovereign Overwatch Command Center Live HTTP Server (:3001)
- *
- * Serves:
- * - GET  /healthz                          -> 200 JSON health check
- * - GET  /api/state                        -> 200 JSON 13-module tactical state, nuclear bar, FinOps & Merkle chain
- * - POST /api/theme/toggle                 -> 200 JSON toggles Overwatch Tactical Night <-> Tactical Day
- * - POST /api/theme/set                    -> 200 JSON sets explicit Night or Day theme mode
- * - POST /api/navigate                     -> 200 JSON switches active Overwatch module (1..13)
- * - POST /api/metro                        -> 200 JSON switches active metro (ATX, NYC, TOR, LON)
- * - POST /api/staff/switch                 -> 200 JSON switches active staff Passkey role (FOUNDER, SRE, SAFETY)
- * - POST /api/command/execute              -> 200 JSON executes a Ctrl+K command palette action
- * - POST /api/nuclear/propose              -> 200 JSON proposes a Two-Key Nuclear directive
- * - POST /api/nuclear/cosign               -> 200/403 JSON co-signs a pending Two-Key Nuclear directive
- * - POST /api/twin/simulate                -> 200 JSON runs live Monte-Carlo City Twin simulation (100..50,000 agents)
- * - POST /api/hsge/weights                 -> 200 JSON updates HSGE-OMEGA hypergraph solver weights
- * - POST /api/oracle/query                 -> 200 JSON runs ORACLE NL-to-SQL with Zero-PII & Read-Only firewall
- * - POST /api/showdown/configure           -> 200 JSON updates 9:09 PM Showdown prompt & lifecycle state
- * - POST /api/ignition/arrivals            -> 200 JSON injects live city arrivals & updates liquidity ring
- * - POST /api/mirror/sweep                 -> 200 JSON runs Spectral Raid detection & Phantom Mirror-Pod quarantine
- * - POST /api/demand/record                -> 200 JSON records new H3 cell demand gap for B2B cafe sales
- * - POST /api/finops/record-pod            -> 200 JSON records pod completion & updates real-time net margin ticker
- * - POST /api/dunbar/validate              -> 200 JSON validates 15 Inner / 150 Outer Dunbar Orbit graph invariants
- * - POST /api/sre/killswitch               -> 200 JSON activates or deactivates a granular SRE Kill-Switch
- * - POST /api/ota/update                   -> 200 JSON updates Remote Theme & OTA client configuration
- * - POST /api/legal/shred                  -> 200 JSON executes CCPA/PIPEDA Crypto-Shredding & issues zero-GPS receipt
- * - POST /api/merkle/verify                -> 200 JSON verifies live SHA-256 Merkle audit chain
- * - POST /api/merkle/tamper                -> 200 JSON simulates unauthorized audit log tampering & proves detection
- * - POST /api/merkle/reset                 -> 200 JSON restores clean cryptographic Merkle audit chain
- * - GET  /                                 -> 200 HTML Flagship Zero-Emoji 13-Module Sovereign Overwatch Console
+ * Minimal Executive Design System (Unified Coral-to-Magenta Light-First Palette)
+ * Pure Production Edition — Zero Mock Data & Zero Emojis!
  */
 
 import { randomBytes } from 'node:crypto';
@@ -81,20 +55,20 @@ const MODULE_META: ReadonlyArray<{
   readonly title: string;
   readonly group: string;
 }> = [
-    { id: 'digital-twin', code: 'M01', title: '3D Digital Twin Sim', group: 'SPATIAL & AI' },
-    { id: 'hsge-war-room', code: 'M02', title: 'HSGE-OMEGA War-Room', group: 'SPATIAL & AI' },
-    { id: 'oracle-console', code: 'M03', title: 'ORACLE OLAP Copilot', group: 'SPATIAL & AI' },
-    { id: 'showdown-director', code: 'M04', title: '9:09 Showdown Director', group: 'GROWTH & OPS' },
-    { id: 'city-ignition', code: 'M05', title: 'City Ignition & Rings', group: 'GROWTH & OPS' },
-    { id: 'mirror-safety', code: 'M06', title: 'Phantom Mirror Safety', group: 'SAFETY & B2B' },
-    { id: 'demand-gap-radar', code: 'M07', title: 'B2B Demand-Gap Radar', group: 'SAFETY & B2B' },
-    { id: 'finops-ticker', code: 'M08', title: 'Live FinOps Ticker', group: 'SAFETY & B2B' },
-    { id: 'dunbar-science', code: 'M09', title: 'Dunbar Orbit Science', group: 'GOVERNANCE' },
-    { id: 'sre-chaos', code: 'M10', title: 'SRE Kill-Switches', group: 'GOVERNANCE' },
-    { id: 'remote-theme-ota', code: 'M11', title: 'Remote Theme & OTA', group: 'GOVERNANCE' },
-    { id: 'legal-vault', code: 'M12', title: 'Legal Crypto-Shred Vault', group: 'GOVERNANCE' },
-    { id: 'merkle-verifier', code: 'M13', title: 'Merkle Audit Verifier', group: 'GOVERNANCE' },
-  ];
+  { id: 'digital-twin', code: '01', title: 'City Twin Simulator', group: 'SPATIAL & AI' },
+  { id: 'hsge-war-room', code: '02', title: 'HSGE Matching Weights', group: 'SPATIAL & AI' },
+  { id: 'oracle-console', code: '03', title: 'ORACLE Analytics AI', group: 'SPATIAL & AI' },
+  { id: 'showdown-director', code: '04', title: '9:09 Poll Director', group: 'GROWTH & OPS' },
+  { id: 'city-ignition', code: '05', title: 'City Ignition & Rings', group: 'GROWTH & OPS' },
+  { id: 'mirror-safety', code: '06', title: 'Mirror-Pod Safety', group: 'SAFETY & B2B' },
+  { id: 'demand-gap-radar', code: '07', title: 'Partner Demand Radar', group: 'SAFETY & B2B' },
+  { id: 'finops-ticker', code: '08', title: 'Live FinOps Margin', group: 'SAFETY & B2B' },
+  { id: 'dunbar-science', code: '09', title: 'Dunbar Graph Limits', group: 'GOVERNANCE' },
+  { id: 'sre-chaos', code: '10', title: 'Circuit Kill-Switches', group: 'GOVERNANCE' },
+  { id: 'remote-theme-ota', code: '11', title: 'Remote Fleet Config', group: 'GOVERNANCE' },
+  { id: 'legal-vault', code: '12', title: 'Privacy Shred Vault', group: 'GOVERNANCE' },
+  { id: 'merkle-verifier', code: '13', title: 'Merkle Audit Chain', group: 'GOVERNANCE' },
+];
 
 function escapeHtml(text: string): string {
   return text
@@ -105,7 +79,7 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function createDefaultBundle(initialTheme: ThemeMode = 'night'): OverwatchControllersBundle {
+function createDefaultBundle(initialTheme: ThemeMode = 'day'): OverwatchControllersBundle {
   const shell = new SovereignOverwatchShell(initialTheme);
   shell.authenticateStaff({
     staffId: 'staff_sovereign_01',
@@ -115,7 +89,6 @@ function createDefaultBundle(initialTheme: ThemeMode = 'night'): OverwatchContro
     credentialId: 'cred_passkey_ed25519_01',
   });
 
-  // Zero pre-seeded mock runs, zero fake prompts, zero fake users, zero fake shred receipts!
   const twin = new DigitalTwinController();
   const warRoom = new HsgeWarRoomController('ATX');
   const oracle = new OracleConsoleController();
@@ -226,72 +199,70 @@ export function renderOverwatchConsoleHtml(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <title>FLARE SOVEREIGN OVERWATCH — 13-Module Tactical Command Center</title>
+  <title>Flare Overwatch — All 13 Enterprise Overwatch Modules</title>
+  <meta name="description" content="FLARE SOVEREIGN OVERWATCH — All 13 Enterprise Overwatch Modules" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg-canvas: ${theme.colors.canvasBase};
-      --bg-elev0: ${theme.colors.surface0};
-      --bg-elev1: ${theme.colors.surface1};
-      --bg-elev2: ${theme.colors.surface2};
-      --txt-primary: ${theme.colors.textPrimary};
-      --txt-secondary: ${theme.colors.textSecondary};
-      --txt-muted: ${theme.colors.textTertiary};
-      --bdr-subtle: ${theme.colors.borderSubtle};
-      --bdr-strong: ${theme.colors.borderStrong};
-      --acc-primary: ${theme.colors.accentPrimary};
-      --acc-telemetry: ${theme.colors.accentTelemetry};
-      --acc-showdown: ${theme.colors.accentShowdown};
-      --st-safe: ${theme.colors.statusSafe};
-      --st-warn: ${theme.colors.statusWarning};
-      --st-danger: ${theme.colors.statusDanger};
-      --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif;
       --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
-      --flare-gradient: linear-gradient(135deg, #F95A2C 0%, #FF2E63 100%);
-    }
-
-    html[data-theme="night"] {
-      --bg-canvas: #06090F;
-      --bg-elev0: #0C101A;
-      --bg-elev1: #121826;
-      --bg-elev2: #1A2234;
-      --txt-primary: #F8FAFC;
-      --txt-secondary: #94A3B8;
-      --txt-muted: #64748B;
-      --bdr-subtle: rgba(255, 255, 255, 0.08);
-      --bdr-strong: rgba(255, 255, 255, 0.16);
-      --acc-primary: #F95A2C;
-      --acc-telemetry: #0EA5E9;
-      --acc-showdown: #A855F7;
-      --st-safe: #10B981;
-      --st-warn: #F59E0B;
-      --st-danger: #EF4444;
-      --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.35);
+      --font-mono: 'JetBrains Mono', Consolas, monospace;
+      --flare-gradient: linear-gradient(92deg, #FF512F 0%, #F02E7A 54%, #DC2498 100%);
+      --flare-gradient-soft: linear-gradient(92deg, rgba(255, 81, 47, 0.10) 0%, rgba(220, 36, 152, 0.10) 100%);
+      --acc-primary: #EC297B;
+      --acc-telemetry: #4F46E5;
     }
 
     html[data-theme="day"] {
-      --bg-canvas: #F8FAFC;
-      --bg-elev0: #FFFFFF;
-      --bg-elev1: #FFFFFF;
-      --bg-elev2: #F1F5F9;
+      --bg-canvas: #F8F9FD;
+      --bg-card: #FFFFFF;
+      --bg-input: #FFFFFF;
+      --bg-soft: #F4F5FA;
       --txt-primary: #0F172A;
-      --txt-secondary: #475569;
+      --txt-secondary: #64748B;
+      --txt-label: #334155;
       --txt-muted: #94A3B8;
-      --bdr-subtle: #E2E8F0;
+      --bdr-card: rgba(15, 23, 42, 0.05);
+      --bdr-input: #E4E8F0;
       --bdr-strong: #CBD5E1;
-      --acc-primary: #E04819;
-      --acc-telemetry: #0284C7;
-      --acc-showdown: #7E22CE;
       --st-safe: #059669;
+      --st-safe-bg: #ECFDF5;
       --st-warn: #D97706;
-      --st-danger: #DC2626;
-      --shadow-card: 0 4px 20px rgba(15, 23, 42, 0.05);
+      --st-warn-bg: #FFFBEB;
+      --st-danger: #E11D48;
+      --st-danger-bg: #FFF1F2;
+      --shadow-card: 0 18px 46px rgba(15, 23, 42, 0.05), 0 3px 12px rgba(15, 23, 42, 0.025);
+      --blob-tl: rgba(255, 214, 226, 0.52);
+      --blob-br: rgba(215, 223, 255, 0.62);
+    }
+
+    html[data-theme="night"] {
+      --bg-canvas: #0A0D14;
+      --bg-card: #121621;
+      --bg-input: #171C2A;
+      --bg-soft: #1B2132;
+      --txt-primary: #F8FAFC;
+      --txt-secondary: #94A3B8;
+      --txt-label: #CBD5E1;
+      --txt-muted: #64748B;
+      --bdr-card: rgba(255, 255, 255, 0.07);
+      --bdr-input: rgba(255, 255, 255, 0.11);
+      --bdr-strong: rgba(255, 255, 255, 0.18);
+      --st-safe: #10B981;
+      --st-safe-bg: rgba(16, 185, 129, 0.14);
+      --st-warn: #FBBF24;
+      --st-warn-bg: rgba(245, 158, 11, 0.14);
+      --st-danger: #FB7185;
+      --st-danger-bg: rgba(244, 63, 94, 0.14);
+      --shadow-card: 0 18px 44px rgba(0, 0, 0, 0.42);
+      --blob-tl: rgba(240, 46, 122, 0.10);
+      --blob-br: rgba(99, 102, 241, 0.11);
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
     body {
       margin: 0;
       background: var(--bg-canvas);
@@ -299,29 +270,48 @@ export function renderOverwatchConsoleHtml(
       font-family: var(--font-sans);
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      position: relative;
+      overflow-x: hidden;
     }
 
-    /* Two-Key Nuclear Top Alert Strip */
-    .nuclear-bar {
-      background: linear-gradient(90deg, rgba(239, 68, 68, 0.14), rgba(249, 90, 44, 0.10));
-      border-bottom: 1px solid rgba(239, 68, 68, 0.35);
-      padding: 10px 24px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      font-size: 12.5px;
-      font-weight: 600;
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .ambient-blob-tl {
+      position: absolute;
+      top: -140px;
+      left: -120px;
+      width: 480px;
+      height: 420px;
+      border-radius: 50%;
+      background: var(--blob-tl);
+    }
+    .ambient-blob-br {
+      position: absolute;
+      bottom: -160px;
+      right: -130px;
+      width: 540px;
+      height: 480px;
+      border-radius: 50%;
+      background: var(--blob-br);
     }
 
+    .page-wrap { position: relative; z-index: 1; }
+
+    /* Clean Minimal Top Header */
     .top-header {
-      position: sticky;
-      top: 0;
-      z-index: 90;
-      background: var(--bg-elev0);
-      border-bottom: 1px solid var(--bdr-subtle);
-      padding: 14px 24px;
+      max-width: 1480px;
+      margin: 18px auto 0;
+      padding: 14px 22px;
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-card);
+      border-radius: 22px;
+      box-shadow: var(--shadow-card);
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -336,93 +326,123 @@ export function renderOverwatchConsoleHtml(
     }
 
     .brand-icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 12px;
+      width: 40px;
+      height: 40px;
+      border-radius: 13px;
       background: var(--flare-gradient);
       display: flex;
       align-items: center;
       justify-content: center;
       color: #FFFFFF;
-      box-shadow: 0 6px 16px rgba(249, 90, 44, 0.30);
+      box-shadow: 0 8px 20px rgba(240, 46, 122, 0.28);
+    }
+
+    /* Subtle Governance Bar */
+    .nuclear-bar {
+      max-width: 1480px;
+      margin: 12px auto 0;
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-input);
+      border-radius: 18px;
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      box-shadow: var(--shadow-card);
     }
 
     .chip {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-      background: var(--bg-elev2);
-      border: 1px solid var(--bdr-subtle);
-      color: var(--txt-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--bg-soft);
+      color: var(--txt-label);
     }
-
-    .chip.safe { color: var(--st-safe); border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.12); }
-    .chip.warn { color: var(--st-warn); border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.12); }
-    .chip.danger { color: var(--st-danger); border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.12); }
-    .chip.telemetry { color: var(--acc-telemetry); border-color: rgba(14, 165, 233, 0.35); background: rgba(14, 165, 233, 0.12); }
-    .chip.accent { color: var(--acc-primary); border-color: rgba(249, 90, 44, 0.35); background: rgba(249, 90, 44, 0.12); }
+    .chip.safe { color: var(--st-safe); background: var(--st-safe-bg); }
+    .chip.warn { color: var(--st-warn); background: var(--st-warn-bg); }
+    .chip.danger { color: var(--st-danger); background: var(--st-danger-bg); }
+    .chip.telemetry { color: var(--acc-telemetry); background: rgba(79, 70, 229, 0.10); }
+    .chip.accent { color: var(--acc-primary); background: var(--flare-gradient-soft); }
 
     .btn {
-      border: 1px solid var(--bdr-strong);
-      background: var(--bg-elev2);
-      color: var(--txt-primary);
-      padding: 9px 15px;
-      border-radius: 11px;
+      border: 1px solid var(--bdr-input);
+      background: var(--bg-input);
+      color: var(--txt-label);
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 999px;
       font-family: var(--font-sans);
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 7px;
-      transition: all 140ms ease;
+      transition: all 150ms ease;
+      white-space: nowrap;
     }
+    .btn:hover { border-color: var(--bdr-strong); background: var(--bg-soft); }
 
-    .btn:hover { border-color: var(--acc-primary); transform: translateY(-1px); }
-    .btn-primary { background: var(--flare-gradient); border: none; color: #FFFFFF; font-weight: 700; box-shadow: 0 4px 14px rgba(249, 90, 44, 0.28); }
-    .btn-safe { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.4); color: var(--st-safe); font-weight: 700; }
-    .btn-danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); color: var(--st-danger); font-weight: 700; }
-    .btn-telemetry { background: rgba(14, 165, 233, 0.14); border-color: rgba(14, 165, 233, 0.4); color: var(--acc-telemetry); font-weight: 700; }
+    .btn-primary {
+      background: var(--flare-gradient);
+      border: none;
+      color: #FFFFFF;
+      font-weight: 700;
+      box-shadow: 0 8px 20px rgba(240, 46, 122, 0.25);
+    }
+    .btn-primary:hover { background: var(--flare-gradient); opacity: 0.95; transform: translateY(-1px); }
 
-    /* 3-Column Responsive Workspace */
+    .btn-safe { background: var(--st-safe-bg); border-color: rgba(5, 150, 105, 0.25); color: var(--st-safe); font-weight: 700; }
+    .btn-danger { background: var(--st-danger-bg); border-color: rgba(225, 29, 72, 0.22); color: var(--st-danger); font-weight: 600; }
+    .btn-telemetry { background: rgba(79, 70, 229, 0.09); border-color: rgba(79, 70, 229, 0.22); color: var(--acc-telemetry); font-weight: 600; }
+
+    /* 3-Column Minimal Executive Grid */
     .overwatch-grid {
-      max-width: 1600px;
-      margin: 0 auto;
+      max-width: 1480px;
+      margin: 18px auto 48px;
+      padding: 0 4px;
       display: grid;
-      grid-template-columns: 270px minmax(0, 1fr) 340px;
-      min-height: calc(100vh - 115px);
+      grid-template-columns: 265px minmax(0, 1fr) 310px;
+      gap: 20px;
+      align-items: start;
     }
 
     .left-rail {
-      background: var(--bg-elev0);
-      border-right: 1px solid var(--bdr-subtle);
-      padding: 18px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-card);
+      border-radius: 24px;
+      padding: 18px 12px;
+      box-shadow: var(--shadow-card);
+      position: sticky;
+      top: 18px;
     }
 
     .rail-heading {
       font-family: var(--font-display);
-      font-size: 11px;
-      font-weight: 800;
+      font-size: 11.5px;
+      font-weight: 700;
       color: var(--txt-muted);
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
-      padding: 4px 10px 8px;
+      padding: 2px 12px 10px;
     }
 
     .mod-btn {
       width: 100%;
-      border: 1px solid transparent;
+      border: none;
       background: transparent;
-      color: var(--txt-secondary);
-      padding: 10px 12px;
-      border-radius: 12px;
+      color: var(--txt-label);
+      height: 41px;
+      padding: 0 12px;
+      border-radius: 999px;
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -433,131 +453,104 @@ export function renderOverwatchConsoleHtml(
       font-weight: 600;
       transition: all 140ms ease;
     }
-
-    .mod-btn:hover {
-      background: var(--bg-elev2);
-      color: var(--txt-primary);
-    }
-
+    .mod-btn:hover { background: var(--bg-soft); color: var(--txt-primary); }
     .mod-btn.active {
-      background: rgba(249, 90, 44, 0.12);
-      color: var(--acc-primary);
+      background: var(--flare-gradient);
+      color: #FFFFFF;
       font-weight: 700;
+      box-shadow: 0 6px 16px rgba(240, 46, 122, 0.24);
     }
 
     .mod-code {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 700;
       padding: 2px 7px;
-      border-radius: 6px;
-      background: var(--bg-elev2);
+      border-radius: 999px;
+      background: var(--bg-soft);
       color: var(--txt-secondary);
     }
-
     .mod-btn.active .mod-code {
-      background: var(--acc-primary);
+      background: rgba(255, 255, 255, 0.24);
       color: #FFFFFF;
     }
 
-    .center-stage {
-      padding: 24px;
-      overflow-y: auto;
-    }
+    .center-stage { min-width: 0; }
 
     .right-rail {
-      background: var(--bg-elev0);
-      border-left: 1px solid var(--bdr-subtle);
-      padding: 20px 16px;
       display: flex;
       flex-direction: column;
       gap: 14px;
+      position: sticky;
+      top: 18px;
     }
 
     .card {
-      background: var(--bg-elev1);
-      border: 1px solid var(--bdr-subtle);
-      border-radius: 20px;
-      padding: 22px;
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-card);
+      border-radius: 26px;
+      padding: 28px;
       box-shadow: var(--shadow-card);
     }
 
     .sub-box {
-      background: var(--bg-elev0);
-      border: 1px solid var(--bdr-subtle);
-      border-radius: 16px;
-      padding: 16px;
+      background: var(--bg-soft);
+      border: 1px solid var(--bdr-input);
+      border-radius: 18px;
+      padding: 18px;
     }
 
-    @media (max-width: 1220px) {
-      .overwatch-grid {
-        grid-template-columns: 250px minmax(0, 1fr);
-      }
-      .right-rail {
-        display: none;
-      }
+    .rail-card {
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-card);
+      border-radius: 22px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow-card);
     }
 
-    @media (max-width: 860px) {
-      .overwatch-grid {
-        grid-template-columns: 1fr;
-      }
-      .left-rail {
-        border-right: none;
-        border-bottom: 1px solid var(--bdr-subtle);
-        padding: 12px 16px;
-      }
-      #moduleNavList {
-        flex-direction: row !important;
-        overflow-x: auto;
-        padding-bottom: 4px;
-      }
-      .mod-btn {
-        white-space: nowrap;
-        width: auto;
-      }
-      .center-stage {
-        padding: 16px 12px 48px;
-      }
-    }
-
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; }
 
     .kpi-num {
-      font-family: var(--font-mono);
-      font-size: 22px;
+      font-family: var(--font-display);
+      font-size: 24px;
       font-weight: 800;
+      letter-spacing: -0.02em;
       margin-top: 4px;
     }
 
     .field-label {
       display: block;
-      font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 12px;
+      font-weight: 600;
       color: var(--txt-secondary);
-      text-transform: uppercase;
-      margin-bottom: 5px;
+      margin-bottom: 6px;
     }
 
     .input, .select {
       width: 100%;
-      background: var(--bg-elev1);
-      border: 1px solid var(--bdr-strong);
+      background: var(--bg-input);
+      border: 1px solid var(--bdr-input);
       color: var(--txt-primary);
-      padding: 8px 10px;
-      border-radius: 7px;
-      font-family: var(--font-mono);
-      font-size: 12px;
+      height: 44px;
+      padding: 0 14px;
+      border-radius: 13px;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .input:focus, .select:focus {
+      border-color: var(--acc-primary);
+      box-shadow: 0 0 0 3px rgba(236, 41, 123, 0.10);
     }
 
     .code-block {
       font-family: var(--font-mono);
-      font-size: 11px;
-      background: var(--bg-elev0);
-      border: 1px solid var(--bdr-subtle);
-      padding: 10px;
-      border-radius: 7px;
+      font-size: 11.5px;
+      background: var(--bg-input);
+      border: 1px solid var(--bdr-input);
+      padding: 10px 12px;
+      border-radius: 12px;
       color: var(--acc-telemetry);
       overflow-x: auto;
       word-break: break-all;
@@ -566,198 +559,211 @@ export function renderOverwatchConsoleHtml(
     table.tactical-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 12px;
+      font-size: 13px;
+      background: var(--bg-input);
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--bdr-input);
     }
-
     table.tactical-table th, table.tactical-table td {
-      padding: 8px 10px;
-      border-bottom: 1px solid var(--bdr-subtle);
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--bdr-input);
       text-align: left;
     }
-
     table.tactical-table th {
-      font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 11.5px;
+      font-weight: 700;
       color: var(--txt-secondary);
-      background: var(--bg-elev2);
-      text-transform: uppercase;
+      background: var(--bg-soft);
     }
 
     .toast {
       margin-bottom: 14px;
-      padding: 9px 14px;
-      border-radius: 8px;
-      border: 1px solid var(--acc-telemetry);
-      background: rgba(14, 165, 233, 0.12);
-      font-family: var(--font-mono);
-      font-size: 12px;
+      padding: 12px 16px;
+      border-radius: 16px;
+      border: 1px solid var(--bdr-input);
+      background: var(--bg-card);
+      box-shadow: var(--shadow-card);
+      font-size: 13px;
+      font-weight: 600;
       display: none;
       align-items: center;
       justify-content: space-between;
     }
-
     .toast.visible { display: flex; }
-    .toast.error { border-color: var(--st-danger); background: rgba(239, 68, 68, 0.14); color: var(--st-danger); }
+    .toast.error { border-color: rgba(225, 29, 72, 0.3); background: var(--st-danger-bg); color: var(--st-danger); }
 
     /* Ctrl+K Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(5, 7, 11, 0.76);
+      background: rgba(15, 23, 42, 0.38);
+      backdrop-filter: blur(4px);
       z-index: 250;
       display: none;
       align-items: flex-start;
       justify-content: center;
-      padding-top: 80px;
+      padding-top: 88px;
     }
-
     .modal-backdrop.open { display: flex; }
-
     .palette-box {
       width: 100%;
-      max-width: 580px;
-      background: var(--bg-elev1);
-      border: 1px solid var(--acc-primary);
-      border-radius: 12px;
-      padding: 14px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      max-width: 560px;
+      background: var(--bg-card);
+      border: 1px solid var(--bdr-input);
+      border-radius: 24px;
+      padding: 20px;
+      box-shadow: 0 28px 64px rgba(15, 23, 42, 0.18);
+    }
+
+    @media (max-width: 1200px) {
+      .overwatch-grid { grid-template-columns: 245px minmax(0, 1fr); }
+      .right-rail { display: none; }
+    }
+    @media (max-width: 860px) {
+      .top-header, .nuclear-bar { margin-left: 12px; margin-right: 12px; }
+      .overwatch-grid { grid-template-columns: 1fr; padding: 0 12px; }
+      .left-rail { position: static; }
+      #moduleNavList { flex-direction: row !important; overflow-x: auto; padding-bottom: 4px; }
+      .mod-btn { width: auto; white-space: nowrap; }
+      .card { padding: 20px; }
     }
   </style>
 </head>
 <body>
-  <!-- TWO-KEY NUCLEAR PROTOCOL BAR -->
-  <div class="nuclear-bar">
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-      <span class="chip danger">TWO-KEY NUCLEAR PROTOCOL</span>
-      <span id="nuclearStatusLabel">
-        Pending Directives: <strong id="nuclearPendingCount">${nuclear.pendingDirectives.length}</strong> | Self-Cosign Forbidden (Requires Distinct Authorized Passkeys)
-      </span>
-    </div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;" id="nuclearActionsMount">
-      <button type="button" class="btn btn-danger" onclick="window.overwatchApp.proposeNuclear('TRIP_GLOBAL_KILL_SWITCH', 'global')">
-        PROPOSE GLOBAL KILL-SWITCH (KEY 1)
-      </button>
-    </div>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-blob-tl"></div>
+    <div class="ambient-blob-br"></div>
   </div>
 
-  <!-- TOP TACTICAL HEADER -->
-  <header class="top-header">
-    <div class="brand-row">
-      <div class="brand-icon">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <circle cx="12" cy="12" r="9"></circle>
-          <line x1="12" y1="3" x2="12" y2="21"></line>
-          <line x1="3" y1="12" x2="21" y2="12"></line>
-        </svg>
-      </div>
-      <div>
-        <strong style="font-size:14px;letter-spacing:0.02em;">FLARE SOVEREIGN OVERWATCH // All 13 Enterprise Overwatch Modules</strong>
-        <div style="font-family:var(--font-mono);font-size:11px;color:var(--txt-secondary);">
-          Theme: <strong id="hdrThemeId">${escapeHtml(theme.id)}</strong> | Active Metro: <strong id="hdrMetroId">${escapeHtml(snapshot.activeMetro)}</strong> | WCAG <strong id="hdrContrast">${snapshot.primaryContrast}:1</strong>
+  <div class="page-wrap" style="padding:0 16px;">
+    <!-- MINIMAL EXECUTIVE TOP HEADER -->
+    <header class="top-header">
+      <div class="brand-row">
+        <div class="brand-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 3 19 20.5 12 16.8 5 20.5 12 3"></polygon>
+          </svg>
         </div>
+        <div>
+          <strong style="font-family:var(--font-display);font-size:17px;letter-spacing:-0.02em;">Flare Overwatch</strong>
+          <div style="font-size:12px;color:var(--txt-secondary);">
+            FLARE SOVEREIGN OVERWATCH • All 13 Enterprise Overwatch Modules • Metro: <strong id="hdrMetroId">${escapeHtml(snapshot.activeMetro)}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <select id="metroSwitcher" class="select" style="width:auto;height:38px;border-radius:999px;font-size:12.5px;font-weight:600;" onchange="window.overwatchApp.switchMetro(this.value)">
+          <option value="ATX">Metro: Austin (ATX)</option>
+          <option value="NYC">Metro: New York (NYC)</option>
+          <option value="TOR">Metro: Toronto (TOR)</option>
+          <option value="LON">Metro: London (LON)</option>
+        </select>
+
+        <select id="staffRoleSwitcher" class="select" style="width:auto;height:38px;border-radius:999px;font-size:12.5px;font-weight:600;" onchange="window.overwatchApp.switchStaff(this.value)">
+          <option value="FOUNDER">Role: Founder Sovereign</option>
+          <option value="SRE">Role: SRE Co-Signer</option>
+          <option value="ANALYST">Role: Read-Only Analyst</option>
+        </select>
+
+        <button type="button" class="btn btn-telemetry" style="height:38px;" onclick="window.overwatchApp.openPalette()">
+          Command (Ctrl+K)
+        </button>
+
+        <button type="button" class="btn" style="height:38px;" onclick="window.overwatchApp.toggleTheme()">
+          <span id="btnPolarityLabel">${theme.mode === 'day' ? 'Light Mode' : 'Dark Mode'}</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- TWO-KEY GOVERNANCE BAR -->
+    <div class="nuclear-bar">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span class="chip accent">Two-Key Governance</span>
+        <span id="nuclearStatusLabel" style="color:var(--txt-secondary);">
+          Pending Approvals: <strong id="nuclearPendingCount" style="color:var(--txt-primary);">${nuclear.pendingDirectives.length}</strong> • Critical actions require two separate staff keys
+        </span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;" id="nuclearActionsMount">
+        <button type="button" class="btn btn-danger" style="height:34px;font-size:12px;" onclick="window.overwatchApp.proposeNuclear('TRIP_GLOBAL_KILL_SWITCH', 'global')">
+          Propose Global Circuit Lock (Key 1)
+        </button>
       </div>
     </div>
 
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <select id="metroSwitcher" class="select" style="width:auto;" onchange="window.overwatchApp.switchMetro(this.value)">
-        <option value="ATX">METRO: ATX (Austin)</option>
-        <option value="NYC">METRO: NYC (New York)</option>
-        <option value="TOR">METRO: TOR (Toronto)</option>
-        <option value="LON">METRO: LON (London)</option>
-      </select>
+    <!-- 3-COLUMN MINIMAL WORKSPACE -->
+    <div class="overwatch-grid">
+      <nav class="left-rail" aria-label="13 Overwatch Modules">
+        <div class="rail-heading">13 Control Modules</div>
+        <div id="moduleNavList" style="display:flex;flex-direction:column;gap:4px;">
+          ${ssrModuleRail}
+        </div>
+      </nav>
 
-      <select id="staffRoleSwitcher" class="select" style="width:auto;" onchange="window.overwatchApp.switchStaff(this.value)">
-        <option value="FOUNDER">KEY: founder_kaium (FOUNDER_SOVEREIGN)</option>
-        <option value="SRE">KEY: sre_peer_02 (SRE_OPS COSIGNER)</option>
-        <option value="ANALYST">KEY: analyst_03 (READ_ONLY)</option>
-      </select>
+      <main class="center-stage">
+        <div id="overwatchToast" class="toast">
+          <span id="overwatchToastText">Ready</span>
+          <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:11.5px;" onclick="window.overwatchApp.hideToast()">Close</button>
+        </div>
+        <div id="moduleStageMount" class="card"></div>
+      </main>
 
-      <button type="button" class="btn btn-telemetry" onclick="window.overwatchApp.openPalette()">
-        CTRL+K PALETTE
-      </button>
+      <aside class="right-rail" aria-label="Live Platform Telemetry">
+        <div class="rail-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span class="field-label" style="margin:0;">Live FinOps Net Margin</span>
+            <span class="chip safe" id="railFinopsBadge">${snapshot.modules.finopsTicker.netMarginPercentage}% Margin</span>
+          </div>
+          <div class="kpi-num" style="color:var(--st-safe);" id="railFinopsNet">
+            +$${(snapshot.modules.finopsTicker.hourlyNetMarginCents / 100).toFixed(2)}/hr
+          </div>
+          <div style="font-size:12px;color:var(--txt-secondary);margin-top:4px;" id="railFinopsBreakdown">
+            Revenue: $${(snapshot.modules.finopsTicker.hourlyRevenueCents / 100).toFixed(2)} • Cost: $${((snapshot.modules.finopsTicker.hourlyRevenueCents - snapshot.modules.finopsTicker.hourlyNetMarginCents) / 100).toFixed(2)}
+          </div>
+        </div>
 
-      <button type="button" class="btn" onclick="window.overwatchApp.toggleTheme()">
-        POLARITY: <span id="btnPolarityLabel">${theme.mode.toUpperCase()}</span>
-      </button>
+        <div class="rail-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span class="field-label" style="margin:0;">Hypergraph Solver Latency</span>
+            <span class="chip accent">&lt;40ms SLA</span>
+          </div>
+          <div class="kpi-num" id="railHsgeLatency">${snapshot.modules.hsgeWarRoom.telemetry.p99SolveLatencyMs} ms</div>
+          <div style="font-size:12px;color:var(--txt-secondary);margin-top:4px;">
+            Empty Pod Rate: 0.0%
+          </div>
+        </div>
+
+        <div class="rail-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span class="field-label" style="margin:0;">Merkle Audit Chain</span>
+            <span class="chip safe" id="railMerkleBadge">Verified (${snapshot.modules.merkleVerifier.report.chainLength})</span>
+          </div>
+          <div class="code-block" id="railMerkleHash">${escapeHtml(snapshot.modules.merkleVerifier.report.latestHash.slice(0, 32))}...</div>
+        </div>
+
+        <div class="rail-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span class="field-label" style="margin:0;">Circuit Breakers</span>
+            <span class="chip safe" id="railKsBadge">0 Tripped</span>
+          </div>
+          <div id="railKsSummary" style="font-size:12px;color:var(--txt-secondary);">
+            All 3 subsystem circuits healthy.
+          </div>
+        </div>
+      </aside>
     </div>
-  </header>
-
-  <!-- 3-COLUMN TACTICAL WORKSPACE -->
-  <div class="overwatch-grid">
-    <!-- LEFT 13-MODULE NAVIGATION RAIL -->
-    <nav class="left-rail" aria-label="13 Overwatch Modules">
-      <div class="rail-heading">13 Tactical Modules</div>
-      <div id="moduleNavList" style="display:flex;flex-direction:column;gap:4px;">
-        ${ssrModuleRail}
-      </div>
-    </nav>
-
-    <!-- CENTER INTERACTIVE MODULE WORKSPACE -->
-    <main class="center-stage">
-      <div id="overwatchToast" class="toast">
-        <span id="overwatchToastText">Ready</span>
-        <button type="button" class="btn" style="padding:2px 8px;" onclick="window.overwatchApp.hideToast()">CLOSE</button>
-      </div>
-      <div id="moduleStageMount" class="card">
-        <!-- Hydrated dynamically -->
-      </div>
-    </main>
-
-    <!-- RIGHT LIVE FINOPS, MERKLE & TELEMETRY RAIL -->
-    <aside class="right-rail" aria-label="Live FinOps and Audit Telemetry">
-      <div class="sub-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="field-label" style="margin:0;">Live FinOps Net Margin</span>
-          <span class="chip safe" id="railFinopsBadge">${snapshot.modules.finopsTicker.netMarginPercentage}% MARGIN</span>
-        </div>
-        <div class="kpi-num" style="color:var(--st-safe);" id="railFinopsNet">
-          +$${(snapshot.modules.finopsTicker.hourlyNetMarginCents / 100).toFixed(2)}/hr
-        </div>
-        <div style="font-family:var(--font-mono);font-size:11px;color:var(--txt-secondary);margin-top:4px;" id="railFinopsBreakdown">
-          Rev: $${(snapshot.modules.finopsTicker.hourlyRevenueCents / 100).toFixed(2)} | Cost: $${((snapshot.modules.finopsTicker.hourlyRevenueCents - snapshot.modules.finopsTicker.hourlyNetMarginCents) / 100).toFixed(2)}
-        </div>
-      </div>
-
-      <div class="sub-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="field-label" style="margin:0;">HSGE-OMEGA Solver SLA</span>
-          <span class="chip telemetry">&lt;40MS GATE</span>
-        </div>
-        <div class="kpi-num" id="railHsgeLatency">${snapshot.modules.hsgeWarRoom.telemetry.p99SolveLatencyMs} ms</div>
-        <div style="font-family:var(--font-mono);font-size:11px;color:var(--txt-secondary);margin-top:4px;">
-          Empty Pod Rate: 0.0% | Gini Airtime: ${snapshot.modules.hsgeWarRoom.telemetry.giniAirtimeIndex}
-        </div>
-      </div>
-
-      <div class="sub-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="field-label" style="margin:0;">SHA-256 Merkle Audit Chain</span>
-          <span class="chip safe" id="railMerkleBadge">INTACT (${snapshot.modules.merkleVerifier.report.chainLength})</span>
-        </div>
-        <div class="code-block" id="railMerkleHash">${escapeHtml(snapshot.modules.merkleVerifier.report.latestHash.slice(0, 32))}...</div>
-      </div>
-
-      <div class="sub-box">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="field-label" style="margin:0;">SRE Kill-Switches Armed</span>
-          <span class="chip warn" id="railKsBadge">0 TRIGGERED</span>
-        </div>
-        <div id="railKsSummary" style="font-family:var(--font-mono);font-size:11px;color:var(--txt-secondary);">
-          All 3 global/metro ingress circuits nominal.
-        </div>
-      </div>
-    </aside>
   </div>
 
   <!-- CTRL+K COMMAND PALETTE MODAL -->
   <div id="paletteBackdrop" class="modal-backdrop" onclick="if(event.target===this)window.overwatchApp.closePalette()">
     <div class="palette-box">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <strong style="font-family:var(--font-mono);font-size:12px;">SOVEREIGN COMMAND PALETTE (CTRL+K)</strong>
-        <button type="button" class="btn" onclick="window.overwatchApp.closePalette()">ESC</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <strong style="font-family:var(--font-display);font-size:15px;">Quick Command Palette</strong>
+        <button type="button" class="btn" style="height:32px;padding:0 12px;font-size:12px;" onclick="window.overwatchApp.closePalette()">Esc</button>
       </div>
-      <input id="paletteSearchInput" class="input" placeholder="Filter 13 modules or nuclear directives..." oninput="window.overwatchApp.renderPaletteList(this.value)" />
-      <div id="paletteListMount" style="max-height:280px;overflow-y:auto;margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
+      <input id="paletteSearchInput" class="input" placeholder="Search 13 modules or governance commands..." oninput="window.overwatchApp.renderPaletteList(this.value)" />
+      <div id="paletteListMount" style="max-height:280px;overflow-y:auto;margin-top:12px;display:flex;flex-direction:column;gap:6px;"></div>
     </div>
   </div>
 
@@ -810,33 +816,27 @@ export function renderOverwatchConsoleHtml(
 
       function updateChrome() {
         document.documentElement.setAttribute('data-theme', state.theme);
-        const hdrTheme = document.getElementById('hdrThemeId');
-        if (hdrTheme) hdrTheme.textContent = state.semanticTheme.id;
         const hdrMetro = document.getElementById('hdrMetroId');
         if (hdrMetro) hdrMetro.textContent = state.activeMetro;
-        const hdrContrast = document.getElementById('hdrContrast');
-        if (hdrContrast) hdrContrast.textContent = state.primaryContrast + ':1';
         const btnPol = document.getElementById('btnPolarityLabel');
-        if (btnPol) btnPol.textContent = state.theme.toUpperCase();
+        if (btnPol) btnPol.textContent = state.theme === 'day' ? 'Light Mode' : 'Dark Mode';
 
-        // Nuclear Bar
         const pCount = document.getElementById('nuclearPendingCount');
         if (pCount) pCount.textContent = String(state.nuclearBar.pendingDirectives.length);
 
         const nMount = document.getElementById('nuclearActionsMount');
         if (nMount) {
           const pendingBtns = state.nuclearBar.pendingDirectives.map(function(d) {
-            return '<button type="button" class="btn btn-safe" onclick="window.overwatchApp.cosignNuclear(\\'' + d.directiveId + '\\')">' +
-              'COSIGN ' + esc(d.directiveId) + ' (' + esc(d.actionCode) + ' by ' + esc(d.initiatorStaffId) + ')' +
+            return '<button type="button" class="btn btn-safe" style="height:34px;font-size:12px;" onclick="window.overwatchApp.cosignNuclear(\\'' + d.directiveId + '\\')">' +
+              'Co-Sign ' + esc(d.directiveId) + ' (' + esc(d.actionCode) + ')' +
             '</button>';
           }).join('');
           nMount.innerHTML = pendingBtns +
-            '<button type="button" class="btn btn-danger" onclick="window.overwatchApp.proposeNuclear(\\'TRIP_GLOBAL_KILL_SWITCH\\', \\'global\\')">' +
-              'PROPOSE GLOBAL KILL-SWITCH (KEY 1)' +
+            '<button type="button" class="btn btn-danger" style="height:34px;font-size:12px;" onclick="window.overwatchApp.proposeNuclear(\\'TRIP_GLOBAL_KILL_SWITCH\\', \\'global\\')">' +
+              'Propose Global Circuit Lock (Key 1)' +
             '</button>';
         }
 
-        // Left 13-Module Rail
         const navList = document.getElementById('moduleNavList');
         if (navList) {
           navList.innerHTML = state.moduleMeta.map(function(m) {
@@ -847,23 +847,22 @@ export function renderOverwatchConsoleHtml(
           }).join('');
         }
 
-        // Right Rail Telemetry
         const fo = state.modules.finopsTicker;
         const fBadge = document.getElementById('railFinopsBadge');
-        if (fBadge) fBadge.textContent = fo.netMarginPercentage + '% MARGIN';
+        if (fBadge) fBadge.textContent = fo.netMarginPercentage + '% Margin';
         const fNet = document.getElementById('railFinopsNet');
         if (fNet) fNet.textContent = '+$' + (fo.hourlyNetMarginCents / 100).toFixed(2) + '/hr';
         const fBreak = document.getElementById('railFinopsBreakdown');
         if (fBreak) {
           const cost = fo.hourlyRevenueCents - fo.hourlyNetMarginCents;
-          fBreak.textContent = 'Rev: $' + (fo.hourlyRevenueCents / 100).toFixed(2) + ' | Cost: $' + (cost / 100).toFixed(2);
+          fBreak.textContent = 'Revenue: $' + (fo.hourlyRevenueCents / 100).toFixed(2) + ' • Cost: $' + (cost / 100).toFixed(2);
         }
 
         const mk = state.modules.merkleVerifier.report;
         const mBadge = document.getElementById('railMerkleBadge');
         if (mBadge) {
           mBadge.className = 'chip ' + (mk.isValid ? 'safe' : 'danger');
-          mBadge.textContent = mk.isValid ? ('INTACT (' + mk.chainLength + ')') : ('TAMPERED @ SEQ #' + mk.tamperingDetectedAtSequence);
+          mBadge.textContent = mk.isValid ? ('Verified (' + mk.chainLength + ')') : ('Tampered #' + mk.tamperingDetectedAtSequence);
         }
         const mHash = document.getElementById('railMerkleHash');
         if (mHash) mHash.textContent = mk.latestHash.slice(0, 36) + '...';
@@ -872,7 +871,7 @@ export function renderOverwatchConsoleHtml(
         const kBadge = document.getElementById('railKsBadge');
         if (kBadge) {
           kBadge.className = 'chip ' + (triggeredCount > 0 ? 'danger' : 'safe');
-          kBadge.textContent = triggeredCount + ' TRIGGERED';
+          kBadge.textContent = triggeredCount + ' Tripped';
         }
       }
 
@@ -886,30 +885,27 @@ export function renderOverwatchConsoleHtml(
           const dt = m.digitalTwin;
           const sum = dt.lastSummary;
           mount.innerHTML =
-            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:10px;">' +
               '<div>' +
-                '<h1 style="margin:0;font-size:18px;">M01 // 3D Digital Twin Monte-Carlo City Simulator</h1>' +
-                '<p style="margin:4px 0 0;font-size:12px;color:var(--txt-secondary);">Simulates up to 50,000 synthetic agents across H3 cells to prove 0% empty pods and 100% troll quarantine before igniting a city.</p>' +
+                '<h1 style="margin:0;font-family:var(--font-display);font-size:21px;">City Twin Simulator</h1>' +
+                '<p style="margin:4px 0 0;font-size:13.5px;color:var(--txt-secondary);">Run Monte-Carlo spatial pod simulations (100 to 50,000 agents) to verify 0% empty pods and troll isolation.</p>' +
               '</div>' +
-              '<span class="chip safe">METRO: ' + esc(state.activeMetro) + '</span>' +
+              '<span class="chip accent">Metro: ' + esc(state.activeMetro) + '</span>' +
             '</div>' +
-            '<div class="sub-box" style="margin-bottom:16px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">' +
+            '<div class="sub-box" style="margin-bottom:18px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;">' +
               '<div style="flex:1;min-width:200px;">' +
-                '<label class="field-label" for="twinAgentCountInput">Synthetic City Agent Population (100 - 50,000)</label>' +
+                '<label class="field-label" for="twinAgentCountInput">Agent Population (100 - 50,000)</label>' +
                 '<input id="twinAgentCountInput" type="number" min="100" max="50000" step="100" class="input" value="' + dt.agentCount + '" />' +
               '</div>' +
-              '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.runTwinSim()">EXECUTE MONTE-CARLO CITY SIMULATION</button>' +
+              '<button type="button" class="btn btn-primary" style="height:44px;padding:0 22px;" onclick="window.overwatchApp.runTwinSim()">Run Simulation</button>' +
             '</div>' +
             (sum
               ? '<div class="grid-3">' +
                   '<div class="sub-box"><div class="field-label">Simulated Agents</div><div class="kpi-num">' + sum.virtualAgentCount + '</div></div>' +
-                  '<div class="sub-box"><div class="field-label">Pods Formed (4-6 Humans)</div><div class="kpi-num" style="color:var(--acc-primary);">' + sum.podsFormed + '</div></div>' +
-                  '<div class="sub-box"><div class="field-label">Empty Pod Rate (Dead-Room Guarantee)</div><div class="kpi-num" style="color:var(--st-safe);">' + (sum.emptyPodRate * 100).toFixed(2) + '%</div></div>' +
-                  '<div class="sub-box"><div class="field-label">Troll Quarantine Rate</div><div class="kpi-num" style="color:var(--st-safe);">' + (sum.trollQuarantineRate * 100).toFixed(1) + '%</div></div>' +
-                  '<div class="sub-box"><div class="field-label">Avg Match Wait Time</div><div class="kpi-num">' + sum.meanWaitSeconds.toFixed(2) + 's</div></div>' +
-                  '<div class="sub-box"><div class="field-label">p99 Solver Latency</div><div class="kpi-num" style="color:var(--acc-telemetry);">' + sum.p99WaitSeconds.toFixed(2) + 's</div></div>' +
+                  '<div class="sub-box"><div class="field-label">Empty Pod Rate</div><div class="kpi-num" style="color:var(--st-safe);">' + (sum.emptyPodRate * 100).toFixed(2) + '%</div></div>' +
+                  '<div class="sub-box"><div class="field-label">Isolation Rate</div><div class="kpi-num" style="color:var(--acc-primary);">' + ((sum.mirrorPodIsolationRate || 1) * 100).toFixed(0) + '%</div></div>' +
                 '</div>'
-              : '');
+              : '<div style="font-size:13.5px;color:var(--txt-secondary);text-align:center;padding:18px;">Click <strong>Run Simulation</strong> above to benchmark spatial matching.</div>');
           return;
         }
 
@@ -917,22 +913,22 @@ export function renderOverwatchConsoleHtml(
           const w = m.hsgeWarRoom.state.weights;
           const t = m.hsgeWarRoom.telemetry;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M02 // HSGE-OMEGA Hypergraph Solver X-Ray &amp; War-Room</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Tune real-time 6D LinUCB &amp; hypergraph objective weights for semantic resonance, spatial friction, Hawkes excitement, and CATE IRL uplift.</p>' +
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">HSGE Matching Weights</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Calibrate real-time hypergraph weights for semantic resonance, spatial proximity, and group balance.</p>' +
             '<div class="grid-2">' +
               '<div class="sub-box">' +
-                '<div style="display:flex;flex-direction:column;gap:10px;">' +
-                  '<div><label class="field-label">Weight Semantic Resonance (' + w.weightSemantic + ')</label><input id="wSemantic" type="number" step="0.05" min="0" max="1" class="input" value="' + w.weightSemantic + '" /></div>' +
-                  '<div><label class="field-label">Weight Spatial Isochrone Friction (' + w.weightSpatial + ')</label><input id="wSpatial" type="number" step="0.05" min="0" max="1" class="input" value="' + w.weightSpatial + '" /></div>' +
-                  '<div><label class="field-label">Weight Hawkes Pulse Excitement (' + w.weightHawkes + ')</label><input id="wHawkes" type="number" step="0.05" min="0" max="1" class="input" value="' + w.weightHawkes + '" /></div>' +
-                  '<div><label class="field-label">Weight Causal IRL Uplift CATE (' + w.weightCate + ')</label><input id="wCate" type="number" step="0.05" min="0" max="1" class="input" value="' + w.weightCate + '" /></div>' +
-                  '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.saveHsgeWeights()">SEAL &amp; BROADCAST HSGE-OMEGA WEIGHTS</button>' +
+                '<div style="display:flex;flex-direction:column;gap:12px;">' +
+                  '<div><label class="field-label">Semantic Resonance (' + w.weightSemantic + ')</label><input id="wSemantic" type="number" step="0.05" min="0" max="1" class="input" value="' + w.weightSemantic + '" /></div>' +
+                  '<div><label class="field-label">Spatial Proximity (' + w.weightSpatialGravity + ')</label><input id="wSpatial" type="number" step="0.05" min="0" max="1" class="input" value="' + w.weightSpatialGravity + '" /></div>' +
+                  '<div><label class="field-label">Affective Pulse (' + w.weightAffective + ')</label><input id="wHawkes" type="number" step="0.05" min="0" max="1" class="input" value="' + w.weightAffective + '" /></div>' +
+                  '<div><label class="field-label">Orbit Affinity (' + w.weightOrbitAffinity + ')</label><input id="wCate" type="number" step="0.05" min="0" max="1" class="input" value="' + w.weightOrbitAffinity + '" /></div>' +
+                  '<button type="button" class="btn btn-primary" style="height:44px;" onclick="window.overwatchApp.saveHsgeWeights()">Save &amp; Seal Weights</button>' +
                 '</div>' +
               '</div>' +
               '<div class="sub-box">' +
-                '<div class="field-label">Live Hypergraph Solver Telemetry</div>' +
-                '<div class="kpi-num" style="color:var(--st-safe);">p99: ' + t.p99SolveLatencyMs + ' ms / ' + t.targetSlaMs + ' ms SLA</div>' +
-                '<p style="font-size:12px;color:var(--txt-secondary);">Active Quorum Locks: <strong>' + m.hsgeWarRoom.state.activeQuorumLocks + '</strong> | Dyad Synergy Boost: <strong>ACTIVE</strong> | Gini Airtime Index: <strong>' + t.giniAirtimeIndex + '</strong></p>' +
+                '<div class="field-label">Live Solver Performance</div>' +
+                '<div class="kpi-num" style="color:var(--st-safe);">' + t.p99SolveLatencyMs + ' ms p99</div>' +
+                '<p style="font-size:13.5px;color:var(--txt-secondary);margin-top:8px;">Active Extended Pods (+15m Quorum): <strong>' + m.hsgeWarRoom.state.activeQuorumLocks + '</strong></p>' +
               '</div>' +
             '</div>';
           return;
@@ -941,25 +937,25 @@ export function renderOverwatchConsoleHtml(
         if (mod === 'oracle-console') {
           const hist = m.oracle.history;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M03 // ORACLE Executive NL-to-SQL ClickHouse Copilot</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Zero-PII &amp; Read-Only Analytics Firewall: Translates natural language into ClickHouse OLAP SQL while blocking any access to billing, passkeys, or user PII tables.</p>' +
-            '<div class="sub-box" style="margin-bottom:16px;">' +
-              '<label class="field-label" for="oraclePromptInput">Natural Language or Security Red-Team Prompt</label>' +
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">ORACLE Analytics Copilot</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Zero-PII Read-Only Firewall: Translates natural language questions into safe OLAP queries while blocking PII or destructive SQL.</p>' +
+            '<div class="sub-box" style="margin-bottom:18px;">' +
+              '<label class="field-label" for="oraclePromptInput">Analytics Question</label>' +
               '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-                '<input id="oraclePromptInput" class="input" style="flex:1;" value="Show 9:09 showdown vote distribution across districts" />' +
-                '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.runOraclePrompt()">EXECUTE ORACLE QUERY</button>' +
-                '<button type="button" class="btn btn-danger" onclick="window.overwatchApp.runOracleInjectionTest()">TEST SQL INJECTION FIREWALL</button>' +
+                '<input id="oraclePromptInput" class="input" style="flex:1;" placeholder="e.g. Show 9:09 showdown vote distribution across districts" value="Show 9:09 showdown vote distribution across districts" />' +
+                '<button type="button" class="btn btn-primary" style="height:44px;" onclick="window.overwatchApp.runOraclePrompt()">Run Query</button>' +
+                '<button type="button" class="btn btn-danger" style="height:44px;" onclick="window.overwatchApp.runOracleInjectionTest()">Test Firewall</button>' +
               '</div>' +
             '</div>' +
             '<div style="display:flex;flex-direction:column;gap:10px;">' +
               hist.slice().reverse().map(function(item) {
-                return '<div class="sub-box" style="border-left:3px solid ' + (item.isAllowed ? 'var(--st-safe)' : 'var(--st-danger)') + ';">' +
-                  '<div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;margin-bottom:4px;">' +
-                    '<strong>PROMPT: ' + esc(item.query) + '</strong>' +
-                    '<span class="chip ' + (item.isAllowed ? 'safe' : 'danger') + '">' + (item.isAllowed ? 'ALLOWED (READ-ONLY)' : 'FIREWALL BLOCKED 403') + '</span>' +
+                return '<div class="sub-box">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
+                    '<strong style="font-size:13.5px;">' + esc(item.query) + '</strong>' +
+                    '<span class="chip ' + (item.isAllowed ? 'safe' : 'danger') + '">' + (item.isAllowed ? 'Allowed' : 'Blocked 403') + '</span>' +
                   '</div>' +
                   (item.translatedSql ? '<div class="code-block" style="margin-bottom:6px;">' + esc(item.translatedSql) + '</div>' : '') +
-                  '<div style="font-size:12px;color:var(--txt-secondary);">' + esc(item.explanation) + '</div>' +
+                  '<div style="font-size:13px;color:var(--txt-secondary);">' + esc(item.explanation) + '</div>' +
                 '</div>';
               }).join('') +
             '</div>';
@@ -969,24 +965,23 @@ export function renderOverwatchConsoleHtml(
         if (mod === 'showdown-director') {
           const sd = m.showdownDirector;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M04 // 9:09 PM Cultural Showdown Director</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Program tonight\\'s city-wide 9:09 PM dilemma and test the Empirical-Bayes Golden-Split balance score before opening live voting.</p>' +
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">9:09 Poll Director</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Publish or close the live 9:09 PM City Poll directly to the Consumer Web App (:3000).</p>' +
             '<div class="grid-2">' +
               '<div class="sub-box">' +
-                '<div style="display:flex;flex-direction:column;gap:10px;">' +
-                  '<div><label class="field-label">Dilemma Prompt</label><input id="sdPrompt" class="input" value="' + esc(sd.activePrompt) + '" /></div>' +
-                  '<div><label class="field-label">Option A Label</label><input id="sdChoiceA" class="input" value="' + esc(sd.choiceA) + '" /></div>' +
-                  '<div><label class="field-label">Option B Label</label><input id="sdChoiceB" class="input" value="' + esc(sd.choiceB) + '" /></div>' +
-                  '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.updateShowdownConfig(\\'SCHEDULED\\')">SAVE DILEMMA PROMPT</button>' +
+                '<div style="display:flex;flex-direction:column;gap:12px;">' +
+                  '<div><label class="field-label">Dilemma Question</label><input id="sdPrompt" class="input" placeholder="e.g. Rooftop Tea vs Midnight Kacchi?" value="' + esc(sd.activePrompt) + '" /></div>' +
+                  '<div><label class="field-label">Option A</label><input id="sdChoiceA" class="input" placeholder="Option A" value="' + esc(sd.choiceA) + '" /></div>' +
+                  '<div><label class="field-label">Option B</label><input id="sdChoiceB" class="input" placeholder="Option B" value="' + esc(sd.choiceB) + '" /></div>' +
+                  '<button type="button" class="btn btn-primary" style="height:44px;" onclick="window.overwatchApp.updateShowdownConfig(\\'VOTING_OPEN\\')">Publish &amp; Open Live Voting</button>' +
                 '</div>' +
               '</div>' +
               '<div class="sub-box">' +
-                '<div class="field-label">Showdown Status &amp; Golden-Split Quality</div>' +
-                '<div class="kpi-num" style="color:var(--acc-primary);">STATUS: ' + esc(sd.status) + '</div>' +
-                '<p style="font-size:12px;color:var(--txt-secondary);">Empirical-Bayes Balance Score: <strong>' + (sd.balanceScore * 100).toFixed(1) + '%</strong> (Target: 50/50 split)</p>' +
-                '<div style="display:flex;gap:8px;margin-top:10px;">' +
-                  '<button type="button" class="btn btn-safe" onclick="window.overwatchApp.updateShowdownConfig(\\'VOTING_OPEN\\')">OPEN 9:09 VOTING</button>' +
-                  '<button type="button" class="btn btn-danger" onclick="window.overwatchApp.updateShowdownConfig(\\'CLOSED\\')">CLOSE &amp; FORM PODS</button>' +
+                '<div class="field-label">Current Poll Status</div>' +
+                '<div class="kpi-num" style="color:var(--acc-primary);">' + esc(sd.status) + '</div>' +
+                '<p style="font-size:13.5px;color:var(--txt-secondary);margin-top:8px;">Live Votes: <strong>' + sd.votesA + ' vs ' + sd.votesB + '</strong></p>' +
+                '<div style="display:flex;gap:8px;margin-top:12px;">' +
+                  '<button type="button" class="btn btn-danger" onclick="window.overwatchApp.updateShowdownConfig(\\'CLOSED\\')">Close Active Poll</button>' +
                 '</div>' +
               '</div>' +
             '</div>';
@@ -996,16 +991,16 @@ export function renderOverwatchConsoleHtml(
         if (mod === 'city-ignition') {
           const ci = m.cityIgnition;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M05 // City Ignition &amp; Elastic Liquidity Ring Sizing</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Dynamically contracts or expands H3 spatial matching rings based on active user density so users never experience an empty radar.</p>' +
-            '<div class="grid-3" style="margin-bottom:16px;">' +
-              '<div class="sub-box"><div class="field-label">Active Verified Users</div><div class="kpi-num">' + ci.activeUsersCount + '</div></div>' +
-              '<div class="sub-box"><div class="field-label">Ignition Threshold (250)</div><div class="kpi-num" style="color:' + (ci.isIgnited ? 'var(--st-safe)' : 'var(--st-warn)') + ';">' + (ci.isIgnited ? 'IGNITED' : 'WARMING UP') + '</div></div>' +
-              '<div class="sub-box"><div class="field-label">Target Pod Fill Rate</div><div class="kpi-num" style="color:var(--acc-telemetry);">' + (ci.targetPodFillRate * 100).toFixed(0) + '%</div></div>' +
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">City Ignition &amp; Rings</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Tracks real registered users in PostgreSQL and adjusts spatial matching rings dynamically.</p>' +
+            '<div class="grid-3" style="margin-bottom:18px;">' +
+              '<div class="sub-box"><div class="field-label">Active Registered Users</div><div class="kpi-num">' + ci.activeUsersCount + '</div></div>' +
+              '<div class="sub-box"><div class="field-label">Ignition Status (250+)</div><div class="kpi-num" style="color:' + (ci.isIgnited ? 'var(--st-safe)' : 'var(--st-warn)') + ';">' + (ci.isIgnited ? 'Ignited' : 'Warming Up') + '</div></div>' +
+              '<div class="sub-box"><div class="field-label">Target Fill Rate</div><div class="kpi-num" style="color:var(--acc-telemetry);">' + (ci.targetPodFillRate * 100).toFixed(0) + '%</div></div>' +
             '</div>' +
-            '<div class="sub-box" style="display:flex;gap:10px;align-items:center;">' +
-              '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.injectArrivals(150)">SIMULATE +150 CAMPUS RING ARRIVALS</button>' +
-              '<button type="button" class="btn btn-safe" onclick="window.overwatchApp.injectArrivals(500)">SIMULATE +500 9:09 PM SURGE</button>' +
+            '<div style="display:flex;gap:10px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.injectArrivals(150)">Simulate +150 Arrivals</button>' +
+              '<button type="button" class="btn btn-safe" onclick="window.overwatchApp.injectArrivals(260)">Simulate +260 Surge</button>' +
             '</div>';
           return;
         }
@@ -1013,19 +1008,18 @@ export function renderOverwatchConsoleHtml(
         if (mod === 'mirror-safety') {
           const ms = m.mirrorSafety;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M06 // Phantom Mirror-Pod Safety &amp; Spectral Raid Quarantine</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Zero-Alert Shadow Quarantine: Coordinated raiders and low-trust actors are silently routed into synthetic Phantom Mirror-Pods with each other so authentic users are never disrupted.</p>' +
-            '<div class="grid-3" style="margin-bottom:16px;">' +
-              '<div class="sub-box"><div class="field-label">Quarantined Bad Actors</div><div class="kpi-num" style="color:var(--st-danger);">' + ms.totalQuarantinedActors + '</div></div>' +
-              '<div class="sub-box"><div class="field-label">Active Phantom Mirror-Pods</div><div class="kpi-num" style="color:var(--st-warn);">' + ms.activeMirrorPods + '</div></div>' +
-              '<div class="sub-box"><div class="field-label">Spectral Raid Detections</div><div class="kpi-num" style="color:var(--acc-telemetry);">' + ms.spectralRaidDetections + '</div></div>' +
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">Mirror-Pod Safety</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Silently isolates coordinated bot swarms and low-trust raiders away from authentic human pods.</p>' +
+            '<div class="grid-3" style="margin-bottom:18px;">' +
+              '<div class="sub-box"><div class="field-label">Isolated Actors</div><div class="kpi-num" style="color:var(--st-danger);">' + ms.totalQuarantinedActors + '</div></div>' +
+              '<div class="sub-box"><div class="field-label">Active Mirror-Pods</div><div class="kpi-num">' + ms.activeMirrorPods + '</div></div>' +
+              '<div class="sub-box"><div class="field-label">Raid Detections</div><div class="kpi-num" style="color:var(--acc-telemetry);">' + ms.spectralRaidDetections + '</div></div>' +
             '</div>' +
-            '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.runRaidSweep()">EXECUTE LIVE SPECTRAL RAID SWEEP (4 BOTS + 4 HUMANS)</button>' +
+            '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.runRaidSweep()">Run Spectral Raid Sweep (4 Bots + 4 Humans)</button>' +
             (lastRaidSweepResult
-              ? '<div class="sub-box" style="margin-top:14px;border-color:var(--st-safe);">' +
-                  '<div class="field-label">Spectral Partition Proof</div>' +
-                  '<div style="font-family:var(--font-mono);font-size:12px;">Authentic Routed to Real Pod: <strong>' + esc(lastRaidSweepResult.authenticIds.join(', ')) + '</strong></div>' +
-                  '<div style="font-family:var(--font-mono);font-size:12px;color:var(--st-danger);margin-top:4px;">Silently Quarantined in Mirror-Pod: <strong>' + esc(lastRaidSweepResult.quarantinedIds.join(', ')) + '</strong></div>' +
+              ? '<div class="sub-box" style="margin-top:14px;">' +
+                  '<div style="font-size:13.5px;"><strong>Authentic Humans:</strong> ' + esc(lastRaidSweepResult.authenticIds.join(', ')) + '</div>' +
+                  '<div style="font-size:13.5px;color:var(--st-danger);margin-top:4px;"><strong>Quarantined Bots:</strong> ' + esc(lastRaidSweepResult.quarantinedIds.join(', ')) + '</div>' +
                 '</div>'
               : '');
           return;
@@ -1034,57 +1028,60 @@ export function renderOverwatchConsoleHtml(
         if (mod === 'demand-gap-radar') {
           const gaps = m.demandGaps;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M07 // B2B Third-Place Demand-Gap Radar</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Identifies high-collision H3 hex cells lacking sufficient B2B Safe-Haven partner cafes, calculating optimal CPA bid floors.</p>' +
-            '<table class="tactical-table" style="margin-bottom:16px;">' +
-              '<thead><tr><th>H3 Cell ID</th><th>Active Pods</th><th>Partner Venues</th><th>Unmonetized Collisions</th><th>Suggested CPA Floor</th></tr></thead>' +
-              '<tbody>' +
-                gaps.map(function(g) {
-                  return '<tr>' +
-                    '<td style="font-family:var(--font-mono);">' + esc(g.spatialCellId) + '</td>' +
-                    '<td>' + g.activePodsCount + '</td>' +
-                    '<td>' + g.nearbyPartnerVenues + '</td>' +
-                    '<td>' + g.unmonetizedImpressions + '</td>' +
-                    '<td style="font-family:var(--font-mono);color:var(--acc-primary);">$' + (g.suggestedCpaBidCents / 100).toFixed(2) + '</td>' +
-                  '</tr>';
-                }).join('') +
-              '</tbody>' +
-            '</table>' +
-            '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.recordDemandGap()">SCAN &amp; RECORD NEW SOUTH CONGRESS DEMAND GAP</button>';
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">Partner Demand Radar</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Highlights high-activity neighborhood hex cells needing verified Safe-Haven Partner Cafes.</p>' +
+            (gaps.length === 0
+              ? '<div class="sub-box" style="margin-bottom:16px;font-size:13.5px;color:var(--txt-secondary);">No unmonetized demand gaps recorded yet.</div>'
+              : '<table class="tactical-table" style="margin-bottom:16px;">' +
+                  '<thead><tr><th>Spatial Cell</th><th>Active Pods</th><th>Partner Venues</th><th>Collisions</th><th>Suggested CPA</th></tr></thead>' +
+                  '<tbody>' +
+                    gaps.map(function(g) {
+                      return '<tr>' +
+                        '<td style="font-family:var(--font-mono);font-size:12px;">' + esc(g.spatialCellId) + '</td>' +
+                        '<td>' + g.activePodsCount + '</td>' +
+                        '<td>' + g.nearbyPartnerVenues + '</td>' +
+                        '<td>' + g.unmonetizedImpressions + '</td>' +
+                        '<td style="font-weight:700;color:var(--acc-primary);">$' + (g.suggestedCpaBidCents / 100).toFixed(2) + '</td>' +
+                      '</tr>';
+                    }).join('') +
+                  '</tbody>' +
+                '</table>'
+            ) +
+            '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.recordDemandGap()">Record New Demand-Gap Cell</button>';
           return;
         }
 
         if (mod === 'finops-ticker') {
           const fo = m.finopsTicker;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M08 // Real-Time Per-Pod FinOps Unit Economics Ticker</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Tracks live CPA check-in &amp; FLARE+ revenue against WebSocket, LiveKit SFU audio, and AI Worker inference costs.</p>' +
-            '<div class="grid-3" style="margin-bottom:16px;">' +
-              '<div class="sub-box"><div class="field-label">Hourly Gross Revenue</div><div class="kpi-num" style="color:var(--st-safe);">$' + (fo.hourlyRevenueCents / 100).toFixed(2) + '</div></div>' +
-              '<div class="sub-box"><div class="field-label">Hourly Net Margin</div><div class="kpi-num" style="color:var(--acc-primary);">$' + (fo.hourlyNetMarginCents / 100).toFixed(2) + ' (' + fo.netMarginPercentage + '%)</div></div>' +
-              '<div class="sub-box"><div class="field-label">Compute + LiveKit + AI Cost</div><div class="kpi-num">$' + ((fo.hourlyComputeCostCents + fo.hourlyLivekitCostCents + fo.hourlyAiCostCents) / 100).toFixed(2) + '</div></div>' +
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">Live FinOps Margin</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Real-time partner check-in revenue vs WebSocket, audio, and AI compute costs.</p>' +
+            '<div class="grid-3" style="margin-bottom:18px;">' +
+              '<div class="sub-box"><div class="field-label">Gross Revenue</div><div class="kpi-num" style="color:var(--st-safe);">$' + (fo.hourlyRevenueCents / 100).toFixed(2) + '</div></div>' +
+              '<div class="sub-box"><div class="field-label">Net Margin</div><div class="kpi-num" style="color:var(--acc-primary);">$' + (fo.hourlyNetMarginCents / 100).toFixed(2) + ' (' + fo.netMarginPercentage + '%)</div></div>' +
+              '<div class="sub-box"><div class="field-label">Infrastructure Cost</div><div class="kpi-num">$' + ((fo.hourlyComputeCostCents + fo.hourlyLivekitCostCents + fo.hourlyAiCostCents) / 100).toFixed(2) + '</div></div>' +
             '</div>' +
-            '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.recordFinopsPod()">SIMULATE COMPLETED 45M POD (+$18.50 CPA &amp; FLARE+ SETTLEMENT)</button>';
+            '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.recordFinopsPod()">Simulate Completed Pod Settlement (+$18.50)</button>';
           return;
         }
 
         if (mod === 'dunbar-science') {
           const db = m.dunbarScience;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M09 // Dunbar Concentric Orbit Graph Science (15 / 150 Cap)</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Mathematical enforcement of Robin Dunbar\\'s human intimacy limits: 15 Inner Orbit &amp; 150 Outer Orbit maximum capacity.</p>' +
-            '<div class="grid-3" style="margin-bottom:16px;">' +
-              '<div class="sub-box"><div class="field-label">Avg Inner Orbit Size (Cap 15)</div><div class="kpi-num">' + db.avgInnerOrbitSize + '</div></div>' +
-              '<div class="sub-box"><div class="field-label">Avg Outer Orbit Size (Cap 150)</div><div class="kpi-num">' + db.avgOuterOrbitSize + '</div></div>' +
-              '<div class="sub-box"><div class="field-label">Cap Violations Across Graph</div><div class="kpi-num" style="color:var(--st-safe);">' + (db.innerCapViolations + db.outerCapViolations) + '</div></div>' +
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">Dunbar Graph Limits (15 / 150)</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Enforces Robin Dunbar\\'s human intimacy limits across all real user connections.</p>' +
+            '<div class="grid-3" style="margin-bottom:18px;">' +
+              '<div class="sub-box"><div class="field-label">Users Analyzed</div><div class="kpi-num">' + db.totalUsersAnalyzed + '</div></div>' +
+              '<div class="sub-box"><div class="field-label">Avg Close 15</div><div class="kpi-num">' + db.avgInnerOrbitSize + '</div></div>' +
+              '<div class="sub-box"><div class="field-label">Cap Violations</div><div class="kpi-num" style="color:var(--st-safe);">' + (db.innerCapViolations + db.outerCapViolations) + '</div></div>' +
             '</div>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-              '<button type="button" class="btn btn-safe" onclick="window.overwatchApp.testDunbar(12, 85)">VERIFY VALID ORBIT (12 INNER / 85 OUTER)</button>' +
-              '<button type="button" class="btn btn-danger" onclick="window.overwatchApp.testDunbar(19, 160)">TEST OVERFLOW REJECTION (19 INNER / 160 OUTER)</button>' +
+            '<div style="display:flex;gap:10px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-safe" onclick="window.overwatchApp.testDunbar(12, 85)">Verify Valid (12 / 85)</button>' +
+              '<button type="button" class="btn btn-danger" onclick="window.overwatchApp.testDunbar(19, 160)">Test Overflow Block (19 / 160)</button>' +
             '</div>' +
             (lastDunbarCheck
-              ? '<div class="sub-box" style="margin-top:12px;font-family:var(--font-mono);font-size:12px;">' +
-                  'Invariant Check Result: <strong>' + (lastDunbarCheck.isValid ? 'PASSED (WITHIN DUNBAR CAP)' : 'REJECTED (EXCEEDS 15/150 CAP)') + '</strong>' +
+              ? '<div class="sub-box" style="margin-top:14px;font-size:13.5px;">' +
+                  'Result: <strong>' + (lastDunbarCheck.isValid ? 'Passed (Within 15/150 Cap)' : 'Rejected (Exceeds Cap)') + '</strong>' +
                 '</div>'
               : '');
           return;
@@ -1093,18 +1090,18 @@ export function renderOverwatchConsoleHtml(
         if (mod === 'sre-chaos') {
           const ks = m.killSwitches;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M10 // SRE Chaos &amp; Granular Circuit Kill-Switches</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Isolate specific subsystems (Global WebSocket Ingress, Metro Radar, or AI Alibi Voice) in &lt;50ms without taking down the entire platform.</p>' +
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">Circuit Kill-Switches</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Isolate individual platform subsystems cleanly in under 50ms.</p>' +
             '<div class="grid-3">' +
               ks.map(function(k) {
-                return '<div class="sub-box" style="border-color:' + (k.isTriggered ? 'var(--st-danger)' : 'var(--bdr-subtle)') + ';">' +
+                return '<div class="sub-box">' +
                   '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
-                    '<strong style="font-family:var(--font-mono);font-size:12px;">' + esc(k.id) + '</strong>' +
-                    '<span class="chip ' + (k.isTriggered ? 'danger' : 'safe') + '">' + (k.isTriggered ? 'TRIPPED' : 'NOMINAL') + '</span>' +
+                    '<strong style="font-size:13.5px;">' + esc(k.id) + '</strong>' +
+                    '<span class="chip ' + (k.isTriggered ? 'danger' : 'safe') + '">' + (k.isTriggered ? 'Tripped' : 'Healthy') + '</span>' +
                   '</div>' +
-                  '<div style="font-family:var(--font-mono);font-size:11px;color:var(--txt-secondary);margin-bottom:12px;">TARGET: ' + esc(k.targetKey) + ' (' + esc(k.targetType) + ')</div>' +
+                  '<div style="font-size:12.5px;color:var(--txt-secondary);margin-bottom:14px;">' + esc(k.targetKey) + '</div>' +
                   '<button type="button" class="btn ' + (k.isTriggered ? 'btn-safe' : 'btn-danger') + '" style="width:100%;" onclick="window.overwatchApp.toggleKillSwitch(\\'' + k.id + '\\', ' + (!k.isTriggered) + ')">' +
-                    (k.isTriggered ? 'RESTORE CIRCUIT' : 'TRIP KILL-SWITCH') +
+                    (k.isTriggered ? 'Restore Circuit' : 'Trip Switch') +
                   '</button>' +
                 '</div>';
               }).join('') +
@@ -1115,24 +1112,24 @@ export function renderOverwatchConsoleHtml(
         if (mod === 'remote-theme-ota') {
           const ota = m.remoteOta;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M11 // Remote Polarity Theme &amp; Zero-Downtime OTA Config</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Push instant theme polarity defaults, minimum client versions, and city showdown banners to all connected Web and Mobile clients.</p>' +
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">Remote Fleet Config</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Broadcast default theme polarity and live announcements across connected clients.</p>' +
             '<div class="grid-2">' +
               '<div class="sub-box">' +
-                '<div style="display:flex;flex-direction:column;gap:10px;">' +
-                  '<div><label class="field-label">Default Fleet Theme Polarity</label>' +
+                '<div style="display:flex;flex-direction:column;gap:12px;">' +
+                  '<div><label class="field-label">Default Fleet Theme</label>' +
                     '<select id="otaDefaultTheme" class="select">' +
-                      '<option value="night" ' + (ota.defaultTheme === 'night' ? 'selected' : '') + '>Obsidian Carbon Night</option>' +
-                      '<option value="day" ' + (ota.defaultTheme === 'day' ? 'selected' : '') + '>Alabaster Precision Day</option>' +
+                      '<option value="day" ' + (ota.defaultTheme === 'day' ? 'selected' : '') + '>Light Mode (Minimal Day)</option>' +
+                      '<option value="night" ' + (ota.defaultTheme === 'night' ? 'selected' : '') + '>Dark Mode (Obsidian Night)</option>' +
                     '</select>' +
                   '</div>' +
-                  '<div><label class="field-label">Dynamic Fleet Banner</label><input id="otaBannerInput" class="input" value="' + esc(ota.dynamicBanners[0] || '') + '" /></div>' +
-                  '<button type="button" class="btn btn-primary" onclick="window.overwatchApp.pushOtaConfig()">BROADCAST OTA FLEET CONFIG</button>' +
+                  '<div><label class="field-label">Live Announcement Banner</label><input id="otaBannerInput" class="input" placeholder="e.g. 9:09 PM Poll Open Tonight!" value="' + esc(ota.dynamicBanners[0] || '') + '" /></div>' +
+                  '<button type="button" class="btn btn-primary" style="height:44px;" onclick="window.overwatchApp.pushOtaConfig()">Broadcast Config</button>' +
                 '</div>' +
               '</div>' +
               '<div class="sub-box">' +
-                '<div class="field-label">Active Fleet Manifest</div>' +
-                '<div class="code-block">VERSION: ' + esc(ota.configVersion) + ' | DEFAULT: ' + esc(ota.defaultTheme) + ' | BANNER: ' + esc(ota.dynamicBanners[0] || '') + '</div>' +
+                '<div class="field-label">Active Manifest</div>' +
+                '<div class="code-block">v' + esc(ota.configVersion) + ' • Default: ' + esc(ota.defaultTheme) + '</div>' +
               '</div>' +
             '</div>';
           return;
@@ -1141,27 +1138,29 @@ export function renderOverwatchConsoleHtml(
         if (mod === 'legal-vault') {
           const recs = m.legalVault.receipts;
           mount.innerHTML =
-            '<h1 style="margin:0 0 6px;font-size:18px;">M12 // Legal Compliance Vault (CCPA / PIPEDA Crypto-Shredding)</h1>' +
-            '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Execute irreversible per-user Master DEK destruction and issue verifiable Zero-GPS cryptographic erasure receipts.</p>' +
-            '<div class="sub-box" style="margin-bottom:16px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">' +
+            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">Privacy Shred Vault</h1>' +
+            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Execute irreversible CCPA / PIPEDA master key destruction for any user UUID or @handle.</p>' +
+            '<div class="sub-box" style="margin-bottom:18px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">' +
               '<div style="flex:1;min-width:180px;"><label class="field-label">Target Real User ID or @handle</label><input id="shredUserId" class="input" placeholder="Enter real user UUID or @handle..." /></div>' +
-              '<div><label class="field-label">Jurisdiction</label><select id="shredJurisdiction" class="select"><option value="US_CCPA">US_CCPA (California)</option><option value="CA_PIPEDA">CA_PIPEDA (Canada)</option></select></div>' +
-              '<button type="button" class="btn btn-danger" onclick="window.overwatchApp.executeLegalShred()">EXECUTE IRREVERSIBLE CRYPTO-SHRED</button>' +
+              '<div><label class="field-label">Jurisdiction</label><select id="shredJurisdiction" class="select"><option value="US_CCPA">US CCPA</option><option value="CA_PIPEDA">Canada PIPEDA</option></select></div>' +
+              '<button type="button" class="btn btn-danger" style="height:44px;" onclick="window.overwatchApp.executeLegalShred()">Execute Crypto-Shred</button>' +
             '</div>' +
-            '<table class="tactical-table">' +
-              '<thead><tr><th>Receipt ID</th><th>User ID</th><th>Jurisdiction</th><th>Destroyed Keys</th><th>Zero-GPS Attested</th></tr></thead>' +
-              '<tbody>' +
-                recs.map(function(r) {
-                  return '<tr>' +
-                    '<td style="font-family:var(--font-mono);">' + esc(r.receiptId) + '</td>' +
-                    '<td>' + esc(r.userId) + '</td>' +
-                    '<td><span class="chip accent">' + esc(r.jurisdiction) + '</span></td>' +
-                    '<td style="font-family:var(--font-mono);font-size:11px;">' + esc(r.keysShredded.join(', ')) + '</td>' +
-                    '<td><span class="chip safe">VERIFIED TRUE</span></td>' +
-                  '</tr>';
-                }).join('') +
-              '</tbody>' +
-            '</table>';
+            (recs.length === 0
+              ? '<div class="sub-box" style="font-size:13.5px;color:var(--txt-secondary);">No erasure receipts issued in this session.</div>'
+              : '<table class="tactical-table">' +
+                  '<thead><tr><th>Receipt ID</th><th>User</th><th>Jurisdiction</th><th>Zero-GPS Attested</th></tr></thead>' +
+                  '<tbody>' +
+                    recs.map(function(r) {
+                      return '<tr>' +
+                        '<td style="font-family:var(--font-mono);font-size:12px;">' + esc(r.receiptId) + '</td>' +
+                        '<td>' + esc(r.userId) + '</td>' +
+                        '<td><span class="chip accent">' + esc(r.jurisdiction) + '</span></td>' +
+                        '<td><span class="chip safe">Verified</span></td>' +
+                      '</tr>';
+                    }).join('') +
+                  '</tbody>' +
+                '</table>'
+            );
           return;
         }
 
@@ -1169,29 +1168,29 @@ export function renderOverwatchConsoleHtml(
           const rep = m.merkleVerifier.report;
           const chain = m.merkleVerifier.records;
           mount.innerHTML =
-            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px;">' +
               '<div>' +
-                '<h1 style="margin:0;font-size:18px;">M13 // Immutable SHA-256 Merkle Audit Chain Verifier</h1>' +
-                '<p style="margin:4px 0 0;font-size:12px;color:var(--txt-secondary);">Every privileged staff action is chained via SHA-256(prevHash + actionCode + actor + cosigner). Simulate an attack to prove instant tamper detection.</p>' +
+                '<h1 style="margin:0;font-family:var(--font-display);font-size:21px;">Merkle Audit Chain</h1>' +
+                '<p style="margin:4px 0 0;font-size:13.5px;color:var(--txt-secondary);">Cryptographically chained SHA-256 governance log with instant tamper detection.</p>' +
               '</div>' +
-              '<span class="chip ' + (rep.isValid ? 'safe' : 'danger') + '" style="font-size:12px;">' +
-                (rep.isValid ? 'CHAIN INTEGRITY VERIFIED (100%)' : 'TAMPERING DETECTED AT SEQUENCE #' + rep.tamperingDetectedAtSequence) +
+              '<span class="chip ' + (rep.isValid ? 'safe' : 'danger') + '">' +
+                (rep.isValid ? 'Chain Verified (100%)' : 'Tampering Detected #' + rep.tamperingDetectedAtSequence) +
               '</span>' +
             '</div>' +
-            '<div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">' +
-              '<button type="button" class="btn btn-safe" onclick="window.overwatchApp.verifyMerkle()">RUN CRYPTOGRAPHIC CHAIN VERIFICATION</button>' +
-              '<button type="button" class="btn btn-danger" onclick="window.overwatchApp.tamperMerkle()">SIMULATE UNAUTHORIZED LOG TAMPERING (SEQ #2)</button>' +
-              '<button type="button" class="btn" onclick="window.overwatchApp.resetMerkle()">RESTORE CLEAN GENESIS CHAIN</button>' +
+            '<div style="display:flex;gap:10px;margin-bottom:18px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-safe" onclick="window.overwatchApp.verifyMerkle()">Verify Chain</button>' +
+              '<button type="button" class="btn btn-danger" onclick="window.overwatchApp.tamperMerkle()">Simulate Tamper Attack</button>' +
+              '<button type="button" class="btn" onclick="window.overwatchApp.resetMerkle()">Restore Clean Chain</button>' +
             '</div>' +
-            '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="display:flex;flex-direction:column;gap:10px;">' +
               chain.map(function(rec) {
                 const isTampered = rep.tamperingDetectedAtSequence === rec.sequence;
-                return '<div class="sub-box" style="border-left:3px solid ' + (isTampered ? 'var(--st-danger)' : 'var(--st-safe)') + ';">' +
-                  '<div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;margin-bottom:4px;">' +
-                    '<strong>SEQ #' + rec.sequence + ' // ' + esc(rec.actionCode) + '</strong>' +
-                    '<span>ACTOR: ' + esc(rec.actorStaffId) + ' | COSIGNER: ' + esc(rec.cosignerStaffId) + '</span>' +
+                return '<div class="sub-box" style="border-color:' + (isTampered ? 'var(--st-danger)' : 'var(--bdr-input)') + ';">' +
+                  '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;">' +
+                    '<strong>#' + rec.sequence + ' • ' + esc(rec.actionCode) + '</strong>' +
+                    '<span style="color:var(--txt-secondary);">' + esc(rec.actorStaffId) + '</span>' +
                   '</div>' +
-                  '<div class="code-block">PREV: ' + esc(rec.prevHash.slice(0, 28)) + '... -> ENTRY HASH: ' + esc(rec.entryHash) + '</div>' +
+                  '<div class="code-block">' + esc(rec.entryHash) + '</div>' +
                 '</div>';
               }).join('') +
             '</div>';
@@ -1204,7 +1203,6 @@ export function renderOverwatchConsoleHtml(
         renderActiveModule();
       }
 
-      // Keyboard shortcut Ctrl+K
       window.addEventListener('keydown', function(e) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
           e.preventDefault();
@@ -1219,7 +1217,7 @@ export function renderOverwatchConsoleHtml(
         toggleTheme: async function() {
           try {
             await apiPost('/api/theme/toggle', {});
-            await refreshState('Overwatch tactical polarity switched');
+            await refreshState('Switched theme mode');
           } catch (e) { showToast(e.message, true); }
         },
         navigate: async function(moduleId) {
@@ -1231,19 +1229,19 @@ export function renderOverwatchConsoleHtml(
         switchMetro: async function(metro) {
           try {
             await apiPost('/api/metro', { metro: metro });
-            await refreshState('Active tactical metro switched to ' + metro);
+            await refreshState('Active metro set to ' + metro);
           } catch (e) { showToast(e.message, true); }
         },
         switchStaff: async function(preset) {
           try {
             const r = await apiPost('/api/staff/switch', { preset: preset });
-            await refreshState('Active Passkey session switched to ' + r.staffSession.handle);
+            await refreshState('Switched role to ' + r.staffSession.handle);
           } catch (e) { showToast(e.message, true); }
         },
         proposeNuclear: async function(actionCode, targetScope) {
           try {
             const r = await apiPost('/api/nuclear/propose', { actionCode: actionCode, targetScope: targetScope });
-            await refreshState('Two-Key Nuclear Directive proposed (' + r.directive.directiveId + '). Switch to SRE key to co-sign.');
+            await refreshState('Directive proposed (' + r.directive.directiveId + '). Switch to SRE Co-Signer to approve.');
           } catch (e) { showToast(e.message, true); }
         },
         cosignNuclear: async function(directiveId) {
@@ -1257,7 +1255,7 @@ export function renderOverwatchConsoleHtml(
             const el = document.getElementById('twinAgentCountInput');
             const agentCount = Number(el ? el.value : 1000);
             await apiPost('/api/twin/simulate', { agentCount: agentCount });
-            await refreshState('Monte-Carlo simulation completed for ' + agentCount + ' agents (0% empty pods)');
+            await refreshState('Simulation completed for ' + agentCount + ' agents (0% empty pods)');
           } catch (e) { showToast(e.message, true); }
         },
         saveHsgeWeights: async function() {
@@ -1272,7 +1270,7 @@ export function renderOverwatchConsoleHtml(
               weightHawkes: weightHawkes,
               weightCate: weightCate,
             });
-            await refreshState('HSGE-OMEGA weights sealed & appended to Merkle audit chain');
+            await refreshState('Matching weights saved & sealed');
           } catch (e) { showToast(e.message, true); }
         },
         runOraclePrompt: async function() {
@@ -1281,7 +1279,7 @@ export function renderOverwatchConsoleHtml(
             const prompt = el ? el.value : '';
             const r = await apiPost('/api/oracle/query', { prompt: prompt });
             await refreshState();
-            showToast(r.isAllowed ? 'ORACLE OLAP query translated & verified' : r.explanation, !r.isAllowed);
+            showToast(r.isAllowed ? 'Analytics query verified' : r.explanation, !r.isAllowed);
           } catch (e) { showToast(e.message, true); }
         },
         runOracleInjectionTest: async function() {
@@ -1293,23 +1291,23 @@ export function renderOverwatchConsoleHtml(
         },
         updateShowdownConfig: async function(status) {
           try {
-            const prompt = (document.getElementById('sdPrompt') || {}).value || 'Morning Brew vs Late-Night Diner';
+            const prompt = (document.getElementById('sdPrompt') || {}).value || 'Evening Tea vs Cold Brew?';
             const choiceA = (document.getElementById('sdChoiceA') || {}).value || 'Option A';
             const choiceB = (document.getElementById('sdChoiceB') || {}).value || 'Option B';
             await apiPost('/api/showdown/configure', { prompt: prompt, choiceA: choiceA, choiceB: choiceB, status: status });
-            await refreshState('9:09 PM Showdown state updated to ' + status);
+            await refreshState('9:09 Poll updated to ' + status);
           } catch (e) { showToast(e.message, true); }
         },
         injectArrivals: async function(count) {
           try {
             await apiPost('/api/ignition/arrivals', { count: count });
-            await refreshState('Injected +' + count + ' verified arrivals into elastic liquidity pool');
+            await refreshState('Added +' + count + ' simulated arrivals');
           } catch (e) { showToast(e.message, true); }
         },
         runRaidSweep: async function() {
           try {
             lastRaidSweepResult = await apiPost('/api/mirror/sweep', { botCount: 4, authenticCount: 4 });
-            await refreshState('Spectral Raid Sweep isolated 4 bots into Phantom Mirror-Pod');
+            await refreshState('Isolated 4 bots into Mirror-Pod');
           } catch (e) { showToast(e.message, true); }
         },
         recordDemandGap: async function() {
@@ -1321,13 +1319,13 @@ export function renderOverwatchConsoleHtml(
               unmonetizedImpressions: 1650,
               suggestedCpaBidCents: 950,
             });
-            await refreshState('New H3 Demand-Gap recorded for B2B Partner acquisition');
+            await refreshState('Recorded new neighborhood demand gap');
           } catch (e) { showToast(e.message, true); }
         },
         recordFinopsPod: async function() {
           try {
             await apiPost('/api/finops/record-pod', { revenueCents: 1850, durationMinutes: 45, memberCount: 5 });
-            await refreshState('45m Pod settled (+$18.50 gross revenue) — FinOps Net Margin updated');
+            await refreshState('Recorded +$18.50 pod settlement');
           } catch (e) { showToast(e.message, true); }
         },
         testDunbar: async function(innerCount, outerCount) {
@@ -1336,8 +1334,8 @@ export function renderOverwatchConsoleHtml(
             renderActiveModule();
             showToast(
               lastDunbarCheck.isValid
-                ? 'Dunbar Cap Verified (' + innerCount + '/15 Inner, ' + outerCount + '/150 Outer)'
-                : 'Dunbar Overflow Blocked (' + innerCount + '/15 Inner, ' + outerCount + '/150 Outer)',
+                ? 'Valid orbit counts (' + innerCount + '/15, ' + outerCount + '/150)'
+                : 'Blocked orbit overflow (' + innerCount + '/15, ' + outerCount + '/150)',
               !lastDunbarCheck.isValid
             );
           } catch (e) { showToast(e.message, true); }
@@ -1345,23 +1343,23 @@ export function renderOverwatchConsoleHtml(
         toggleKillSwitch: async function(id, activate) {
           try {
             await apiPost('/api/sre/killswitch', { id: id, activate: activate });
-            await refreshState('Kill-Switch ' + id + (activate ? ' TRIPPED' : ' RESTORED'));
+            await refreshState('Circuit ' + id + (activate ? ' tripped' : ' restored'));
           } catch (e) { showToast(e.message, true); }
         },
         pushOtaConfig: async function() {
           try {
-            const defaultTheme = (document.getElementById('otaDefaultTheme') || {}).value || 'night';
-            const banner = (document.getElementById('otaBannerInput') || {}).value || '9:09 PM Showdown Live!';
+            const defaultTheme = (document.getElementById('otaDefaultTheme') || {}).value || 'day';
+            const banner = (document.getElementById('otaBannerInput') || {}).value || '9:09 PM Poll Live!';
             await apiPost('/api/ota/update', { defaultTheme: defaultTheme, banner: banner });
-            await refreshState('Remote OTA Configuration broadcast to all clients');
+            await refreshState('Broadcast fleet configuration');
           } catch (e) { showToast(e.message, true); }
         },
         executeLegalShred: async function() {
           try {
-            const userId = (document.getElementById('shredUserId') || {}).value || 'usr_redacted';
+            const userId = (document.getElementById('shredUserId') || {}).value || '';
             const jurisdiction = (document.getElementById('shredJurisdiction') || {}).value || 'US_CCPA';
             const r = await apiPost('/api/legal/shred', { userId: userId, jurisdiction: jurisdiction });
-            await refreshState('Crypto-Shred Receipt issued: ' + r.receiptId);
+            await refreshState('Erasure receipt issued: ' + r.receiptId);
           } catch (e) { showToast(e.message, true); }
         },
         verifyMerkle: async function() {
@@ -1370,8 +1368,8 @@ export function renderOverwatchConsoleHtml(
             await refreshState();
             showToast(
               r.isValid
-                ? 'Merkle Audit Chain verified: ' + r.chainLength + ' blocks intact'
-                : 'ALERT: Tampering detected at sequence #' + r.tamperingDetectedAtSequence,
+                ? 'Audit chain verified (' + r.chainLength + ' blocks)'
+                : 'Tampering detected at block #' + r.tamperingDetectedAtSequence,
               !r.isValid
             );
           } catch (e) { showToast(e.message, true); }
@@ -1380,13 +1378,13 @@ export function renderOverwatchConsoleHtml(
           try {
             const r = await apiPost('/api/merkle/tamper', { sequence: 2 });
             await refreshState();
-            showToast('TAMPER ALERT: Block #' + r.tamperingDetectedAtSequence + ' hash mismatch detected!', true);
+            showToast('Tampering detected at block #' + r.tamperingDetectedAtSequence, true);
           } catch (e) { showToast(e.message, true); }
         },
         resetMerkle: async function() {
           try {
             await apiPost('/api/merkle/reset', {});
-            await refreshState('Merkle Audit Chain restored to clean cryptographic state');
+            await refreshState('Restored clean audit chain');
           } catch (e) { showToast(e.message, true); }
         },
         openPalette: function() {
@@ -1408,7 +1406,7 @@ export function renderOverwatchConsoleHtml(
             return !query || a.label.toLowerCase().indexOf(query) >= 0 || a.id.toLowerCase().indexOf(query) >= 0;
           });
           mount.innerHTML = filtered.map(function(a) {
-            return '<button type="button" class="btn" style="justify-content:space-between;width:100%;" onclick="window.overwatchApp.execPaletteAction(\\'' + a.id + '\\')">' +
+            return '<button type="button" class="btn" style="justify-content:space-between;width:100%;border-radius:12px;" onclick="window.overwatchApp.execPaletteAction(\\'' + a.id + '\\')">' +
               '<span>' + esc(a.label) + '</span>' +
               '<span class="chip">' + esc(a.id) + '</span>' +
             '</button>';
@@ -1452,7 +1450,7 @@ function sendJson(res: ServerResponse, statusCode: number, payload: unknown): vo
 }
 
 export function createOverwatchServer(
-  initialTheme: ThemeMode = 'night',
+  initialTheme: ThemeMode = 'day',
   options?: { databaseUrl?: string; disablePostgres?: boolean },
 ): {
   readonly server: Server;
@@ -1826,8 +1824,8 @@ const isDirectMain =
 
 if (isDirectMain) {
   const port = Number(process.env['OVERWATCH_PORT'] ?? process.env['PORT'] ?? 3001);
-  const { server } = createOverwatchServer('night');
+  const { server } = createOverwatchServer('day');
   server.listen(port, '0.0.0.0', () => {
-    console.log(`[FLARE-OVERWATCH] 13-Module Sovereign Command Center listening on :${port}`);
+    console.log(`[FLARE-OVERWATCH] Minimal Light-First 13-Module Overwatch listening on :${port}`);
   });
 }

@@ -208,7 +208,7 @@ export class WebPostgresPersistence {
 
       await client.query(
         `INSERT INTO core.web_sessions (token_sha256, user_id, active_surface, theme_mode, expires_at)
-         VALUES ($1,$2,'radar','night',NOW() + INTERVAL '7 days')`,
+         VALUES ($1,$2,'radar','day',NOW() + INTERVAL '7 days')`,
         [tokenSha, userId],
       );
 
@@ -255,7 +255,7 @@ export class WebPostgresPersistence {
     const tokenSha = sha256Hex(rawToken);
     await this.pool.query(
       `INSERT INTO core.web_sessions (token_sha256, user_id, active_surface, theme_mode, expires_at)
-       VALUES ($1,$2,'radar','night',NOW() + INTERVAL '7 days')`,
+       VALUES ($1,$2,'radar','day',NOW() + INTERVAL '7 days')`,
       [tokenSha, row.user_id],
     );
 

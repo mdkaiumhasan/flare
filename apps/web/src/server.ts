@@ -1,15 +1,7 @@
 /**
  * FLARE Consumer Web App & B2B Partner Portal Live HTTP Server (:3000)
- * Pure Production Multi-User Edition — ZERO Mock Data!
- *
- * Features:
- * - Real Multi-User Registration, Scrypt Login & Per-Tab Bearer Sessions (`core.users`, `core.web_accounts`, `core.web_sessions`)
- * - Real 15-Second Web Audio / MediaRecorder Microphone Voice Notes (`VOICE_WAVEFORM`) + Real Audio Playback
- * - Real Live Webcam Frame Capture (`DUAL_LIVE_LENS`) with Zero Gallery Upload
- * - Strict Zero-Slop Anti-Copy-Paste & Keystroke Kinematics Verification (`LIVE_KEYSTROKE`)
- * - Real Multi-User 45m Campfire Pods, +15m Quorum Lock, Live Chat & Double-Blind Mutual Spark -> Concentric Orbits
- * - Real Multi-User +-5.0s Soundtrack Synchronicity, 9:09 PM City Showdown & 60s Invite Passes
- * - Real AES-256-GCM Constellation Memory Vault, 1-Click Crypto-Shred, Open Door Midpoint, Spoken Alibi Call & B2B Cafe Portal
+ * Minimal Standard Light-First Design System (Coral-to-Magenta Signature Palette)
+ * Pure Production Multi-User Edition — ZERO Mock Data & ZERO Emojis!
  */
 
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
@@ -60,7 +52,7 @@ function escapeHtml(text: string): string {
 }
 
 export function renderWebDashboardHtml(
-  router: FlareWebRouter = new FlareWebRouter('night'),
+  router: FlareWebRouter = new FlareWebRouter('day'),
   initialStateOverride?: Record<string, unknown>,
 ): string {
   const theme = router.getSemanticTheme();
@@ -94,7 +86,7 @@ export function renderWebDashboardHtml(
     showdown: {
       hasActiveShowdown: false,
       showdownId: null,
-      metroCode: 'ATX',
+      metroCode: 'DAC',
       promptText: '',
       choiceALabel: '',
       choiceBLabel: '',
@@ -124,23 +116,13 @@ export function renderWebDashboardHtml(
     )
     .join('\n');
 
-  const mobileTabsHtml = navItems
-    .slice(0, 6)
-    .map(
-      (item) => `<button type="button" class="mob-tab ${item.isActive ? 'active' : ''}" data-surface="${item.id}">
-        ${renderSvgIcon(item.iconName, item.isActive, 20)}
-        <span>${escapeHtml(item.label.split(' ')[0] ?? item.label)}</span>
-      </button>`,
-    )
-    .join('\n');
-
   return `<!DOCTYPE html>
 <html lang="en" data-theme="${theme.mode}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <title>Flare — Real-World Social</title>
-  <meta name="description" content="FLARE CONSUMER WEB &amp; B2B EXCHANGE — Pure Production Real-World Social Network" />
+  <title>Flare — Meet Real People Nearby</title>
+  <meta name="description" content="FLARE CONSUMER WEB &amp; B2B EXCHANGE — Minimal Real-World Social Network" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -148,39 +130,62 @@ export function renderWebDashboardHtml(
     :root {
       --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif;
-      --flare-accent: #FF5533;
-      --flare-gradient: linear-gradient(135deg, #FF5533 0%, #FF2A6D 100%);
-      --safe: #10B981;
-      --warn: #F59E0B;
-      --danger: #EF4444;
-      --info: #0EA5E9;
+      --flare-gradient: linear-gradient(92deg, #FF512F 0%, #F02E7A 54%, #DC2498 100%);
+      --flare-gradient-soft: linear-gradient(92deg, rgba(255, 81, 47, 0.10) 0%, rgba(220, 36, 152, 0.10) 100%);
+      --flare-brand-pink: #EC297B;
+      --flare-brand-coral: #FF512F;
+      --safe: #059669;
+      --safe-bg: #ECFDF5;
+      --warn: #D97706;
+      --danger: #E11D48;
+      --danger-bg: #FFF1F2;
+      --info: #4F46E5;
+      --info-bg: #EEF2FF;
       --flare-contrast: "${a11y.primaryTextContrast}";
     }
 
-    html[data-theme="night"] {
-      --bg-page: #0B0D12;
-      --bg-card: #131720;
-      --bg-soft: #1B202D;
-      --bg-hover: #232A3B;
-      --txt-main: #F8FAFC;
-      --txt-sub: #94A3B8;
-      --txt-muted: #64748B;
-      --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.15);
-      --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    html[data-theme="day"] {
+      --bg-page: #F8F9FD;
+      --bg-card: #FFFFFF;
+      --bg-input: #FFFFFF;
+      --bg-soft: #F4F5FA;
+      --bg-hover: #ECEFF7;
+      --txt-main: #0F172A;
+      --txt-sub: #64748B;
+      --txt-label: #334155;
+      --txt-muted: #94A3B8;
+      --border-card: rgba(15, 23, 42, 0.05);
+      --border-input: #E4E8F0;
+      --border-strong: #D5DCE8;
+      --shadow-card: 0 18px 46px rgba(15, 23, 42, 0.05), 0 3px 12px rgba(15, 23, 42, 0.025);
+      --shadow-elevated: 0 24px 60px rgba(15, 23, 42, 0.07), 0 4px 16px rgba(15, 23, 42, 0.03);
+      --blob-tl: rgba(255, 214, 226, 0.55);
+      --blob-br: rgba(215, 223, 255, 0.65);
     }
 
-    html[data-theme="day"] {
-      --bg-page: #F6F8FB;
-      --bg-card: #FFFFFF;
-      --bg-soft: #F1F5F9;
-      --bg-hover: #E2E8F0;
-      --txt-main: #0F172A;
-      --txt-sub: #475569;
-      --txt-muted: #94A3B8;
-      --border: #E5E9F0;
-      --border-strong: #CBD5E1;
-      --shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+    html[data-theme="night"] {
+      --bg-page: #0A0D14;
+      --bg-card: #121621;
+      --bg-input: #171C2A;
+      --bg-soft: #1B2132;
+      --bg-hover: #232B40;
+      --txt-main: #F8FAFC;
+      --txt-sub: #94A3B8;
+      --txt-label: #CBD5E1;
+      --txt-muted: #64748B;
+      --border-card: rgba(255, 255, 255, 0.07);
+      --border-input: rgba(255, 255, 255, 0.11);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --shadow-card: 0 18px 44px rgba(0, 0, 0, 0.42);
+      --shadow-elevated: 0 26px 64px rgba(0, 0, 0, 0.55);
+      --blob-tl: rgba(240, 46, 122, 0.11);
+      --blob-br: rgba(99, 102, 241, 0.12);
+      --safe: #10B981;
+      --safe-bg: rgba(16, 185, 129, 0.14);
+      --danger: #FB7185;
+      --danger-bg: rgba(244, 63, 94, 0.14);
+      --info: #818CF8;
+      --info-bg: rgba(99, 102, 241, 0.15);
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -192,127 +197,408 @@ export function renderWebDashboardHtml(
       font-family: var(--font-sans);
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      position: relative;
+      overflow-x: hidden;
     }
 
-    /* Auth Gate Layout */
-    .auth-shell {
+    /* Ambient Pastel Sweeps (Matching Reference Image 2) */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .ambient-blob-tl {
+      position: absolute;
+      top: -140px;
+      left: -120px;
+      width: 460px;
+      height: 420px;
+      border-radius: 50%;
+      background: var(--blob-tl);
+      filter: blur(2px);
+    }
+    .ambient-blob-br {
+      position: absolute;
+      bottom: -160px;
+      right: -130px;
+      width: 520px;
+      height: 480px;
+      border-radius: 50%;
+      background: var(--blob-br);
+      filter: blur(2px);
+    }
+
+    #shellMount {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Brand Identity */
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--txt-main);
+    }
+    .brand-logo {
+      width: 42px;
+      height: 42px;
+      border-radius: 13px;
+      background: var(--flare-gradient);
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 20px rgba(240, 46, 122, 0.28);
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-family: var(--font-display);
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--txt-main);
+    }
+
+    /* Auth Screen (1:1 Minimal Reference Layout) */
+    .auth-page {
       min-height: 100vh;
       display: flex;
       flex-direction: column;
+      padding: 24px 28px 40px;
+    }
+    .auth-topbar {
+      width: 100%;
+      max-width: 980px;
+      margin: 0 auto 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .auth-center {
+      flex: 1;
+      display: flex;
       align-items: center;
       justify-content: center;
-      padding: 24px 16px;
     }
-
     .auth-card {
       width: 100%;
-      max-width: 440px;
+      max-width: 468px;
       background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 24px;
-      padding: 28px 26px;
-      box-shadow: var(--shadow);
+      border: 1px solid var(--border-card);
+      border-radius: 28px;
+      padding: 38px 36px 28px;
+      box-shadow: var(--shadow-elevated);
     }
 
-    /* Main 3-Column App Layout */
+    .theme-pill-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border-input);
+      color: var(--txt-label);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      transition: all 150ms ease;
+    }
+    .theme-pill-btn:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    /* Segmented Gradient Pill Switcher */
+    .seg-track {
+      display: flex;
+      background: var(--bg-soft);
+      border: 1px solid var(--border-input);
+      border-radius: 999px;
+      padding: 4px;
+      gap: 4px;
+    }
+    .seg-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--txt-label);
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 999px;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 160ms ease;
+      white-space: nowrap;
+    }
+    .seg-btn.active {
+      background: var(--flare-gradient);
+      color: #FFFFFF;
+      font-weight: 700;
+      box-shadow: 0 6px 16px rgba(240, 46, 122, 0.25);
+    }
+
+    /* Minimal Icon-Prefixed Inputs */
+    .field-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: 100%;
+    }
+    .field-icon-left {
+      position: absolute;
+      left: 15px;
+      color: var(--txt-label);
+      display: inline-flex;
+      align-items: center;
+      pointer-events: none;
+      opacity: 0.85;
+    }
+    .field-icon-right {
+      position: absolute;
+      right: 12px;
+      background: transparent;
+      border: none;
+      color: var(--txt-sub);
+      cursor: pointer;
+      padding: 6px;
+      display: inline-flex;
+      align-items: center;
+      border-radius: 8px;
+    }
+    .field-icon-right:hover { color: var(--txt-main); }
+
+    .input, .select, .textarea {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-input);
+      color: var(--txt-main);
+      height: 48px;
+      padding: 0 15px;
+      border-radius: 14px;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .input::placeholder, .textarea::placeholder {
+      color: var(--txt-sub);
+      opacity: 0.85;
+    }
+    .input.has-icon, .select.has-icon {
+      padding-left: 44px;
+    }
+    .input.has-right-icon {
+      padding-right: 44px;
+    }
+    .select {
+      appearance: none;
+      padding-right: 38px;
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .input:focus, .select:focus, .textarea:focus {
+      border-color: var(--flare-brand-pink);
+      box-shadow: 0 0 0 3.5px rgba(236, 41, 123, 0.11);
+    }
+    .textarea {
+      height: auto;
+      min-height: 76px;
+      padding: 13px 15px;
+      resize: none;
+      line-height: 1.55;
+    }
+
+    /* Custom Rounded Magenta Checkbox */
+    .check-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--txt-main);
+      user-select: none;
+      margin: 4px 0 2px;
+    }
+    .check-row input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .check-box {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--bg-input);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: transparent;
+      transition: all 140ms ease;
+      flex-shrink: 0;
+    }
+    .check-row input:checked + .check-box {
+      background: var(--flare-brand-pink);
+      border-color: var(--flare-brand-pink);
+      color: #FFFFFF;
+      box-shadow: 0 3px 10px rgba(236, 41, 123, 0.28);
+    }
+
+    /* Buttons */
+    .btn {
+      border: 1px solid var(--border-input);
+      background: var(--bg-input);
+      color: var(--txt-label);
+      height: 42px;
+      padding: 0 16px;
+      border-radius: 14px;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 150ms ease;
+      white-space: nowrap;
+    }
+    .btn:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-soft);
+    }
+    .btn-pill { border-radius: 999px; }
+
+    .btn-primary {
+      background: var(--flare-gradient);
+      border: none;
+      color: #FFFFFF;
+      font-weight: 700;
+      border-radius: 999px;
+      box-shadow: 0 10px 24px rgba(240, 46, 122, 0.26);
+    }
+    .btn-primary:hover {
+      background: var(--flare-gradient);
+      opacity: 0.95;
+      transform: translateY(-1px);
+      box-shadow: 0 12px 28px rgba(240, 46, 122, 0.34);
+    }
+
+    .btn-safe {
+      background: var(--safe-bg);
+      border-color: rgba(5, 150, 105, 0.25);
+      color: var(--safe);
+      font-weight: 700;
+      border-radius: 999px;
+    }
+
+    .btn-danger {
+      background: var(--danger-bg);
+      border-color: rgba(225, 29, 72, 0.22);
+      color: var(--danger);
+      font-weight: 600;
+      border-radius: 999px;
+    }
+
+    .btn-sm {
+      height: 36px;
+      padding: 0 14px;
+      font-size: 12.5px;
+    }
+
+    /* Main Authenticated 3-Column App Layout */
     .app-layout {
-      max-width: 1220px;
+      max-width: 1240px;
       margin: 0 auto;
       display: grid;
-      grid-template-columns: 245px minmax(0, 610px) 320px;
-      gap: 28px;
-      padding: 0 20px;
-      min-height: 100vh;
+      grid-template-columns: 256px minmax(0, 620px) 308px;
+      gap: 24px;
+      padding: 22px 20px 96px;
+      align-items: start;
       justify-content: center;
     }
 
     .left-sidebar {
       position: sticky;
-      top: 0;
-      height: 100vh;
-      padding: 24px 0;
+      top: 22px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-card);
+      border-radius: 26px;
+      padding: 20px 14px;
+      box-shadow: var(--shadow-card);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      padding: 4px 12px 22px;
-    }
-
-    .brand-logo {
-      width: 38px;
-      height: 38px;
-      border-radius: 12px;
-      background: var(--flare-gradient);
-      color: #FFF;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 6px 16px rgba(255, 85, 51, 0.3);
-    }
-
-    .brand-title {
-      font-family: var(--font-display);
-      font-size: 22px;
-      font-weight: 800;
-      letter-spacing: -0.03em;
+      min-height: calc(100vh - 44px);
     }
 
     .nav-list {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 5px;
+      margin-top: 18px;
     }
 
     .nav-item {
       width: 100%;
       border: none;
       background: transparent;
-      color: var(--txt-sub);
-      padding: 12px 14px;
-      border-radius: 14px;
+      color: var(--txt-label);
+      height: 44px;
+      padding: 0 15px;
+      border-radius: 999px;
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
       font-family: var(--font-sans);
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 600;
       cursor: pointer;
       transition: all 150ms ease;
       text-align: left;
     }
-
     .nav-item:hover {
       background: var(--bg-soft);
       color: var(--txt-main);
     }
-
     .nav-item.active {
-      background: rgba(255, 85, 51, 0.12);
-      color: var(--flare-accent);
+      background: var(--flare-gradient);
+      color: #FFFFFF;
       font-weight: 700;
+      box-shadow: 0 8px 20px rgba(240, 46, 122, 0.24);
+    }
+    .nav-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
-    .nav-icon { display: inline-flex; }
-
-    .profile-box {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 12px;
+    .profile-footer {
+      border-top: 1px solid var(--border-input);
+      padding-top: 14px;
+      margin-top: 16px;
       display: flex;
       flex-direction: column;
       gap: 10px;
     }
 
-    .feed-column {
-      padding: 24px 0 96px;
-      min-width: 0;
-    }
+    .feed-column { min-width: 0; }
 
     .page-header {
       display: flex;
@@ -322,64 +608,63 @@ export function renderWebDashboardHtml(
       gap: 12px;
       flex-wrap: wrap;
     }
-
     .page-title {
       margin: 0;
       font-family: var(--font-display);
-      font-size: 23px;
+      font-size: 24px;
       font-weight: 800;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.025em;
     }
 
     .right-sidebar {
       position: sticky;
-      top: 0;
-      height: 100vh;
-      padding: 24px 0;
+      top: 22px;
       display: flex;
       flex-direction: column;
       gap: 16px;
-      overflow-y: auto;
     }
 
     .card {
       background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 18px 20px;
-      margin-bottom: 14px;
-      box-shadow: var(--shadow);
+      border: 1px solid var(--border-card);
+      border-radius: 24px;
+      padding: 22px 24px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-card);
     }
 
     .soft-box {
       background: var(--bg-soft);
+      border: 1px solid var(--border-input);
       border-radius: 16px;
       padding: 14px 16px;
     }
 
-    /* Nearby People Story Strip */
-    .stories-row {
+    /* Stories Strip */
+    .stories-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-card);
+      border-radius: 22px;
+      padding: 14px 18px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-card);
       display: flex;
-      gap: 14px;
+      gap: 16px;
       overflow-x: auto;
-      padding: 2px 0 14px;
-      margin-bottom: 12px;
       scrollbar-width: none;
     }
-    .stories-row::-webkit-scrollbar { display: none; }
+    .stories-card::-webkit-scrollbar { display: none; }
 
     .story-item {
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 6px;
-      min-width: 66px;
-      cursor: pointer;
+      min-width: 64px;
     }
-
     .story-ring {
-      width: 58px;
-      height: 58px;
+      width: 56px;
+      height: 56px;
       border-radius: 50%;
       padding: 2.5px;
       background: var(--flare-gradient);
@@ -387,29 +672,27 @@ export function renderWebDashboardHtml(
       align-items: center;
       justify-content: center;
     }
-
     .story-ring-inner {
       width: 100%;
       height: 100%;
       border-radius: 50%;
       background: var(--bg-card);
+      padding: 2px;
       display: flex;
       align-items: center;
       justify-content: center;
       overflow: hidden;
     }
-
     .story-name {
       font-size: 11.5px;
       font-weight: 600;
-      color: var(--txt-sub);
+      color: var(--txt-label);
       max-width: 68px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
-    /* Avatars */
     .avatar {
       width: 42px;
       height: 42px;
@@ -420,167 +703,75 @@ export function renderWebDashboardHtml(
       align-items: center;
       justify-content: center;
     }
-    .avatar.sm { width: 34px; height: 34px; }
+    .avatar.sm { width: 36px; height: 36px; }
 
-    /* Buttons & Inputs */
-    .btn {
-      border: 1px solid var(--border-strong);
-      background: var(--bg-soft);
-      color: var(--txt-main);
-      padding: 9px 16px;
-      border-radius: 999px;
-      font-family: var(--font-sans);
-      font-size: 13.5px;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      transition: all 140ms ease;
-    }
-    .btn:hover { background: var(--bg-hover); }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-
-    .btn-primary {
-      background: var(--flare-gradient);
-      border: none;
-      color: #FFF;
-      font-weight: 700;
-      box-shadow: 0 4px 14px rgba(255, 85, 51, 0.28);
-    }
-    .btn-primary:hover { opacity: 0.94; background: var(--flare-gradient); }
-
-    .btn-safe {
-      background: rgba(16, 185, 129, 0.14);
-      border-color: rgba(16, 185, 129, 0.35);
-      color: var(--safe);
-      font-weight: 700;
-    }
-
-    .btn-danger {
-      background: rgba(239, 68, 68, 0.12);
-      border-color: rgba(239, 68, 68, 0.35);
-      color: var(--danger);
-      font-weight: 600;
-    }
-
-    .btn-icon {
-      width: 36px;
-      height: 36px;
-      padding: 0;
-      border-radius: 50%;
-    }
-
-    .pill-tabs {
-      display: inline-flex;
-      background: var(--bg-soft);
-      padding: 4px;
-      border-radius: 999px;
-      gap: 4px;
-    }
-
-    .pill-tab {
-      border: none;
-      background: transparent;
-      color: var(--txt-sub);
-      padding: 6px 14px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .pill-tab.active {
-      background: var(--bg-card);
-      color: var(--txt-main);
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
-    }
-
-    .input, .select, .textarea {
-      width: 100%;
-      background: var(--bg-soft);
-      border: 1px solid transparent;
-      color: var(--txt-main);
-      padding: 11px 14px;
-      border-radius: 14px;
-      font-family: var(--font-sans);
-      font-size: 14px;
-      outline: none;
-      transition: border-color 140ms ease;
-    }
-    .input:focus, .select:focus, .textarea:focus {
-      border-color: var(--flare-accent);
-      background: var(--bg-card);
-    }
-    .textarea { resize: none; min-height: 70px; }
-
+    /* Badges */
     .badge {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 4px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
       font-size: 11.5px;
       font-weight: 600;
       background: var(--bg-soft);
-      color: var(--txt-sub);
+      color: var(--txt-label);
     }
-    .badge.live { background: rgba(16, 185, 129, 0.14); color: var(--safe); }
-    .badge.accent { background: rgba(255, 85, 51, 0.14); color: var(--flare-accent); }
-    .badge.edu { background: rgba(14, 165, 233, 0.14); color: var(--info); }
+    .badge.live { background: var(--safe-bg); color: var(--safe); }
+    .badge.accent { background: var(--flare-gradient-soft); color: var(--flare-brand-pink); }
+    .badge.edu { background: var(--info-bg); color: var(--info); }
 
-    /* Real Voice Player & Recorder */
+    /* Voice Player */
     .voice-player {
       display: flex;
       align-items: center;
       gap: 12px;
       background: var(--bg-soft);
-      border: 1px solid var(--border);
+      border: 1px solid var(--border-input);
       padding: 10px 14px;
-      border-radius: 14px;
+      border-radius: 16px;
       margin: 10px 0;
     }
-
     .play-circle {
-      width: 36px;
-      height: 36px;
+      width: 38px;
+      height: 38px;
       border-radius: 50%;
       border: none;
       background: var(--flare-gradient);
-      color: #FFF;
+      color: #FFFFFF;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(240, 46, 122, 0.25);
     }
-
     .wave-bars {
       display: flex;
       align-items: center;
-      gap: 3px;
+      gap: 3.5px;
       height: 24px;
       flex: 1;
     }
     .wave-bar {
       width: 3.5px;
       border-radius: 99px;
-      background: var(--flare-accent);
-      opacity: 0.45;
-      transition: height 120ms ease, opacity 120ms ease;
+      background: var(--flare-brand-pink);
+      opacity: 0.42;
+      transition: all 140ms ease;
     }
     .voice-player.playing .wave-bar {
       opacity: 0.95;
       animation: wavePulse 0.7s ease-in-out infinite alternate;
     }
     @keyframes wavePulse {
-      from { transform: scaleY(0.55); }
+      from { transform: scaleY(0.5); }
       to { transform: scaleY(1.25); }
     }
 
     .rec-dot {
-      width: 10px;
-      height: 10px;
+      width: 9px;
+      height: 9px;
       border-radius: 50%;
       background: var(--danger);
       display: inline-block;
@@ -597,41 +788,44 @@ export function renderWebDashboardHtml(
       justify-content: space-between;
       margin-bottom: 10px;
     }
-    .post-author { display: flex; align-items: center; gap: 11px; }
-    .post-name { font-weight: 700; font-size: 15px; }
+    .post-author { display: flex; align-items: center; gap: 12px; }
+    .post-name { font-weight: 700; font-size: 15px; color: var(--txt-main); }
     .post-meta { font-size: 12.5px; color: var(--txt-sub); }
-    .post-body { font-size: 15px; line-height: 1.55; margin: 8px 0 12px; white-space: pre-wrap; word-break: break-word; }
+    .post-body { font-size: 15px; line-height: 1.6; margin: 10px 0 14px; white-space: pre-wrap; word-break: break-word; }
     .post-actions {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
+      padding-top: 14px;
+      border-top: 1px solid var(--border-input);
       gap: 8px;
       flex-wrap: wrap;
     }
 
-    /* Poll Bars */
+    /* Poll Option Buttons */
     .poll-btn {
       width: 100%;
-      border: 1px solid var(--border-strong);
-      background: var(--bg-soft);
+      border: 1px solid var(--border-input);
+      background: var(--bg-input);
       border-radius: 16px;
-      padding: 14px 16px;
+      padding: 15px 18px;
       margin-bottom: 10px;
       cursor: pointer;
       position: relative;
       overflow: hidden;
       text-align: left;
       color: var(--txt-main);
+      transition: border-color 150ms ease;
     }
-    .poll-btn.selected { border-color: var(--flare-accent); }
+    .poll-btn:hover, .poll-btn.selected {
+      border-color: var(--flare-brand-pink);
+    }
     .poll-fill {
       position: absolute;
       inset: 0 auto 0 0;
-      background: rgba(255, 85, 51, 0.16);
+      background: var(--flare-gradient-soft);
       pointer-events: none;
-      transition: width 300ms ease;
+      transition: width 320ms ease;
     }
     .poll-row {
       position: relative;
@@ -641,44 +835,52 @@ export function renderWebDashboardHtml(
       font-size: 14.5px;
     }
 
-    .side-title {
-      font-size: 12.5px;
+    .side-heading {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-display);
+      font-size: 13.5px;
       font-weight: 700;
-      color: var(--txt-sub);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      margin: 0 0 10px;
+      color: var(--txt-main);
+      margin: 0 0 12px;
     }
 
+    /* Toast */
     .toast {
       position: fixed;
       bottom: 24px;
       right: 24px;
       z-index: 300;
-      background: var(--txt-main);
-      color: var(--bg-card);
-      padding: 12px 18px;
-      border-radius: 14px;
+      background: var(--bg-card);
+      color: var(--txt-main);
+      border: 1px solid var(--border-input);
+      padding: 13px 18px;
+      border-radius: 16px;
       font-size: 13.5px;
       font-weight: 600;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+      box-shadow: var(--shadow-elevated);
       display: none;
       align-items: center;
       gap: 10px;
       max-width: 380px;
     }
     .toast.visible { display: flex; }
-    .toast.error { background: var(--danger); color: #FFF; }
+    .toast.error {
+      background: var(--danger);
+      color: #FFFFFF;
+      border-color: transparent;
+    }
 
-    /* Mobile Top & Bottom Nav */
+    /* Mobile Header & Bottom Tab Bar */
     .mobile-topbar {
       display: none;
       position: sticky;
       top: 0;
       z-index: 90;
       background: var(--bg-card);
-      border-bottom: 1px solid var(--border);
-      padding: 11px 16px;
+      border-bottom: 1px solid var(--border-input);
+      padding: 12px 16px;
       align-items: center;
       justify-content: space-between;
     }
@@ -691,7 +893,7 @@ export function renderWebDashboardHtml(
       right: 0;
       z-index: 95;
       background: var(--bg-card);
-      border-top: 1px solid var(--border);
+      border-top: 1px solid var(--border-input);
       padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
       justify-content: space-around;
     }
@@ -699,7 +901,7 @@ export function renderWebDashboardHtml(
     .mob-tab {
       border: none;
       background: transparent;
-      color: var(--txt-muted);
+      color: var(--txt-sub);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -709,28 +911,34 @@ export function renderWebDashboardHtml(
       padding: 5px 8px;
       cursor: pointer;
     }
-    .mob-tab.active { color: var(--flare-accent); }
+    .mob-tab.active { color: var(--flare-brand-pink); font-weight: 700; }
 
-    @media (max-width: 1100px) {
-      .app-layout { grid-template-columns: 220px minmax(0, 600px); }
+    @media (max-width: 1140px) {
+      .app-layout { grid-template-columns: 240px minmax(0, 620px); }
       .right-sidebar { display: none; }
     }
 
-    @media (max-width: 760px) {
+    @media (max-width: 780px) {
       .mobile-topbar { display: flex; }
       .mobile-bottom-nav { display: flex; }
       .left-sidebar { display: none; }
-      .app-layout { grid-template-columns: 1fr; padding: 0 12px; }
-      .feed-column { padding: 14px 0 92px; }
-      .toast { left: 14px; right: 14px; bottom: 76px; max-width: none; }
+      .app-layout { grid-template-columns: 1fr; padding: 14px 12px 92px; }
+      .auth-page { padding: 16px 14px 32px; }
+      .auth-card { padding: 28px 20px 24px; border-radius: 24px; }
+      .card { padding: 18px; border-radius: 20px; }
+      .toast { left: 14px; right: 14px; bottom: 78px; max-width: none; }
     }
   </style>
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-blob-tl"></div>
+    <div class="ambient-blob-br"></div>
+  </div>
+
   <div id="appRoot">
-    <!-- Server-Side Initial Shell (Hydrated Immediately by Client App) -->
     <div id="shellMount"></div>
-    <div style="display:none;" aria-hidden="true">${navButtonsHtml}${mobileTabsHtml}</div>
+    <div style="display:none;" aria-hidden="true">${navButtonsHtml}</div>
   </div>
 
   <div id="flareToast" class="toast" role="status">
@@ -742,15 +950,52 @@ export function renderWebDashboardHtml(
 
     (function() {
       let state = window.__FLARE_INITIAL_STATE__;
-      let authTab = 'register'; // 'register' | 'login'
+      let authTab = 'register';
+      let showPassword = false;
       let authToken = '';
       try {
         authToken = window.sessionStorage.getItem('flare_auth_token') || '';
       } catch (_e) {}
 
-      // Composer state (preserved across background polls)
-      let composerMode = 'LIVE_KEYSTROKE'; // 'LIVE_KEYSTROKE' | 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS'
-      let composerAudience = 'everyone'; // 'everyone' | 'campus'
+      // Clean stroke SVG icons (Zero Emojis)
+      const IC = {
+        flareMark: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 19 20.5 12 16.8 5 20.5 12 3"/></svg>',
+        sun: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+        moon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+        user: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+        userFill: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 20.2c0-3.6 3.3-6.2 7.5-6.2s7.5 2.6 7.5 6.2H4.5z"/></svg>',
+        userBadge: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><circle cx="19" cy="11" r="2.5"/></svg>',
+        userPlus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>',
+        login: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>',
+        logout: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+        lock: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+        eye: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+        eyeOff: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
+        globe: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+        chevronDown: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+        pin: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
+        mail: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>',
+        pulse: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
+        check: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+        arrowRight: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>',
+        shield: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+        home: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+        pod: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+        music: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+        poll: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+        vault: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+        orbit: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9"/></svg>',
+        cafe: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" y1="2" x2="6" y2="4"/><line x1="10" y1="2" x2="10" y2="4"/><line x1="14" y1="2" x2="14" y2="4"/></svg>',
+        mic: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
+        camera: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>',
+        pen: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+        spark: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+        phone: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+      };
+
+      // Composer state
+      let composerMode = 'LIVE_KEYSTROKE';
+      let composerAudience = 'everyone';
       let composerDraftText = '';
       let flarePasteFlag = false;
       let flareKeystrokes = [];
@@ -788,18 +1033,17 @@ export function renderWebDashboardHtml(
           .replace(/"/g, '&quot;');
       }
 
-      // Deterministic colorful SVG avatar per real user handle/name
       function userAvatarSvg(seedStr, sizeClass) {
         const s = String(seedStr || 'user');
         let h = 0;
         for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
         const palettes = [
-          ['#FF6B4A', '#FFB199'],
-          ['#0EA5E9', '#7DD3FC'],
-          ['#8B5CF6', '#C4B5FD'],
-          ['#10B981', '#6EE7B7'],
-          ['#F59E0B', '#FDE68A'],
-          ['#EC4899', '#F9A8D4'],
+          ['#FF512F', '#EC297B'],
+          ['#6366F1', '#A855F7'],
+          ['#0EA5E9', '#38BDF8'],
+          ['#10B981', '#34D399'],
+          ['#F59E0B', '#FB7185'],
+          ['#EC4899', '#8B5CF6'],
         ];
         const p = palettes[h % palettes.length];
         const initials = s.replace(/^@/, '').trim().slice(0, 2).toUpperCase() || 'FL';
@@ -811,7 +1055,7 @@ export function renderWebDashboardHtml(
               '<stop offset="100%" stop-color="' + p[1] + '"/>' +
             '</linearGradient></defs>' +
             '<rect width="40" height="40" rx="20" fill="url(#g_' + (h % 997) + ')"/>' +
-            '<text x="20" y="25" text-anchor="middle" fill="#FFFFFF" font-family="Inter, sans-serif" font-weight="700" font-size="14">' + esc(initials) + '</text>' +
+            '<text x="20" y="25" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, Inter, sans-serif" font-weight="700" font-size="13.5">' + esc(initials) + '</text>' +
           '</svg>' +
         '</span>';
       }
@@ -848,7 +1092,7 @@ export function renderWebDashboardHtml(
         try {
           const snap = await apiCall('GET', '/api/state');
           state = snap;
-          document.documentElement.setAttribute('data-theme', state.theme || 'night');
+          document.documentElement.setAttribute('data-theme', state.theme || 'day');
           if (forceRender !== false) renderApp();
           if (toastMsg) showToast(toastMsg, false);
         } catch (err) {
@@ -883,8 +1127,7 @@ export function renderWebDashboardHtml(
         isCameraOpen = false;
       }
 
-      // Synthesize a realistic phone ringtone + speak Alibi voice line
-      function playAlibiRingtoneAndVoice(callerLabel, lineText) {
+      function playAlibiRingtoneAndVoice(_callerLabel, lineText) {
         try {
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           if (AudioCtx) {
@@ -915,56 +1158,120 @@ export function renderWebDashboardHtml(
         } catch (_e) {}
       }
 
+      // ── 1:1 MINIMAL AUTH SCREEN (MATCHING IMAGE 2) ──
       function renderAuthScreen() {
-        const isNight = state.theme === 'night';
-        return '<div class="auth-shell">' +
-          '<div style="width:100%;max-width:440px;display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">' +
-            '<div style="display:flex;align-items:center;gap:10px;">' +
-              '<div class="brand-logo">' +
-                '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 19 21 12 17 5 21 12 2"></polygon></svg>' +
-              '</div>' +
+        const isDay = state.theme !== 'night';
+        const pwType = showPassword ? 'text' : 'password';
+
+        return '<div class="auth-page">' +
+          '<header class="auth-topbar">' +
+            '<div class="brand">' +
+              '<div class="brand-logo">' + IC.flareMark + '</div>' +
               '<span class="brand-title">Flare</span>' +
             '</div>' +
-            '<button type="button" class="btn" onclick="window.flareApp.toggleTheme()">' + (isNight ? 'Light Mode' : 'Dark Mode') + '</button>' +
-          '</div>' +
+            '<button type="button" class="theme-pill-btn" onclick="window.flareApp.toggleTheme()">' +
+              (isDay ? IC.sun + '<span>Light Mode</span>' : IC.moon + '<span>Dark Mode</span>') +
+            '</button>' +
+          '</header>' +
 
-          '<div class="auth-card">' +
-            '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:22px;">Meet real people nearby</h1>' +
-            '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-sub);">Zero fake profiles, zero bots, zero copy-paste slop. Every post, voice note, and pod is live.</p>' +
+          '<div class="auth-center">' +
+            '<div class="auth-card">' +
+              '<div style="text-align:center;margin-bottom:22px;">' +
+                '<h1 style="margin:0 0 8px;font-family:var(--font-display);font-size:26px;font-weight:800;letter-spacing:-0.025em;color:var(--txt-main);">Meet real people nearby</h1>' +
+                '<p style="margin:0 auto;max-width:340px;font-size:14px;color:var(--txt-sub);line-height:1.55;">Zero fake profiles, zero bots, zero copy-paste slop. Every post, voice note, and pod is live.</p>' +
+              '</div>' +
 
-            '<div class="pill-tabs" style="width:100%;margin-bottom:18px;">' +
-              '<button type="button" class="pill-tab ' + (authTab === 'register' ? 'active' : '') + '" style="flex:1;" onclick="window.flareApp.setAuthTab(\\'register\\')">Create Account</button>' +
-              '<button type="button" class="pill-tab ' + (authTab === 'login' ? 'active' : '') + '" style="flex:1;" onclick="window.flareApp.setAuthTab(\\'login\\')">Sign In</button>' +
-            '</div>' +
+              '<div class="seg-track" style="margin-bottom:22px;">' +
+                '<button type="button" class="seg-btn ' + (authTab === 'register' ? 'active' : '') + '" onclick="window.flareApp.setAuthTab(\\'register\\')">' +
+                  IC.userFill + '<span>Create Account</span>' +
+                '</button>' +
+                '<button type="button" class="seg-btn ' + (authTab === 'login' ? 'active' : '') + '" onclick="window.flareApp.setAuthTab(\\'login\\')">' +
+                  IC.login + '<span>Sign In</span>' +
+                '</button>' +
+              '</div>' +
 
-            (authTab === 'register'
-              ? '<form onsubmit="event.preventDefault();window.flareApp.submitRegister();" style="display:flex;flex-direction:column;gap:11px;">' +
-                  '<input id="regDisplayName" class="input" placeholder="Full Name (e.g. Rifat Hasan)" required />' +
-                  '<input id="regHandle" class="input" placeholder="Username without @ (e.g. rifat)" required />' +
-                  '<input id="regPassword" type="password" class="input" placeholder="Password (min 6 characters)" required />' +
-                  '<div style="display:flex;gap:8px;">' +
-                    '<input id="regCity" class="input" placeholder="City / Area (e.g. Dhaka, Dhanmondi)" value="Dhaka" />' +
-                    '<button type="button" class="btn" style="white-space:nowrap;" onclick="window.flareApp.detectGps()">' +
-                      (regGeoCoords ? 'GPS Ready' : 'Use GPS') +
+              (authTab === 'register'
+                ? '<form onsubmit="event.preventDefault();window.flareApp.submitRegister();" style="display:flex;flex-direction:column;gap:12px;">' +
+                    '<div class="field-wrap">' +
+                      '<span class="field-icon-left">' + IC.user + '</span>' +
+                      '<input id="regDisplayName" class="input has-icon" placeholder="Full Name (e.g. Rifat Hasan)" required />' +
+                    '</div>' +
+
+                    '<div class="field-wrap">' +
+                      '<span class="field-icon-left">' + IC.userBadge + '</span>' +
+                      '<input id="regHandle" class="input has-icon" placeholder="Username without @ (e.g. rifat)" required />' +
+                    '</div>' +
+
+                    '<div class="field-wrap">' +
+                      '<span class="field-icon-left">' + IC.lock + '</span>' +
+                      '<input id="regPassword" type="' + pwType + '" class="input has-icon has-right-icon" placeholder="Password (min 6 characters)" required />' +
+                      '<button type="button" class="field-icon-right" onclick="window.flareApp.toggleShowPw()" aria-label="Toggle password visibility">' +
+                        (showPassword ? IC.eyeOff : IC.eye) +
+                      '</button>' +
+                    '</div>' +
+
+                    '<div style="display:flex;gap:10px;">' +
+                      '<div class="field-wrap" style="flex:1;">' +
+                        '<span class="field-icon-left">' + IC.globe + '</span>' +
+                        '<select id="regCity" class="select has-icon">' +
+                          '<option value="Dhaka" selected>Dhaka</option>' +
+                          '<option value="Chittagong">Chittagong</option>' +
+                          '<option value="Sylhet">Sylhet</option>' +
+                          '<option value="Rajshahi">Rajshahi</option>' +
+                          '<option value="Austin">Austin</option>' +
+                          '<option value="New York">New York</option>' +
+                          '<option value="Toronto">Toronto</option>' +
+                          '<option value="London">London</option>' +
+                        '</select>' +
+                        '<span class="field-icon-right" style="pointer-events:none;">' + IC.chevronDown + '</span>' +
+                      '</div>' +
+                      '<button type="button" class="btn" style="height:48px;padding:0 16px;" onclick="window.flareApp.detectGps()">' +
+                        IC.pin + '<span>' + (regGeoCoords ? 'GPS Ready' : 'Use GPS') + '</span>' +
+                      '</button>' +
+                    '</div>' +
+
+                    '<div class="field-wrap">' +
+                      '<span class="field-icon-left">' + IC.mail + '</span>' +
+                      '<input id="regCampusEmail" class="input has-icon" placeholder="Academic Email (optional, e.g. name@buet.ac.bd or .edu)" />' +
+                    '</div>' +
+
+                    '<div class="field-wrap">' +
+                      '<span class="field-icon-left">' + IC.pulse + '</span>' +
+                      '<input id="regBio" class="input has-icon" placeholder="Current vibe (e.g. Grabbing coffee &amp; building)" />' +
+                    '</div>' +
+
+                    '<label class="check-row">' +
+                      '<input id="regAgeCheck" type="checkbox" checked />' +
+                      '<span class="check-box">' + IC.check + '</span>' +
+                      '<span>I confirm I am 18 years or older</span>' +
+                    '</label>' +
+
+                    '<button type="submit" class="btn btn-primary" style="width:100%;height:50px;font-size:15px;margin-top:4px;gap:10px;">' +
+                      IC.userPlus + '<span>Create Real Account</span>' + IC.arrowRight +
                     '</button>' +
-                  '</div>' +
-                  '<input id="regCampusEmail" class="input" placeholder="Academic Email (optional, e.g. name@buet.ac.bd or .edu)" />' +
-                  '<input id="regBio" class="input" placeholder="Current vibe (e.g. Grabbing coffee &amp; building)" />' +
-                  '<label style="display:flex;align-items:center;gap:9px;font-size:13px;color:var(--txt-sub);cursor:pointer;margin:4px 0;">' +
-                    '<input id="regAgeCheck" type="checkbox" checked style="width:16px;height:16px;accent-color:var(--flare-accent);" />' +
-                    '<span>I confirm I am 18 years or older</span>' +
-                  '</label>' +
-                  '<button type="submit" class="btn btn-primary" style="width:100%;padding:12px;">Create Real Account</button>' +
-                '</form>'
-              : '<form onsubmit="event.preventDefault();window.flareApp.submitLogin();" style="display:flex;flex-direction:column;gap:12px;">' +
-                  '<input id="loginHandle" class="input" placeholder="Username (e.g. rifat)" required />' +
-                  '<input id="loginPassword" type="password" class="input" placeholder="Password" required />' +
-                  '<button type="submit" class="btn btn-primary" style="width:100%;padding:12px;">Sign In</button>' +
-                '</form>'
-            ) +
+                  '</form>'
+                : '<form onsubmit="event.preventDefault();window.flareApp.submitLogin();" style="display:flex;flex-direction:column;gap:13px;">' +
+                    '<div class="field-wrap">' +
+                      '<span class="field-icon-left">' + IC.userBadge + '</span>' +
+                      '<input id="loginHandle" class="input has-icon" placeholder="Username (e.g. rifat)" required />' +
+                    '</div>' +
+                    '<div class="field-wrap">' +
+                      '<span class="field-icon-left">' + IC.lock + '</span>' +
+                      '<input id="loginPassword" type="' + pwType + '" class="input has-icon has-right-icon" placeholder="Password" required />' +
+                      '<button type="button" class="field-icon-right" onclick="window.flareApp.toggleShowPw()" aria-label="Toggle password visibility">' +
+                        (showPassword ? IC.eyeOff : IC.eye) +
+                      '</button>' +
+                    '</div>' +
+                    '<button type="submit" class="btn btn-primary" style="width:100%;height:50px;font-size:15px;margin-top:4px;gap:10px;">' +
+                      IC.login + '<span>Sign In to Flare</span>' + IC.arrowRight +
+                    '</button>' +
+                  '</form>'
+              ) +
 
-            '<div class="soft-box" style="margin-top:16px;font-size:12px;color:var(--txt-sub);">' +
-              '<strong>Multi-User Testing Tip:</strong> Each browser tab holds its own independent session. Open a 2nd tab at <code>localhost:3000</code> to sign up a 2nd real user and test live voice notes, pods, and matching!' +
+              '<div style="border-top:1px solid var(--border-input);margin-top:22px;padding-top:16px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12.5px;color:var(--txt-sub);">' +
+                '<span style="color:#94A3B8;display:inline-flex;">' + IC.shield + '</span>' +
+                '<span>Your privacy matters. We never share your data.</span>' +
+              '</div>' +
             '</div>' +
           '</div>' +
         '</div>';
@@ -976,25 +1283,25 @@ export function renderWebDashboardHtml(
 
         if (composerMode === 'VOICE_WAVEFORM') {
           mediaPanelHtml =
-            '<div class="soft-box" style="margin-top:10px;border:1px solid var(--border-strong);">' +
+            '<div class="soft-box" style="margin-top:12px;">' +
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
                 '<div style="display:flex;align-items:center;gap:8px;">' +
                   (isRecordingAudio
                     ? '<span class="rec-dot"></span><strong style="font-size:13.5px;color:var(--danger);">Recording Mic... ' + formatTimer(recSeconds) + ' / 0:15</strong>'
                     : recordedAudioDataUrl
-                      ? '<span class="badge live">Voice Recorded (' + formatTimer(recordedAudioDurationSec) + ')</span>'
-                      : '<span style="font-size:13px;color:var(--txt-sub);">Record a real 15-second voice note from your microphone</span>'
+                      ? '<span class="badge live">Voice Note Ready (' + formatTimer(recordedAudioDurationSec) + ')</span>'
+                      : '<span style="font-size:13px;color:var(--txt-sub);">Record up to 15 seconds of live microphone audio</span>'
                   ) +
                 '</div>' +
                 '<div style="display:flex;gap:8px;">' +
                   (!isRecordingAudio
-                    ? '<button type="button" class="btn btn-primary" style="padding:7px 14px;font-size:12.5px;" onclick="window.flareApp.startVoiceRecording()">' +
-                        (recordedAudioDataUrl ? 'Re-Record Mic' : 'Record Voice (Max 15s)') +
+                    ? '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.startVoiceRecording()">' +
+                        IC.mic + '<span>' + (recordedAudioDataUrl ? 'Re-Record' : 'Record Voice (15s)') + '</span>' +
                       '</button>'
-                    : '<button type="button" class="btn btn-danger" style="padding:7px 14px;font-size:12.5px;" onclick="window.flareApp.stopVoiceRecording()">Stop &amp; Save</button>'
+                    : '<button type="button" class="btn btn-danger btn-sm" onclick="window.flareApp.stopVoiceRecording()">Stop &amp; Save</button>'
                   ) +
                   (recordedAudioDataUrl && !isRecordingAudio
-                    ? '<button type="button" class="btn" style="padding:7px 12px;font-size:12.5px;" onclick="window.flareApp.clearRecordedVoice()">Clear</button>'
+                    ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.clearRecordedVoice()">Clear</button>'
                     : ''
                   ) +
                 '</div>' +
@@ -1006,56 +1313,58 @@ export function renderWebDashboardHtml(
             '</div>';
         } else if (composerMode === 'DUAL_LIVE_LENS') {
           mediaPanelHtml =
-            '<div class="soft-box" style="margin-top:10px;border:1px solid var(--border-strong);">' +
+            '<div class="soft-box" style="margin-top:12px;">' +
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">' +
-                '<span style="font-size:13px;color:var(--txt-sub);">Live Camera Capture (Zero gallery uploads allowed)</span>' +
+                '<span style="font-size:13px;color:var(--txt-sub);">Live Camera Capture (Zero gallery uploads)</span>' +
                 '<div style="display:flex;gap:8px;">' +
                   (!isCameraOpen && !capturedImageDataUrl
-                    ? '<button type="button" class="btn btn-primary" style="padding:7px 14px;font-size:12.5px;" onclick="window.flareApp.openLiveCamera()">Open Camera</button>'
+                    ? '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openLiveCamera()">' + IC.camera + '<span>Open Camera</span></button>'
                     : ''
                   ) +
                   (isCameraOpen
-                    ? '<button type="button" class="btn btn-primary" style="padding:7px 14px;font-size:12.5px;" onclick="window.flareApp.snapLivePhoto()">Capture Photo</button>' +
-                      '<button type="button" class="btn" style="padding:7px 12px;font-size:12.5px;" onclick="window.flareApp.closeLiveCamera()">Cancel</button>'
+                    ? '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.snapLivePhoto()">Capture Photo</button>' +
+                      '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.closeLiveCamera()">Cancel</button>'
                     : ''
                   ) +
                   (capturedImageDataUrl
-                    ? '<button type="button" class="btn" style="padding:7px 14px;font-size:12.5px;" onclick="window.flareApp.retakePhoto()">Retake</button>'
+                    ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.retakePhoto()">Retake</button>'
                     : ''
                   ) +
                 '</div>' +
               '</div>' +
               (isCameraOpen
-                ? '<video id="liveCamPreview" autoplay playsinline muted style="width:100%;max-height:260px;border-radius:12px;background:#000;object-fit:cover;"></video>'
+                ? '<video id="liveCamPreview" autoplay playsinline muted style="width:100%;max-height:260px;border-radius:14px;background:#000;object-fit:cover;"></video>'
                 : ''
               ) +
               (capturedImageDataUrl
-                ? '<img src="' + capturedImageDataUrl + '" alt="Captured live camera moment" style="width:100%;max-height:260px;border-radius:12px;object-fit:cover;" />'
+                ? '<img src="' + capturedImageDataUrl + '" alt="Captured live camera moment" style="width:100%;max-height:260px;border-radius:14px;object-fit:cover;" />'
                 : ''
               ) +
             '</div>';
         }
 
         return '<div class="card">' +
-          '<div style="display:flex;gap:12px;align-items:flex-start;">' +
+          '<div style="display:flex;gap:13px;align-items:flex-start;">' +
             userAvatarSvg(s.handle || s.displayName, '') +
             '<div style="flex:1;min-width:0;">' +
-              '<textarea id="flareTopicInput" class="textarea" placeholder="What are you up to nearby? (Type live — copy-paste is blocked)"></textarea>' +
+              '<textarea id="flareTopicInput" class="textarea" placeholder="What are you up to nearby? (Type live — copy-paste is disabled)"></textarea>' +
               mediaPanelHtml +
               '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;flex-wrap:wrap;">' +
-                '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-                  '<button type="button" class="btn ' + (composerMode === 'LIVE_KEYSTROKE' ? 'btn-primary' : '') + '" style="padding:6px 12px;font-size:12.5px;" onclick="window.flareApp.setComposerMode(\\'LIVE_KEYSTROKE\\')">Text Post</button>' +
-                  '<button type="button" class="btn ' + (composerMode === 'VOICE_WAVEFORM' ? 'btn-primary' : '') + '" style="padding:6px 12px;font-size:12.5px;" onclick="window.flareApp.setComposerMode(\\'VOICE_WAVEFORM\\')">15s Voice Note</button>' +
-                  '<button type="button" class="btn ' + (composerMode === 'DUAL_LIVE_LENS' ? 'btn-primary' : '') + '" style="padding:6px 12px;font-size:12.5px;" onclick="window.flareApp.setComposerMode(\\'DUAL_LIVE_LENS\\')">Live Camera</button>' +
+                '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
+                  '<button type="button" class="btn btn-sm btn-pill ' + (composerMode === 'LIVE_KEYSTROKE' ? 'btn-primary' : '') + '" onclick="window.flareApp.setComposerMode(\\'LIVE_KEYSTROKE\\')">' + IC.pen + '<span>Text</span></button>' +
+                  '<button type="button" class="btn btn-sm btn-pill ' + (composerMode === 'VOICE_WAVEFORM' ? 'btn-primary' : '') + '" onclick="window.flareApp.setComposerMode(\\'VOICE_WAVEFORM\\')">' + IC.mic + '<span>15s Voice</span></button>' +
+                  '<button type="button" class="btn btn-sm btn-pill ' + (composerMode === 'DUAL_LIVE_LENS' ? 'btn-primary' : '') + '" onclick="window.flareApp.setComposerMode(\\'DUAL_LIVE_LENS\\')">' + IC.camera + '<span>Camera</span></button>' +
                   (s.campusDomain
-                    ? '<select class="select" style="width:auto;padding:6px 12px;border-radius:999px;font-size:12.5px;" onchange="window.flareApp.setAudience(this.value)">' +
+                    ? '<select class="select" style="width:auto;height:36px;padding:0 32px 0 14px;border-radius:999px;font-size:12.5px;" onchange="window.flareApp.setAudience(this.value)">' +
                         '<option value="everyone" ' + (composerAudience === 'everyone' ? 'selected' : '') + '>Everyone Nearby</option>' +
                         '<option value="campus" ' + (composerAudience === 'campus' ? 'selected' : '') + '>' + esc(s.campusDomain) + ' Only</option>' +
                       '</select>'
                     : ''
                   ) +
                 '</div>' +
-                '<button type="button" class="btn btn-primary" onclick="window.flareApp.dropFlare()">Post Flare</button>' +
+                '<button type="button" class="btn btn-primary" style="height:40px;padding:0 20px;" onclick="window.flareApp.dropFlare()">' +
+                  '<span>Post Flare</span>' + IC.arrowRight +
+                '</button>' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -1077,7 +1386,7 @@ export function renderWebDashboardHtml(
             ) +
           '</button>' +
           '<div class="wave-bars">' + bars + '</div>' +
-          '<span style="font-size:12px;font-weight:700;color:var(--txt-sub);">' + formatTimer(c.audioDurationSec || 1) + ' Voice</span>' +
+          '<span style="font-size:12px;font-weight:700;color:var(--txt-label);">' + formatTimer(c.audioDurationSec || 1) + ' Voice</span>' +
         '</div>';
       }
 
@@ -1124,10 +1433,10 @@ export function renderWebDashboardHtml(
           const r = state.radar;
           const nearby = state.nearbyUsers || [];
           const storiesHtml =
-            '<div class="stories-row">' +
+            '<div class="stories-card">' +
               '<div class="story-item">' +
                 '<div class="story-ring"><div class="story-ring-inner">' + userAvatarSvg(s.handle || s.displayName, '') + '</div></div>' +
-                '<span class="story-name">You (@' + esc(s.handle) + ')</span>' +
+                '<span class="story-name">You</span>' +
               '</div>' +
               nearby.map(function(u) {
                 return '<div class="story-item" title="@' + esc(u.handle) + ' • ' + esc(u.cityLabel) + '">' +
@@ -1138,9 +1447,10 @@ export function renderWebDashboardHtml(
             '</div>';
 
           const feedCardsHtml = r.capsules.length === 0
-            ? '<div class="card" style="text-align:center;padding:34px 20px;">' +
+            ? '<div class="card" style="text-align:center;padding:38px 24px;">' +
+                '<div style="width:48px;height:48px;border-radius:16px;background:var(--flare-gradient-soft);color:var(--flare-brand-pink);display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px;">' + IC.spark + '</div>' +
                 '<div style="font-family:var(--font-display);font-size:18px;font-weight:700;margin-bottom:6px;">No live Flares nearby yet</div>' +
-                '<p style="margin:0;font-size:14px;color:var(--txt-sub);">Post a live thought, record a 15-second voice note, or snap a live photo above to start the first Campfire Pod in ' + esc(s.cityLabel || 'your area') + '.</p>' +
+                '<p style="margin:0 auto;max-width:380px;font-size:14px;color:var(--txt-sub);">Share a live thought, record a 15-second voice note, or capture a live photo above to start the first Campfire Pod in ' + esc(s.cityLabel || 'your area') + '.</p>' +
               '</div>'
             : r.capsules.map(function(c) {
                 const isMine = c.authorUserId === s.userId;
@@ -1170,33 +1480,31 @@ export function renderWebDashboardHtml(
                     ? (c.unlockedTopic ? '<div class="post-body">' + esc(c.unlockedTopic) + '</div>' : '') +
                       renderVoicePlayerBar(c) +
                       (c.modality === 'DUAL_LIVE_LENS' && c.mediaDataUrl
-                        ? '<img src="' + c.mediaDataUrl + '" alt="Live camera moment" style="width:100%;max-height:340px;border-radius:14px;object-fit:cover;margin:8px 0;" />'
+                        ? '<img src="' + c.mediaDataUrl + '" alt="Live camera moment" style="width:100%;max-height:340px;border-radius:16px;object-fit:cover;margin:8px 0;" />'
                         : ''
                       )
-                    : '<div class="soft-box" style="margin:10px 0;">' +
-                        '<div style="font-weight:700;font-size:14px;margin-bottom:4px;">Protected by Mutual Curiosity Gate</div>' +
-                        '<div style="font-size:13px;color:var(--txt-sub);margin-bottom:10px;">Post a live Flare of your own or unlock the neighborhood feed to see and hear what people nearby are sharing.</div>' +
-                        '<button type="button" class="btn btn-primary" onclick="window.flareApp.unlockCuriosity(true)">Unlock Feed</button>' +
+                    : '<div class="soft-box" style="margin:12px 0;">' +
+                        '<div style="font-weight:700;font-size:14.5px;margin-bottom:4px;">Protected by Mutual Curiosity Gate</div>' +
+                        '<div style="font-size:13.5px;color:var(--txt-sub);margin-bottom:12px;">Post a live Flare of your own or unlock the neighborhood feed to see and hear what people nearby are sharing.</div>' +
+                        '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.unlockCuriosity(true)">' + IC.lock + '<span>Unlock Feed</span></button>' +
                       '</div>'
                   ) +
 
                   '<div class="post-actions">' +
                     '<div style="display:flex;gap:8px;">' +
-                      '<button type="button" class="btn btn-primary" onclick="window.flareApp.joinPod(\\'' + esc(c.podId) + '\\')">Join Pod</button>' +
-                      '<button type="button" class="btn" onclick="window.flareApp.navigate(\\'soundtrack-sync\\')">Music Sync</button>' +
+                      '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.joinPod(\\'' + esc(c.podId) + '\\')"><span>Join Pod</span>' + IC.arrowRight + '</button>' +
+                      '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.navigate(\\'soundtrack-sync\\')">' + IC.music + '<span>Music Sync</span></button>' +
                     '</div>' +
-                    (c.campusOnly ? '<span class="badge edu">Campus Ring</span>' : '<span style="font-size:12px;color:var(--txt-muted);">45m Ephemeral Pod</span>') +
+                    (c.campusOnly ? '<span class="badge edu">Campus Ring</span>' : '<span style="font-size:12px;color:var(--txt-muted);">45m Live Pod</span>') +
                   '</div>' +
                 '</article>';
               }).join('');
 
           return '<div class="page-header">' +
               '<h1 class="page-title">Home</h1>' +
-              '<div style="display:flex;align-items:center;gap:8px;">' +
-                '<div class="pill-tabs">' +
-                  '<button type="button" class="pill-tab ' + (!r.campusRingActive ? 'active' : '') + '" onclick="if(' + r.campusRingActive + ')window.flareApp.toggleCampusRing()">Everyone</button>' +
-                  '<button type="button" class="pill-tab ' + (r.campusRingActive ? 'active' : '') + '" onclick="if(!' + r.campusRingActive + ')window.flareApp.toggleCampusRing()">Campus .edu</button>' +
-                '</div>' +
+              '<div class="seg-track" style="width:auto;">' +
+                '<button type="button" class="seg-btn ' + (!r.campusRingActive ? 'active' : '') + '" style="height:34px;font-size:12.5px;padding:0 14px;" onclick="if(' + r.campusRingActive + ')window.flareApp.toggleCampusRing()">Everyone</button>' +
+                '<button type="button" class="seg-btn ' + (r.campusRingActive ? 'active' : '') + '" style="height:34px;font-size:12.5px;padding:0 14px;" onclick="if(!' + r.campusRingActive + ')window.flareApp.toggleCampusRing()">Campus .edu</button>' +
               '</div>' +
             '</div>' +
             storiesHtml +
@@ -1211,11 +1519,11 @@ export function renderWebDashboardHtml(
 
           const switcherHtml = openPods.length > 0
             ? '<div class="card">' +
-                '<div style="font-size:13px;font-weight:700;color:var(--txt-sub);margin-bottom:10px;">Active Pods Nearby (' + openPods.length + ')</div>' +
+                '<div style="font-size:13px;font-weight:700;color:var(--txt-label);margin-bottom:10px;">Open Pods Nearby (' + openPods.length + ')</div>' +
                 '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
                   openPods.map(function(op) {
                     const active = op.podId === p.podId;
-                    return '<button type="button" class="btn ' + (active ? 'btn-primary' : '') + '" onclick="window.flareApp.joinPod(\\'' + esc(op.podId) + '\\')">' +
+                    return '<button type="button" class="btn btn-sm btn-pill ' + (active ? 'btn-primary' : '') + '" onclick="window.flareApp.joinPod(\\'' + esc(op.podId) + '\\')">' +
                       esc(op.title) + ' (' + op.memberCount + '/6 • ' + formatTimer(op.remainingSeconds) + ')' +
                     '</button>';
                   }).join('') +
@@ -1226,10 +1534,10 @@ export function renderWebDashboardHtml(
           if (!p.podId) {
             return '<div class="page-header"><h1 class="page-title">Live Pod</h1></div>' +
               switcherHtml +
-              '<div class="card" style="text-align:center;padding:34px 20px;">' +
-                '<div style="font-family:var(--font-display);font-size:18px;font-weight:700;margin-bottom:6px;">You are not in an active pod yet</div>' +
-                '<p style="margin:0 0 14px;font-size:14px;color:var(--txt-sub);">Post a Flare on Home Feed to launch a 45-minute Campfire Pod, or join any open pod created by another user.</p>' +
-                '<button type="button" class="btn btn-primary" onclick="window.flareApp.navigate(\\'radar\\')">Go to Home Feed</button>' +
+              '<div class="card" style="text-align:center;padding:38px 24px;">' +
+                '<div style="font-family:var(--font-display);font-size:18px;font-weight:700;margin-bottom:6px;">No active pod joined yet</div>' +
+                '<p style="margin:0 auto 16px;max-width:380px;font-size:14px;color:var(--txt-sub);">Post a Flare on Home to launch a 45-minute Campfire Pod, or select any open pod above.</p>' +
+                '<button type="button" class="btn btn-primary" onclick="window.flareApp.navigate(\\'radar\\')"><span>Go to Home</span>' + IC.arrowRight + '</button>' +
               '</div>';
           }
 
@@ -1239,12 +1547,12 @@ export function renderWebDashboardHtml(
             '</div>' +
             switcherHtml +
             '<div class="card">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px;">' +
                 '<div>' +
-                  '<div style="font-family:var(--font-display);font-size:18px;font-weight:700;">' + esc(p.title) + '</div>' +
-                  '<div style="font-size:13px;color:var(--txt-sub);">' + p.participants.length + ' of 6 seats filled • Tap Spark privately if you vibe with someone</div>' +
+                  '<div style="font-family:var(--font-display);font-size:19px;font-weight:700;">' + esc(p.title) + '</div>' +
+                  '<div style="font-size:13px;color:var(--txt-sub);">' + p.participants.length + ' of 6 seats filled • Tap Spark privately if you connect</div>' +
                 '</div>' +
-                '<button type="button" class="btn ' + (p.quorumLocked ? 'btn-safe' : 'btn-primary') + '" onclick="window.flareApp.holdQuorum(\\'' + esc(p.podId) + '\\')">' +
+                '<button type="button" class="btn btn-sm ' + (p.quorumLocked ? 'btn-safe' : 'btn-primary') + '" onclick="window.flareApp.holdQuorum(\\'' + esc(p.podId) + '\\')">' +
                   (p.quorumLocked ? 'Extended (+15m Active)' : 'Extend Time (+15m)') +
                 '</button>' +
               '</div>' +
@@ -1261,8 +1569,8 @@ export function renderWebDashboardHtml(
                       '</div>' +
                     '</div>' +
                     (!isMe
-                      ? '<button type="button" class="btn ' + (m.isMutualSpark ? 'btn-safe' : (m.myResonateCast ? 'btn-primary' : '')) + '" style="padding:6px 12px;font-size:12px;" onclick="window.flareApp.resonate(\\'' + esc(p.podId) + '\\', \\'' + esc(m.userId) + '\\')">' +
-                          (m.isMutualSpark ? 'Matched!' : (m.myResonateCast ? 'Sent' : 'Spark')) +
+                      ? '<button type="button" class="btn btn-sm btn-pill ' + (m.isMutualSpark ? 'btn-safe' : (m.myResonateCast ? 'btn-primary' : '')) + '" onclick="window.flareApp.resonate(\\'' + esc(p.podId) + '\\', \\'' + esc(m.userId) + '\\')">' +
+                          IC.spark + '<span>' + (m.isMutualSpark ? 'Matched!' : (m.myResonateCast ? 'Sent' : 'Spark')) + '</span>' +
                         '</button>'
                       : ''
                     ) +
@@ -1271,13 +1579,13 @@ export function renderWebDashboardHtml(
               '</div>' +
 
               '<div class="soft-box">' +
-                '<div style="font-size:12px;font-weight:700;color:var(--txt-sub);text-transform:uppercase;margin-bottom:10px;">Live Pod Chat</div>' +
+                '<div style="font-size:12px;font-weight:700;color:var(--txt-label);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:10px;">Live Pod Conversation</div>' +
                 '<div style="max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">' +
                   (p.messages.length === 0
-                    ? '<div style="font-size:13px;color:var(--txt-muted);padding:8px 0;">No messages yet — say hello!</div>'
+                    ? '<div style="font-size:13.5px;color:var(--txt-muted);padding:8px 0;">No messages yet — say hello!</div>'
                     : p.messages.map(function(msg) {
                         const mine = msg.senderUserId === s.userId;
-                        return '<div style="background:var(--bg-card);padding:10px 13px;border-radius:13px;border:1px solid ' + (mine ? 'rgba(255,85,51,0.3)' : 'var(--border)') + ';">' +
+                        return '<div style="background:var(--bg-card);padding:11px 14px;border-radius:14px;border:1px solid ' + (mine ? 'rgba(236,41,123,0.3)' : 'var(--border-input)') + ';">' +
                           '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:2px;">' +
                             '<strong>' + esc(msg.senderName) + '</strong>' +
                             '<span style="color:var(--txt-muted);">' + esc(msg.sentAtLabel) + '</span>' +
@@ -1288,8 +1596,8 @@ export function renderWebDashboardHtml(
                   ) +
                 '</div>' +
                 '<form onsubmit="event.preventDefault();window.flareApp.sendPodMsg(\\'' + esc(p.podId) + '\\');" style="display:flex;gap:8px;">' +
-                  '<input id="podMsgInput" class="input" style="background:var(--bg-card);" placeholder="Message everyone in this pod..." />' +
-                  '<button type="submit" class="btn btn-primary">Send</button>' +
+                  '<input id="podMsgInput" class="input" placeholder="Write a live message..." />' +
+                  '<button type="submit" class="btn btn-primary" style="height:48px;padding:0 22px;">Send</button>' +
                 '</form>' +
               '</div>' +
             '</div>';
@@ -1298,14 +1606,21 @@ export function renderWebDashboardHtml(
         // SURFACE 3: MUSIC SYNC
         if (surf === 'soundtrack-sync') {
           const ms = state.musicSync;
-          return '<div class="page-header"><h1 class="page-title">Music Sync</h1><span class="badge accent">+-5.0s Window</span></div>' +
+          return '<div class="page-header"><h1 class="page-title">Music Sync</h1><span class="badge accent">+-5.0s Live Match</span></div>' +
             '<div class="card">' +
-              '<p style="margin:0 0 14px;font-size:14px;color:var(--txt-sub);">Broadcast the track and playback second you are listening to right now. If another real user is within 5 seconds of the same song, Flare opens a shared Music Twin Pod.</p>' +
-              '<form onsubmit="event.preventDefault();window.flareApp.checkMusicSync();" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:14px;">' +
-                '<input id="syncTrackTitle" class="input" placeholder="Song Title (e.g. Midnight City)" value="' + esc(ms.activeTrack ? ms.activeTrack.trackTitle : '') + '" required />' +
-                '<input id="syncIsrcInput" class="input" placeholder="Song Code / ISRC (optional)" value="' + esc(ms.activeTrack ? ms.activeTrack.isrc : '') + '" />' +
-                '<input id="syncOffsetInput" type="number" step="0.5" min="0" class="input" placeholder="Current Second (e.g. 42)" value="' + (ms.activeTrack ? ms.activeTrack.offsetSec : 42) + '" required />' +
-                '<button type="submit" class="btn btn-primary">Broadcast &amp; Check Sync</button>' +
+              '<p style="margin:0 0 16px;font-size:14px;color:var(--txt-sub);">Share the song and playback timestamp you are listening to right now. Anyone nearby within 5 seconds of the same track unlocks a shared Music Twin Pod.</p>' +
+              '<form onsubmit="event.preventDefault();window.flareApp.checkMusicSync();" style="display:flex;flex-direction:column;gap:12px;margin-bottom:14px;">' +
+                '<div class="field-wrap">' +
+                  '<span class="field-icon-left">' + IC.music + '</span>' +
+                  '<input id="syncTrackTitle" class="input has-icon" placeholder="Song Title (e.g. Midnight City)" value="' + esc(ms.activeTrack ? ms.activeTrack.trackTitle : '') + '" required />' +
+                '</div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<input id="syncIsrcInput" class="input" placeholder="Song Code / ISRC (optional)" value="' + esc(ms.activeTrack ? ms.activeTrack.isrc : '') + '" />' +
+                  '<input id="syncOffsetInput" type="number" step="0.5" min="0" class="input" placeholder="Playback Second (e.g. 42)" value="' + (ms.activeTrack ? ms.activeTrack.offsetSec : 42) + '" required />' +
+                '</div>' +
+                '<button type="submit" class="btn btn-primary" style="height:46px;align-self:flex-start;padding:0 22px;">' +
+                  IC.pulse + '<span>Broadcast &amp; Find Music Twins</span>' + IC.arrowRight +
+                '</button>' +
               '</form>' +
               (ms.activeTrack
                 ? '<div class="soft-box">' +
@@ -1313,12 +1628,12 @@ export function renderWebDashboardHtml(
                     (ms.matchedListeners.length > 0
                       ? '<div style="color:var(--safe);font-weight:700;font-size:13.5px;margin-bottom:8px;">Matched with ' + ms.matchedListeners.length + ' real listener(s) within +-5s!</div>' +
                         ms.matchedListeners.map(function(m) {
-                          return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--border);">' +
+                          return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--border-input);">' +
                             '<span><strong>' + esc(m.displayName) + '</strong> (Delta: ' + m.deltaSec + 's)</span>' +
-                            '<button type="button" class="btn btn-primary" style="padding:6px 12px;font-size:12px;" onclick="window.flareApp.joinPod(\\'pod_music_' + esc(ms.activeTrack.isrc.toLowerCase().slice(0, 12)) + '\\')">Join Music Pod</button>' +
+                            '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.joinPod(\\'pod_music_' + esc(ms.activeTrack.isrc.toLowerCase().slice(0, 12)) + '\\')">Join Music Pod</button>' +
                           '</div>';
                         }).join('')
-                      : '<div style="font-size:13px;color:var(--txt-sub);">Waiting for another user to broadcast "' + esc(ms.activeTrack.trackTitle) + '" within +-5 seconds.</div>'
+                      : '<div style="font-size:13.5px;color:var(--txt-sub);">Waiting for another listener on "' + esc(ms.activeTrack.trackTitle) + '" within +-5 seconds.</div>'
                     ) +
                   '</div>'
                 : ''
@@ -1333,11 +1648,11 @@ export function renderWebDashboardHtml(
           const pctA = totalVotes > 0 ? Math.round((sh.votesA / totalVotes) * 100) : 50;
           const pctB = totalVotes > 0 ? 100 - pctA : 50;
 
-          return '<div class="page-header"><h1 class="page-title">9:09 City Poll</h1></div>' +
+          return '<div class="page-header"><h1 class="page-title">9:09 City Poll</h1><span class="badge accent">Daily City Dilemma</span></div>' +
             (sh.hasActiveShowdown
               ? '<div class="card">' +
-                  '<span class="badge accent" style="margin-bottom:8px;">Live in ' + esc(sh.metroCode) + ' • ' + totalVotes + ' real vote(s)</span>' +
-                  '<h2 style="margin:4px 0 14px;font-family:var(--font-display);font-size:20px;">' + esc(sh.promptText) + '</h2>' +
+                  '<span class="badge live" style="margin-bottom:10px;">Live in ' + esc(sh.metroCode) + ' • ' + totalVotes + ' verified vote(s)</span>' +
+                  '<h2 style="margin:2px 0 16px;font-family:var(--font-display);font-size:20px;">' + esc(sh.promptText) + '</h2>' +
                   '<button type="button" class="poll-btn ' + (sh.myChoice === 'A' ? 'selected' : '') + '" onclick="window.flareApp.voteShowdown(\\'' + esc(sh.showdownId) + '\\', \\'A\\')">' +
                     '<div class="poll-fill" style="width:' + (totalVotes > 0 ? pctA : 0) + '%;"></div>' +
                     '<div class="poll-row"><span>' + esc(sh.choiceALabel) + '</span><span>' + sh.votesA + ' (' + pctA + '%)</span></div>' +
@@ -1347,9 +1662,9 @@ export function renderWebDashboardHtml(
                     '<div class="poll-row"><span>' + esc(sh.choiceBLabel) + '</span><span>' + sh.votesB + ' (' + pctB + '%)</span></div>' +
                   '</button>' +
                   (sh.myChoice
-                    ? '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">' +
-                        '<span style="font-size:13px;color:var(--safe);font-weight:600;">You voted Option ' + esc(sh.myChoice) + '</span>' +
-                        '<button type="button" class="btn btn-primary" onclick="window.flareApp.joinPod(\\'pod_' + esc(sh.showdownId) + '\\')">Join Debate Pod</button>' +
+                    ? '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;">' +
+                        '<span style="font-size:13.5px;color:var(--safe);font-weight:600;">Voted Option ' + esc(sh.myChoice) + '</span>' +
+                        '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.joinPod(\\'pod_' + esc(sh.showdownId) + '\\')"><span>Join Debate Pod</span>' + IC.arrowRight + '</button>' +
                       '</div>'
                     : ''
                   ) +
@@ -1357,32 +1672,32 @@ export function renderWebDashboardHtml(
               : ''
             ) +
             '<div class="card">' +
-              '<div style="font-weight:700;font-size:15px;margin-bottom:6px;">' + (sh.hasActiveShowdown ? 'Start a New City Poll' : 'Launch Tonight\\'s 9:09 City Poll') + '</div>' +
-              '<form onsubmit="event.preventDefault();window.flareApp.createShowdown();" style="display:flex;flex-direction:column;gap:10px;">' +
-                '<input id="newShPrompt" class="input" placeholder="Poll dilemma (e.g. Rooftop Tea vs Midnight Kacchi?)" required />' +
+              '<div style="font-family:var(--font-display);font-weight:700;font-size:16px;margin-bottom:12px;">' + (sh.hasActiveShowdown ? 'Create Another City Poll' : 'Launch Tonight\\'s 9:09 City Poll') + '</div>' +
+              '<form onsubmit="event.preventDefault();window.flareApp.createShowdown();" style="display:flex;flex-direction:column;gap:11px;">' +
+                '<input id="newShPrompt" class="input" placeholder="Poll question (e.g. Rooftop Tea vs Midnight Kacchi?)" required />' +
                 '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
                   '<input id="newShOptA" class="input" placeholder="Option A" required />' +
                   '<input id="newShOptB" class="input" placeholder="Option B" required />' +
                 '</div>' +
-                '<button type="submit" class="btn btn-primary" style="align-self:flex-start;">Publish Live Poll</button>' +
+                '<button type="submit" class="btn btn-primary" style="align-self:flex-start;height:44px;padding:0 22px;"><span>Publish Live Poll</span>' + IC.arrowRight + '</button>' +
               '</form>' +
             '</div>' +
             '<div class="card">' +
-              '<div style="font-weight:700;font-size:15px;margin-bottom:4px;">60-Second Single-Use Friend Invite Pass</div>' +
-              '<p style="margin:0 0 12px;font-size:13.5px;color:var(--txt-sub);">Mint a 60-second invite code for your current pod, or paste a friend\\'s code to jump into their pod.</p>' +
-              '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
-                '<button type="button" class="btn btn-primary" onclick="window.flareApp.mintPass()">Mint 60s Invite Code</button>' +
+              '<div style="font-family:var(--font-display);font-weight:700;font-size:16px;margin-bottom:4px;">60-Second Instant Friend Pass</div>' +
+              '<p style="margin:0 0 14px;font-size:13.5px;color:var(--txt-sub);">Generate a single-use 60-second code for your pod, or enter a friend\\'s code to join immediately.</p>' +
+              '<div style="margin-bottom:12px;">' +
+                '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.mintPass()">Generate 60s Invite Code</button>' +
               '</div>' +
               (lastMintedPass
                 ? '<div class="soft-box" style="margin-bottom:12px;">' +
-                    '<div style="font-size:12px;color:var(--txt-sub);">Share this single-use code within 60 seconds:</div>' +
-                    '<code style="display:block;font-size:13px;font-weight:700;margin-top:4px;word-break:break-all;color:var(--flare-accent);">' + esc(lastMintedPass.passToken) + '</code>' +
+                    '<div style="font-size:12px;color:var(--txt-sub);">Single-use invite code (valid 60s):</div>' +
+                    '<code style="display:block;font-size:13.5px;font-weight:700;margin-top:4px;word-break:break-all;color:var(--flare-brand-pink);">' + esc(lastMintedPass.passToken) + '</code>' +
                   '</div>'
                 : ''
               ) +
-              '<form onsubmit="event.preventDefault();window.flareApp.redeemPass();" style="display:flex;gap:8px;">' +
+              '<form onsubmit="event.preventDefault();window.flareApp.redeemPass();" style="display:flex;gap:10px;">' +
                 '<input id="redeemTokenInput" class="input" placeholder="Paste friend\\'s 60s invite code..." required />' +
-                '<button type="submit" class="btn">Redeem &amp; Join</button>' +
+                '<button type="submit" class="btn" style="height:48px;">Redeem</button>' +
               '</form>' +
             '</div>';
         }
@@ -1393,23 +1708,23 @@ export function renderWebDashboardHtml(
           return '<div class="page-header">' +
               '<h1 class="page-title">Private Memories</h1>' +
               (v.capsules.length > 0
-                ? '<button type="button" class="btn btn-danger" onclick="window.flareApp.shredVault()">Crypto-Shred All</button>'
-                : ''
+                ? '<button type="button" class="btn btn-danger btn-sm" onclick="window.flareApp.shredVault()">Crypto-Shred All</button>'
+                : '<span class="badge accent">AES-256-GCM Encrypted</span>'
               ) +
             '</div>' +
             '<div class="card">' +
-              '<div style="font-weight:700;font-size:15px;margin-bottom:10px;">Seal Encrypted Meetup Memory (AES-256-GCM)</div>' +
-              '<form onsubmit="event.preventDefault();window.flareApp.sealMemory();" style="display:flex;flex-direction:column;gap:10px;">' +
+              '<div style="font-family:var(--font-display);font-weight:700;font-size:16px;margin-bottom:12px;">Save Encrypted Meetup Memory</div>' +
+              '<form onsubmit="event.preventDefault();window.flareApp.sealMemory();" style="display:flex;flex-direction:column;gap:11px;">' +
                 '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-                  '<input id="vaultPeerInput" class="input" placeholder="Friend\\'s name" required />' +
-                  '<input id="vaultVenueInput" class="input" placeholder="Place / Cafe where you met" required />' +
+                  '<div class="field-wrap"><span class="field-icon-left">' + IC.user + '</span><input id="vaultPeerInput" class="input has-icon" placeholder="Friend\\'s name" required /></div>' +
+                  '<div class="field-wrap"><span class="field-icon-left">' + IC.pin + '</span><input id="vaultVenueInput" class="input has-icon" placeholder="Cafe / Meetup Spot" required /></div>' +
                 '</div>' +
-                '<input id="vaultNoteInput" class="input" placeholder="Private reflection note (encrypted with your personal key)..." required />' +
-                '<button type="submit" class="btn btn-primary" style="align-self:flex-start;">Encrypt &amp; Save Memory</button>' +
+                '<input id="vaultNoteInput" class="input" placeholder="Write a private memory note (encrypted with your personal key)..." required />' +
+                '<button type="submit" class="btn btn-primary" style="align-self:flex-start;height:44px;padding:0 22px;">' + IC.lock + '<span>Encrypt &amp; Save Memory</span></button>' +
               '</form>' +
             '</div>' +
             (v.capsules.length === 0
-              ? '<div class="card" style="text-align:center;color:var(--txt-sub);font-size:14px;">Your encrypted Constellation Vault is empty.</div>'
+              ? '<div class="card" style="text-align:center;color:var(--txt-sub);font-size:14px;padding:30px;">Your encrypted memory vault is clean and empty.</div>'
               : v.capsules.map(function(c) {
                   const dec = decryptedMap[c.memoryId];
                   return '<div class="card">' +
@@ -1419,11 +1734,11 @@ export function renderWebDashboardHtml(
                         '<div style="font-size:12.5px;color:var(--txt-sub);">' + esc(c.createdLabel) + '</div>' +
                       '</div>' +
                       (c.isShredded
-                        ? '<span class="badge" style="color:var(--danger);">Crypto-Shredded</span>'
-                        : '<button type="button" class="btn" onclick="window.flareApp.openMemory(\\'' + esc(c.memoryId) + '\\')">Decrypt Note</button>'
+                        ? '<span class="badge" style="color:var(--danger);">Shredded</span>'
+                        : '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openMemory(\\'' + esc(c.memoryId) + '\\')">Unlock Note</button>'
                       ) +
                     '</div>' +
-                    (dec ? '<div class="soft-box" style="margin-top:10px;font-size:14px;">' + esc(dec) + '</div>' : '') +
+                    (dec ? '<div class="soft-box" style="margin-top:12px;font-size:14px;">' + esc(dec) + '</div>' : '') +
                   '</div>';
                 }).join('')
             );
@@ -1432,55 +1747,55 @@ export function renderWebDashboardHtml(
         // SURFACE 6: CLOSE CIRCLE & SAFETY CALL
         if (surf === 'orbits') {
           const o = state.orbits;
-          return '<div class="page-header"><h1 class="page-title">Close Circle</h1><span class="badge">' + o.peers.length + ' / 150 Connected</span></div>' +
+          return '<div class="page-header"><h1 class="page-title">Close Circle</h1><span class="badge accent">' + o.peers.length + ' / 150 Connected</span></div>' +
             (o.peers.length === 0
-              ? '<div class="card" style="text-align:center;padding:28px 20px;">' +
-                  '<div style="font-weight:700;font-size:16px;margin-bottom:6px;">No mutual connections yet</div>' +
-                  '<p style="margin:0;font-size:13.5px;color:var(--txt-sub);">Join a Live Pod with another real user and tap <strong>Spark</strong> on each other to form a verified mutual connection here.</p>' +
+              ? '<div class="card" style="text-align:center;padding:34px 24px;">' +
+                  '<div style="font-family:var(--font-display);font-weight:700;font-size:17px;margin-bottom:6px;">No mutual connections yet</div>' +
+                  '<p style="margin:0 auto;max-width:360px;font-size:14px;color:var(--txt-sub);">Join a Live Pod with another real user and tap <strong>Spark</strong> on each other to build your private Close Circle.</p>' +
                 '</div>'
               : '<div class="card">' +
                   o.peers.map(function(p, idx) {
-                    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:' + (idx === 0 ? '0 0 12px' : '12px 0') + ';border-top:' + (idx === 0 ? 'none' : '1px solid var(--border)') + ';">' +
-                      '<div style="display:flex;align-items:center;gap:11px;">' +
+                    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:' + (idx === 0 ? '0 0 14px' : '14px 0') + ';border-top:' + (idx === 0 ? 'none' : '1px solid var(--border-input)') + ';">' +
+                      '<div style="display:flex;align-items:center;gap:12px;">' +
                         userAvatarSvg(p.handle || p.displayName, '') +
                         '<div>' +
-                          '<div style="font-weight:700;font-size:15px;">' + esc(p.displayName) + ' <span class="badge ' + (p.tier === 'INNER' ? 'accent' : '') + '">' + (p.tier === 'INNER' ? 'Inner 15' : 'Outer 150') + '</span></div>' +
+                          '<div style="font-weight:700;font-size:15px;">' + esc(p.displayName) + ' <span class="badge ' + (p.tier === 'INNER' ? 'accent' : '') + '">' + (p.tier === 'INNER' ? 'Close 15' : 'Circle 150') + '</span></div>' +
                           '<div style="font-size:12.5px;color:var(--txt-sub);">@' + esc(p.handle) + ' • ' + esc(p.statusBeacon) + '</div>' +
                         '</div>' +
                       '</div>' +
                       '<div style="display:flex;gap:8px;">' +
                         (p.tier !== 'INNER'
-                          ? '<button type="button" class="btn" style="font-size:12.5px;" onclick="window.flareApp.nominateInner(\\'' + esc(p.peerId) + '\\')">' +
-                              (p.nominatedForInner ? 'Close 15 Nominated' : 'Promote to Close 15') +
+                          ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nominateInner(\\'' + esc(p.peerId) + '\\')">' +
+                              (p.nominatedForInner ? 'Close 15 Sent' : 'Add to Close 15') +
                             '</button>'
                           : ''
                         ) +
-                        '<button type="button" class="btn btn-primary" style="font-size:12.5px;" onclick="window.flareApp.openDoor(\\'' + esc(p.peerId) + '\\')">Meet Halfway</button>' +
+                        '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openDoor(\\'' + esc(p.peerId) + '\\')">' + IC.pin + '<span>Meet Halfway</span></button>' +
                       '</div>' +
                     '</div>';
                   }).join('') +
                 '</div>'
             ) +
             (o.activeOpenDoorBeacon
-              ? '<div class="card" style="border-color:rgba(16,185,129,0.4);">' +
-                  '<span class="badge live" style="margin-bottom:6px;">Halfway Meetup Suggested with ' + esc(o.activeOpenDoorBeacon.peerName) + '</span>' +
+              ? '<div class="card">' +
+                  '<span class="badge live" style="margin-bottom:8px;">Halfway Meetup Point with ' + esc(o.activeOpenDoorBeacon.peerName) + '</span>' +
                   '<div style="font-weight:700;font-size:16px;">' + esc(o.activeOpenDoorBeacon.midpointVenueName) + '</div>' +
-                  '<div style="font-size:13.5px;color:var(--txt-sub);margin-top:2px;">' + esc(o.activeOpenDoorBeacon.midpointAddress) + ' • ~' + o.activeOpenDoorBeacon.myTravelMinutes + ' min walk • ' + esc(o.activeOpenDoorBeacon.midpointPerk) + '</div>' +
+                  '<div style="font-size:13.5px;color:var(--txt-sub);margin-top:3px;">' + esc(o.activeOpenDoorBeacon.midpointAddress) + ' • ~' + o.activeOpenDoorBeacon.myTravelMinutes + ' min walk • ' + esc(o.activeOpenDoorBeacon.midpointPerk) + '</div>' +
                 '</div>'
               : ''
             ) +
             '<div class="card">' +
-              '<div style="font-weight:700;font-size:15px;margin-bottom:4px;">Safety Excuse Call (Guardian Alibi)</div>' +
-              '<p style="margin:0 0 12px;font-size:13.5px;color:var(--txt-sub);">Need an immediate polite exit from an uncomfortable meetup? Trigger a realistic ringing phone call with spoken voice audio.</p>' +
+              '<div style="font-family:var(--font-display);font-weight:700;font-size:16px;margin-bottom:4px;">Guardian Safety Call (Alibi)</div>' +
+              '<p style="margin:0 0 14px;font-size:13.5px;color:var(--txt-sub);">Need a polite excuse to leave an uncomfortable situation? Trigger an instant ringing call with spoken voice audio.</p>' +
               '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-                '<button type="button" class="btn" onclick="window.flareApp.triggerAlibi(\\'MOM\\')">Call from Mom</button>' +
-                '<button type="button" class="btn" onclick="window.flareApp.triggerAlibi(\\'ROOMMATE\\')">Call from Roommate</button>' +
-                '<button type="button" class="btn" onclick="window.flareApp.triggerAlibi(\\'TEAM_LEAD\\')">Call from Work Lead</button>' +
+                '<button type="button" class="btn btn-pill" onclick="window.flareApp.triggerAlibi(\\'MOM\\')">' + IC.phone + '<span>Call from Mom</span></button>' +
+                '<button type="button" class="btn btn-pill" onclick="window.flareApp.triggerAlibi(\\'ROOMMATE\\')">' + IC.phone + '<span>Call from Roommate</span></button>' +
+                '<button type="button" class="btn btn-pill" onclick="window.flareApp.triggerAlibi(\\'TEAM_LEAD\\')">' + IC.phone + '<span>Call from Work Lead</span></button>' +
               '</div>' +
               (lastAlibiCall
-                ? '<div class="soft-box" style="margin-top:12px;border-left:3px solid var(--safe);">' +
-                    '<div style="font-weight:700;font-size:13.5px;">Incoming Call: ' + esc(lastAlibiCall.callerLabel) + '</div>' +
-                    '<div style="font-size:13.5px;color:var(--txt-sub);margin-top:4px;">"' + esc(lastAlibiCall.openingLine) + '"</div>' +
+                ? '<div class="soft-box" style="margin-top:14px;">' +
+                    '<div style="font-weight:700;font-size:13.5px;color:var(--safe);">Incoming Call: ' + esc(lastAlibiCall.callerLabel) + '</div>' +
+                    '<div style="font-size:13.5px;color:var(--txt-label);margin-top:4px;">"' + esc(lastAlibiCall.openingLine) + '"</div>' +
                   '</div>'
                 : ''
               ) +
@@ -1489,37 +1804,37 @@ export function renderWebDashboardHtml(
 
         // SURFACE 7: B2B PARTNER CAFES
         const venues = state.partnerPortal.venues || [];
-        return '<div class="page-header"><h1 class="page-title">Partner Cafes</h1></div>' +
+        return '<div class="page-header"><h1 class="page-title">Partner Cafes</h1><span class="badge accent">Safe-Haven Venues</span></div>' +
           '<div class="card">' +
-            '<div style="font-weight:700;font-size:15px;margin-bottom:10px;">Register Your Cafe / Third-Place Venue</div>' +
-            '<form onsubmit="event.preventDefault();window.flareApp.registerCafe();" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">' +
-              '<input id="cafeName" class="input" placeholder="Cafe / Lounge Name" required />' +
-              '<input id="cafeMetro" class="input" placeholder="Metro Code (e.g. DAC, ATX)" value="DAC" required />' +
+            '<div style="font-family:var(--font-display);font-weight:700;font-size:16px;margin-bottom:12px;">Register a Partner Cafe / Lounge</div>' +
+            '<form onsubmit="event.preventDefault();window.flareApp.registerCafe();" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:11px;">' +
+              '<input id="cafeName" class="input" placeholder="Cafe / Venue Name" required />' +
+              '<input id="cafeMetro" class="input" placeholder="City Code (e.g. DAC, ATX)" value="DAC" required />' +
               '<input id="cafeAddress" class="input" placeholder="Street Address" required />' +
               '<input id="cafePerk" class="input" placeholder="Pod Perk (e.g. 15% off espresso)" value="15% off for Flare pods" required />' +
               '<input id="cafeBid" type="number" min="300" max="1000" step="50" class="input" placeholder="CPA Bid in cents (300-1000)" value="500" required />' +
               '<input id="cafeBudget" type="number" min="500" step="500" class="input" placeholder="Daily Budget in cents" value="10000" required />' +
-              '<button type="submit" class="btn btn-primary">Register Partner Venue</button>' +
+              '<button type="submit" class="btn btn-primary" style="height:48px;"><span>Register Venue</span>' + IC.arrowRight + '</button>' +
             '</form>' +
           '</div>' +
           (venues.length === 0
-            ? '<div class="card" style="text-align:center;color:var(--txt-sub);font-size:14px;">No partner venues registered yet. Register the first Safe-Haven Cafe above!</div>'
+            ? '<div class="card" style="text-align:center;color:var(--txt-sub);font-size:14px;padding:30px;">No partner cafes registered yet. Add the first verified Safe-Haven venue above!</div>'
             : venues.map(function(v) {
                 const isOwner = v.ownerUserId === s.userId;
                 return '<div class="card">' +
                   '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px;">' +
                     '<div>' +
                       '<div style="font-weight:700;font-size:16px;">' + esc(v.venueName) + ' <span class="badge">' + esc(v.metroCode) + '</span></div>' +
-                      '<div style="font-size:13px;color:var(--txt-sub);">' + esc(v.addressLine || '') + ' • ' + esc(v.perkSummary || '') + '</div>' +
-                      '<div style="font-size:12.5px;color:var(--txt-muted);margin-top:3px;">CPA Bid: $' + (v.cpaBidCents / 100).toFixed(2) + ' • Verified Check-ins: ' + v.totalCheckins + ' • Fraud Blocked: ' + v.fraudBlockedCount + '</div>' +
+                      '<div style="font-size:13.5px;color:var(--txt-sub);">' + esc(v.addressLine || '') + ' • ' + esc(v.perkSummary || '') + '</div>' +
+                      '<div style="font-size:12.5px;color:var(--txt-muted);margin-top:4px;">CPA Bid: $' + (v.cpaBidCents / 100).toFixed(2) + ' • Verified Visits: ' + v.totalCheckins + ' • Bot Attempts Blocked: ' + v.fraudBlockedCount + '</div>' +
                     '</div>' +
-                    (isOwner ? '<span class="badge accent">Your Venue</span>' : '') +
+                    (isOwner ? '<span class="badge accent">Owner</span>' : '') +
                   '</div>' +
-                  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">' +
-                    '<button type="button" class="btn btn-primary" onclick="window.flareApp.checkin(\\'' + esc(v.venueId) + '\\', 1800)">QR Check-In (1.8s Human)</button>' +
-                    '<button type="button" class="btn" onclick="window.flareApp.checkin(\\'' + esc(v.venueId) + '\\', 120)">Test Bot Trap (120ms)</button>' +
+                  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">' +
+                    '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.checkin(\\'' + esc(v.venueId) + '\\', 1800)">QR Check-In</button>' +
+                    '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.checkin(\\'' + esc(v.venueId) + '\\', 120)">Test Anti-Bot Guard</button>' +
                     (isOwner
-                      ? '<button type="button" class="btn" onclick="window.flareApp.bumpBid(\\'' + esc(v.venueId) + '\\', ' + Math.min(1000, v.cpaBidCents + 100) + ')">Raise Bid +$1</button>'
+                      ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.bumpBid(\\'' + esc(v.venueId) + '\\', ' + Math.min(1000, v.cpaBidCents + 100) + ')">Raise Bid +$1</button>'
                       : ''
                     ) +
                   '</div>' +
@@ -1535,27 +1850,27 @@ export function renderWebDashboardHtml(
         const topPod = openPods[0] || null;
 
         return '<aside class="right-sidebar">' +
-          '<div class="card" style="padding:16px;">' +
-            '<div class="side-title">Happening Right Now</div>' +
+          '<div class="card" style="padding:20px;margin-bottom:0;">' +
+            '<div class="side-heading"><span style="color:var(--flare-brand-pink);display:inline-flex;">' + IC.pod + '</span><span>Happening Right Now</span></div>' +
             (topPod
               ? '<div style="font-weight:700;font-size:15px;margin-bottom:4px;">' + esc(topPod.title) + '</div>' +
-                '<div style="font-size:13px;color:var(--txt-sub);margin-bottom:12px;">' + topPod.memberCount + ' human(s) live • ' + formatTimer(topPod.remainingSeconds) + ' left</div>' +
-                '<button type="button" class="btn btn-primary" style="width:100%;" onclick="window.flareApp.joinPod(\\'' + esc(topPod.podId) + '\\')">Join Live Pod</button>'
-              : '<div style="font-size:13px;color:var(--txt-sub);">No active pods right now. Post a Flare to start one!</div>'
+                '<div style="font-size:13px;color:var(--txt-sub);margin-bottom:14px;">' + topPod.memberCount + ' human(s) live • ' + formatTimer(topPod.remainingSeconds) + ' left</div>' +
+                '<button type="button" class="btn btn-primary btn-sm" style="width:100%;" onclick="window.flareApp.joinPod(\\'' + esc(topPod.podId) + '\\')"><span>Join Live Pod</span>' + IC.arrowRight + '</button>'
+              : '<div style="font-size:13.5px;color:var(--txt-sub);">No live pods right now. Share a Flare to open one!</div>'
             ) +
           '</div>' +
 
-          '<div class="card" style="padding:16px;">' +
-            '<div class="side-title">People Nearby (' + nearby.length + ')</div>' +
+          '<div class="card" style="padding:20px;margin-bottom:0;">' +
+            '<div class="side-heading"><span style="color:var(--flare-brand-pink);display:inline-flex;">' + IC.user + '</span><span>People Nearby (' + nearby.length + ')</span></div>' +
             (nearby.length === 0
-              ? '<div style="font-size:13px;color:var(--txt-sub);">No other registered users online yet. Open another tab to sign up User 2!</div>'
+              ? '<div style="font-size:13.5px;color:var(--txt-sub);">No other people online in your neighborhood yet.</div>'
               : nearby.slice(0, 5).map(function(u) {
                   return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;">' +
-                    '<div style="display:flex;align-items:center;gap:9px;min-width:0;">' +
+                    '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
                       userAvatarSvg(u.handle, 'sm') +
                       '<div style="min-width:0;">' +
                         '<div style="font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(u.displayName) + '</div>' +
-                        '<div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(u.handle) + ' • ' + u.distanceMiles + ' mi</div>' +
+                        '<div style="font-size:12px;color:var(--txt-sub);">@' + esc(u.handle) + ' • ' + u.distanceMiles + ' mi</div>' +
                       '</div>' +
                     '</div>' +
                   '</div>';
@@ -1563,17 +1878,17 @@ export function renderWebDashboardHtml(
             ) +
           '</div>' +
 
-          '<div class="card" style="padding:16px;">' +
-            '<div class="side-title">Partner Safe-Haven Cafes</div>' +
+          '<div class="card" style="padding:20px;margin-bottom:0;">' +
+            '<div class="side-heading"><span style="color:var(--flare-brand-pink);display:inline-flex;">' + IC.cafe + '</span><span>Safe-Haven Cafes</span></div>' +
             (venues.length === 0
-              ? '<div style="font-size:13px;color:var(--txt-sub);">No partner cafes registered yet.</div>'
+              ? '<div style="font-size:13.5px;color:var(--txt-sub);">No partner cafes listed yet.</div>'
               : venues.slice(0, 4).map(function(v) {
                   return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;">' +
                     '<div>' +
                       '<div style="font-weight:600;font-size:13.5px;">' + esc(v.venueName) + '</div>' +
-                      '<div style="font-size:11.5px;color:var(--txt-sub);">' + esc(v.perkSummary || '') + '</div>' +
+                      '<div style="font-size:12px;color:var(--txt-sub);">' + esc(v.perkSummary || '') + '</div>' +
                     '</div>' +
-                    '<span class="badge">' + v.totalCheckins + ' visits</span>' +
+                    '<span class="badge">' + v.totalCheckins + '</span>' +
                   '</div>';
                 }).join('')
             ) +
@@ -1584,58 +1899,62 @@ export function renderWebDashboardHtml(
       function renderAuthenticatedApp() {
         const s = state.session;
         const surf = state.activeSurface;
+        const isDay = state.theme !== 'night';
         const navDefs = [
-          { id: 'radar', label: 'Home' },
-          { id: 'pod-room', label: 'Live Pod' },
-          { id: 'soundtrack-sync', label: 'Music Sync' },
-          { id: 'showdown', label: '9:09 Poll' },
-          { id: 'constellation', label: 'Memories' },
-          { id: 'orbits', label: 'Close Circle' },
-          { id: 'partner-portal', label: 'Partner Cafes' },
+          { id: 'radar', label: 'Home', icon: IC.home },
+          { id: 'pod-room', label: 'Live Pod', icon: IC.pod },
+          { id: 'soundtrack-sync', label: 'Music Sync', icon: IC.music },
+          { id: 'showdown', label: '9:09 Poll', icon: IC.poll },
+          { id: 'constellation', label: 'Memories', icon: IC.vault },
+          { id: 'orbits', label: 'Close Circle', icon: IC.orbit },
+          { id: 'partner-portal', label: 'Partner Cafes', icon: IC.cafe },
         ];
 
         return '<header class="mobile-topbar">' +
-            '<div style="display:flex;align-items:center;gap:9px;">' +
-              '<div class="brand-logo" style="width:32px;height:32px;border-radius:10px;">' +
-                '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 19 21 12 17 5 21 12 2"></polygon></svg>' +
-              '</div>' +
-              '<span class="brand-title" style="font-size:19px;">Flare</span>' +
+            '<div class="brand">' +
+              '<div class="brand-logo" style="width:34px;height:34px;border-radius:10px;">' + IC.flareMark + '</div>' +
+              '<span class="brand-title" style="font-size:20px;">Flare</span>' +
             '</div>' +
             '<div style="display:flex;gap:8px;align-items:center;">' +
-              '<button type="button" class="btn" style="padding:6px 11px;font-size:12px;" onclick="window.flareApp.toggleTheme()">' + (state.theme === 'night' ? 'Light' : 'Dark') + '</button>' +
-              '<button type="button" class="btn" style="padding:6px 11px;font-size:12px;" onclick="window.flareApp.logout()">Log Out</button>' +
+              '<button type="button" class="theme-pill-btn" style="padding:6px 12px;font-size:12px;" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun : IC.moon) + '</button>' +
+              '<button type="button" class="theme-pill-btn" style="padding:6px 12px;font-size:12px;" onclick="window.flareApp.logout()">' + IC.logout + '</button>' +
             '</div>' +
           '</header>' +
 
           '<div class="app-layout">' +
             '<aside class="left-sidebar">' +
               '<div>' +
-                '<div class="brand">' +
-                  '<div class="brand-logo">' +
-                    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 19 21 12 17 5 21 12 2"></polygon></svg>' +
+                '<div style="padding:2px 8px;">' +
+                  '<div class="brand">' +
+                    '<div class="brand-logo">' + IC.flareMark + '</div>' +
+                    '<span class="brand-title">Flare</span>' +
                   '</div>' +
-                  '<span class="brand-title">Flare</span>' +
                 '</div>' +
                 '<nav class="nav-list">' +
                   navDefs.map(function(n) {
                     return '<button type="button" class="nav-item ' + (surf === n.id ? 'active' : '') + '" onclick="window.flareApp.navigate(\\'' + n.id + '\\')">' +
+                      '<span class="nav-icon">' + n.icon + '</span>' +
                       '<span>' + esc(n.label) + '</span>' +
                     '</button>';
                   }).join('') +
                 '</nav>' +
               '</div>' +
 
-              '<div class="profile-box">' +
-                '<div style="display:flex;align-items:center;gap:10px;">' +
+              '<div class="profile-footer">' +
+                '<div style="display:flex;align-items:center;gap:10px;padding:0 4px;">' +
                   userAvatarSvg(s.handle || s.displayName, 'sm') +
                   '<div style="min-width:0;flex:1;">' +
                     '<div style="font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.displayName) + '</div>' +
-                    '<div style="font-size:12px;color:var(--txt-sub);">@' + esc(s.handle) + (s.campusDomain ? ' • ' + esc(s.campusDomain) : '') + '</div>' +
+                    '<div style="font-size:12px;color:var(--txt-sub);">@' + esc(s.handle) + '</div>' +
                   '</div>' +
                 '</div>' +
                 '<div style="display:flex;gap:6px;">' +
-                  '<button type="button" class="btn" style="flex:1;padding:7px 10px;font-size:12px;" onclick="window.flareApp.toggleTheme()">' + (state.theme === 'night' ? 'Light Mode' : 'Dark Mode') + '</button>' +
-                  '<button type="button" class="btn" style="padding:7px 12px;font-size:12px;" onclick="window.flareApp.logout()">Log Out</button>' +
+                  '<button type="button" class="btn btn-sm btn-pill" style="flex:1;" onclick="window.flareApp.toggleTheme()">' +
+                    (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>') +
+                  '</button>' +
+                  '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()" title="Sign Out">' +
+                    IC.logout + '<span>Exit</span>' +
+                  '</button>' +
                 '</div>' +
               '</div>' +
             '</aside>' +
@@ -1650,7 +1969,8 @@ export function renderWebDashboardHtml(
           '<nav class="mobile-bottom-nav">' +
             navDefs.slice(0, 6).map(function(n) {
               return '<button type="button" class="mob-tab ' + (surf === n.id ? 'active' : '') + '" onclick="window.flareApp.navigate(\\'' + n.id + '\\')">' +
-                '<span>' + esc(n.label) + '</span>' +
+                n.icon +
+                '<span>' + esc(n.label.split(' ')[0]) + '</span>' +
               '</button>';
             }).join('') +
           '</nav>';
@@ -1678,6 +1998,10 @@ export function renderWebDashboardHtml(
           authTab = tab;
           renderApp();
         },
+        toggleShowPw: function() {
+          showPassword = !showPassword;
+          renderApp();
+        },
         detectGps: function() {
           if (!navigator.geolocation) {
             showToast('Geolocation is not supported in this browser', true);
@@ -1686,11 +2010,11 @@ export function renderWebDashboardHtml(
           navigator.geolocation.getCurrentPosition(
             function(pos) {
               regGeoCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-              showToast('Real GPS coordinates captured (fuzzed to 120m for privacy)', false);
+              showToast('GPS captured (fuzzed to 120m for privacy)', false);
               renderApp();
             },
             function() {
-              showToast('Location permission denied — using city center fallback', true);
+              showToast('Location permission denied — using selected city', true);
             }
           );
         },
@@ -1734,9 +2058,9 @@ export function renderWebDashboardHtml(
           try { await apiCall('POST', '/api/auth/logout', {}); } catch (_e) {}
           authToken = '';
           try { window.sessionStorage.removeItem('flare_auth_token'); } catch (_e) {}
-          state = { authenticated: false, theme: state.theme || 'night', session: null };
+          state = { authenticated: false, theme: state.theme || 'day', session: null };
           renderApp();
-          showToast('Logged out', false);
+          showToast('Signed out cleanly', false);
         },
         toggleTheme: async function() {
           try {
@@ -1920,7 +2244,7 @@ export function renderWebDashboardHtml(
         },
         dropFlare: async function() {
           try {
-            const r = await apiCall('POST', '/api/radar/drop-flare', {
+            await apiCall('POST', '/api/radar/drop-flare', {
               topicText: composerDraftText,
               modality: composerMode,
               campusOnly: composerAudience === 'campus',
@@ -1967,7 +2291,7 @@ export function renderWebDashboardHtml(
             await refreshState(
               r.isMutualSpark
                 ? 'Mutual Spark! Added to your Close Circle!'
-                : 'Private Spark cast (zero leak unless they Spark you back)'
+                : 'Private Spark sent (only revealed if mutual)'
             );
           } catch (e) { showToast(e.message, true); }
         },
@@ -1994,7 +2318,7 @@ export function renderWebDashboardHtml(
             const choiceALabel = (document.getElementById('newShOptA') || {}).value || '';
             const choiceBLabel = (document.getElementById('newShOptB') || {}).value || '';
             await apiCall('POST', '/api/showdown/create', {
-              metroCode: (state.session && state.session.cityLabel ? state.session.cityLabel.slice(0, 3).toUpperCase() : 'ATX'),
+              metroCode: (state.session && state.session.cityLabel ? state.session.cityLabel.slice(0, 3).toUpperCase() : 'DAC'),
               promptText: promptText,
               choiceALabel: choiceALabel,
               choiceBLabel: choiceBLabel,
@@ -2012,7 +2336,7 @@ export function renderWebDashboardHtml(
           try {
             lastMintedPass = await apiCall('POST', '/api/showdown/pod-pass/mint', {});
             renderApp();
-            showToast('60-second single-use invite code minted!', false);
+            showToast('60-second single-use invite code generated!', false);
           } catch (e) { showToast(e.message, true); }
         },
         redeemPass: async function() {
@@ -2045,7 +2369,7 @@ export function renderWebDashboardHtml(
             const r = await apiCall('POST', '/api/vault/open', { memoryId: memoryId });
             decryptedMap[memoryId] = r.decryptedText;
             renderApp();
-            showToast('Memory decrypted locally', false);
+            showToast('Memory unlocked locally', false);
           } catch (e) { showToast(e.message, true); }
         },
         shredVault: async function() {
@@ -2060,7 +2384,7 @@ export function renderWebDashboardHtml(
             const r = await apiCall('POST', '/api/orbits/nominate', { peerId: peerId });
             await refreshState(
               r.tier === 'INNER'
-                ? r.displayName + ' promoted to your Inner 15 Close Circle!'
+                ? r.displayName + ' promoted to your Close 15!'
                 : 'Close 15 nomination recorded (promotes once mutual)'
             );
           } catch (e) { showToast(e.message, true); }
@@ -2068,7 +2392,7 @@ export function renderWebDashboardHtml(
         openDoor: async function(peerId) {
           try {
             const r = await apiCall('POST', '/api/orbits/open-door', { peerId: peerId, intent: 'Coffee / Walk' });
-            await refreshState('Halfway meetup point calculated: ' + r.midpointVenueName);
+            await refreshState('Halfway meetup suggested: ' + r.midpointVenueName);
           } catch (e) { showToast(e.message, true); }
         },
         triggerAlibi: async function(persona) {
@@ -2097,7 +2421,7 @@ export function renderWebDashboardHtml(
               cpaBidCents: cpaBidCents,
               dailyBudgetCents: dailyBudgetCents,
             });
-            await refreshState('Partner Cafe registered in PostgreSQL!');
+            await refreshState('Partner Cafe registered!');
           } catch (e) { showToast(e.message, true); }
         },
         bumpBid: async function(venueId, bidCents) {
@@ -2118,13 +2442,11 @@ export function renderWebDashboardHtml(
         },
       };
 
-      // Boot: check session token from sessionStorage
       renderApp();
       if (authToken) {
         refreshState();
       }
 
-      // Non-disruptive background sync every 3.5s for real-time multi-user updates
       setInterval(function() {
         if (!authToken || !state.authenticated) return;
         if (isRecordingAudio || isCameraOpen || activePlayingCapsuleId) return;
@@ -2283,7 +2605,7 @@ function extractBearerToken(req: IncomingMessage): string | null {
 }
 
 export function createFlareWebServer(
-  initialTheme: ThemeMode = 'night',
+  initialTheme: ThemeMode = 'day',
   options?: { databaseUrl?: string; disablePostgres?: boolean },
 ): {
   readonly server: Server;
@@ -2341,7 +2663,6 @@ export function createFlareWebServer(
           return;
         }
 
-        // Clean in-memory multi-user registration (for isolated unit tests)
         const displayName = String(body['displayName'] ?? '').trim();
         const handle = String(body['handle'] ?? '').trim().toLowerCase().replace(/^@+/, '');
         const password = String(body['password'] ?? '');
@@ -2471,7 +2792,6 @@ export function createFlareWebServer(
         return;
       }
 
-      // Theme endpoints work both before and after login
       if (req.method === 'POST' && url === '/api/theme/toggle') {
         const nextMode = router.toggleTheme();
         if (rawToken) {
@@ -2513,7 +2833,6 @@ export function createFlareWebServer(
           return;
         }
 
-        // In-memory test snapshot
         const ms = rawToken ? mem.sessions.get(rawToken) : undefined;
         const u = ms ? mem.usersById.get(ms.userId) : undefined;
         if (!ms || !u) {
@@ -2669,7 +2988,7 @@ export function createFlareWebServer(
         return;
       }
 
-      // ── ALL FOLLOWING ROUTES REQUIRE AUTHENTICATED USER ──
+      // ── AUTHENTICATED ROUTES (POSTGRESQL) ──
       if (usePg) {
         const sess = await db.resolveSession(rawToken);
         if (!sess) {
@@ -2771,7 +3090,7 @@ export function createFlareWebServer(
         if (req.method === 'POST' && url === '/api/showdown/create') {
           const body = await readJsonBody(req);
           const out = await db.createShowdownSession({
-            metroCode: String(body['metroCode'] ?? 'ATX'),
+            metroCode: String(body['metroCode'] ?? 'DAC'),
             promptText: String(body['promptText'] ?? ''),
             choiceALabel: String(body['choiceALabel'] ?? ''),
             choiceBLabel: String(body['choiceBLabel'] ?? ''),
@@ -3120,7 +3439,7 @@ export function createFlareWebServer(
         const showdownId = `shd_${randomBytes(4).toString('hex')}`;
         mem.showdown = {
           showdownId,
-          metroCode: String(body['metroCode'] ?? 'ATX'),
+          metroCode: String(body['metroCode'] ?? 'DAC'),
           promptText: String(body['promptText'] ?? ''),
           choiceALabel: String(body['choiceALabel'] ?? ''),
           choiceBLabel: String(body['choiceBLabel'] ?? ''),
@@ -3413,8 +3732,8 @@ const isDirectMain =
 
 if (isDirectMain) {
   const port = Number(process.env['WEB_APP_PORT'] ?? process.env['PORT'] ?? 3000);
-  const { server } = createFlareWebServer('night');
+  const { server } = createFlareWebServer('day');
   server.listen(port, '0.0.0.0', () => {
-    console.log(`[FLARE-WEB] Pure Production Multi-User Consumer Web & B2B Portal listening on :${port}`);
+    console.log(`[FLARE-WEB] Minimal Light-First Consumer Web & B2B Portal listening on :${port}`);
   });
 }
