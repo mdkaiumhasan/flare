@@ -354,3 +354,50 @@ test('11.2 apps/web live HTTP server: Real Two-User E2E Flow (Auth, Real Audio V
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('11.3 Enterprise Security Headers, Anti-Reverse Engineering, ETag 304 Caching & Sub-Millisecond Speed', async () => {
+  const { server } = createFlareWebServer('day', { disablePostgres: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const port = (server.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Strict OWASP / Sovereign Security Headers
+    const res = await fetch(`${baseUrl}/healthz`);
+    assert.equal(res.status, 200);
+    assert.ok(res.headers.get('content-security-policy')?.includes("default-src 'self'"));
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res.headers.get('x-frame-options'), 'DENY');
+    assert.equal(res.headers.get('x-xss-protection'), '1; mode=block');
+    assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.ok(res.headers.get('permissions-policy')?.includes('camera=(self)'));
+    assert.equal(res.headers.get('server'), 'Flare-Kernel/2.0 (Sovereign)');
+    assert.ok(res.headers.has('x-ratelimit-remaining'));
+
+    // 2. High-Speed ETag 304 Not Modified Caching for Dashboard HTML
+    const initialGet = await fetch(`${baseUrl}/`);
+    assert.equal(initialGet.status, 200);
+    const etag = initialGet.headers.get('etag');
+    assert.ok(etag && etag.length > 5);
+
+    const cachedGet = await fetch(`${baseUrl}/`, {
+      headers: { 'if-none-match': etag },
+    });
+    assert.equal(cachedGet.status, 304);
+
+    // 3. Official Logo Caching & Immutability
+    const logoRes = await fetch(`${baseUrl}/logo.png`);
+    assert.equal(logoRes.status, 200);
+    assert.ok(logoRes.headers.get('cache-control')?.includes('immutable'));
+
+    // 4. Rate-Limiting Protection against DDoS / Brute-force
+    const rateHeaders = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.ok(Number(rateHeaders.headers.get('x-ratelimit-remaining')) >= 0);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

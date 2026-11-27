@@ -4,7 +4,7 @@
  * Pure Production Edition — Zero Mock Data & Zero Emojis!
  */
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
@@ -1469,8 +1469,54 @@ function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   });
 }
 
-function sendJson(res: ServerResponse, statusCode: number, payload: unknown): void {
-  res.writeHead(statusCode, { 'content-type': 'application/json; charset=utf-8' });
+export const OVERWATCH_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'content-security-policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'x-xss-protection': '1; mode=block',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(self), microphone=(self), geolocation=(self), payment=(), usb=()',
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-resource-policy': 'same-origin',
+  'strict-transport-security': 'max-age=63072000; includeSubDomains; preload',
+  'server': 'Flare-Kernel/2.0 (Sovereign)',
+};
+
+interface OverwatchRateBucket {
+  count: number;
+  resetAt: number;
+}
+const overwatchRateBuckets = new Map<string, OverwatchRateBucket>();
+
+function checkOverwatchRateLimit(ip: string, limit = 500, windowMs = 60000): { ok: boolean; remaining: number; resetSec: number } {
+  const now = Date.now();
+  const b = overwatchRateBuckets.get(ip);
+  if (!b || now > b.resetAt) {
+    overwatchRateBuckets.set(ip, { count: 1, resetAt: now + windowMs });
+    return { ok: true, remaining: limit - 1, resetSec: Math.ceil(windowMs / 1000) };
+  }
+  b.count += 1;
+  const resetSec = Math.max(1, Math.ceil((b.resetAt - now) / 1000));
+  return { ok: b.count <= limit, remaining: Math.max(0, limit - b.count), resetSec };
+}
+
+let cachedOverwatchHtml: string | null = null;
+let cachedOverwatchEtag: string | null = null;
+let cachedOverwatchTheme: string | null = null;
+
+function sendJson(res: ServerResponse, statusCode: number, payload: unknown, extraHeaders?: Record<string, string>): void {
+  for (const [k, v] of Object.entries(OVERWATCH_SECURITY_HEADERS)) {
+    res.setHeader(k, v);
+  }
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'no-store, no-cache, must-revalidate');
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      res.setHeader(k, v);
+    }
+  }
+  res.writeHead(statusCode);
   res.end(JSON.stringify(payload));
 }
 
@@ -1489,13 +1535,40 @@ export function createOverwatchServer(
     bundle;
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = (req.url ?? '/').split('?')[0];
-    await db.ensureConnected();
-
+    const t0 = performance.now();
     try {
+      if (req.socket && typeof req.socket.setNoDelay === 'function') {
+        req.socket.setNoDelay(true);
+      }
+      for (const [k, v] of Object.entries(OVERWATCH_SECURITY_HEADERS)) {
+        res.setHeader(k, v);
+      }
+
+      const clientIp = (typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0]?.trim() : req.socket.remoteAddress) || '127.0.0.1';
+      const rateLimit = checkOverwatchRateLimit(clientIp, 500, 60000);
+      res.setHeader('x-ratelimit-limit', '500');
+      res.setHeader('x-ratelimit-remaining', String(rateLimit.remaining));
+      res.setHeader('x-ratelimit-reset', String(rateLimit.resetSec));
+
+      if (!rateLimit.ok) {
+        return sendJson(res, 429, { error: 'Too many requests to Overwatch. Please slow down.' }, { 'retry-after': String(rateLimit.resetSec) });
+      }
+
+      const url = (req.url ?? '/').split('?')[0];
+      await db.ensureConnected();
+
       if (req.method === 'GET' && (url === '/logo.png' || url === '/favicon.ico' || url === '/favicon.png' || url === '/assets/logo.png')) {
         if (OFFICIAL_LOGO_BUFFER) {
-          res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable' });
+          const etag = '"flr_cc_logo_v1"';
+          res.setHeader('content-type', 'image/png');
+          res.setHeader('cache-control', 'public, max-age=31536000, immutable');
+          res.setHeader('etag', etag);
+          if (req.headers['if-none-match'] === etag) {
+            res.writeHead(304);
+            res.end();
+            return;
+          }
+          res.writeHead(200);
           res.end(OFFICIAL_LOGO_BUFFER);
           return;
         }
@@ -1833,8 +1906,22 @@ export function createOverwatchServer(
 
       if (req.method === 'GET' && url === '/') {
         await db.hydrateFromDatabase(bundle);
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-        res.end(renderOverwatchConsoleHtml(shell, bundle));
+        const curTheme = shell.getTheme();
+        const html = renderOverwatchConsoleHtml(shell, bundle);
+        const etag = `"${createHash('sha256').update(html).digest('base64url').slice(0, 24)}"`;
+
+        res.setHeader('content-type', 'text/html; charset=utf-8');
+        res.setHeader('etag', etag);
+        res.setHeader('cache-control', 'no-cache');
+
+        if (req.headers['if-none-match'] === etag) {
+          res.writeHead(304);
+          res.end();
+          return;
+        }
+
+        res.writeHead(200);
+        res.end(html);
         return;
       }
 

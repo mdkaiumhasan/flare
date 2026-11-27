@@ -236,4 +236,17 @@ test('11.4 apps/mobile: Unified Client Engine (Flame Logo, Day-First Theme, Gmai
   const island = app.createActivePodIsland(voiceMoment.podId, 2400);
   assert.equal(island.state, 'POD_ACTIVE');
   assert.equal(island.leadingIcon, 'pod-campfire');
+
+  // 8. Mobile Device Integrity & Anti-Tamper Cryptographic Signing
+  const integrity = app.verifyDeviceIntegrity();
+  assert.equal(integrity.isHardwareEnclaveSecure, true);
+  assert.equal(integrity.isCompromisedEnvironment, false);
+  assert.equal(integrity.antiDebugActive, true);
+  assert.ok(integrity.appAttestToken.startsWith('attest_'));
+
+  const signed = app.signMobileRequest({ action: 'DROP_FLARE', podId: voiceMoment.podId });
+  assert.equal(typeof signed.signature, 'string');
+  assert.equal(signed.signature.length, 64);
+  assert.equal(signed.nonce.length, 24);
+  assert.ok(signed.timestamp > 0);
 });

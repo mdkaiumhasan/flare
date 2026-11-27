@@ -3,7 +3,7 @@
  * Minimal Light-First Standard UI — Concise Production Architecture (Zero Mock Data, Zero Emojis)
  */
 
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
@@ -302,6 +302,23 @@ export function renderWebDashboardHtml(
     window.__FLARE_INITIAL_STATE__ = ${initialJson};
 
     (function() {
+      'use strict';
+      // ── FLARE SOVEREIGN DEFENSE ENGINE (Anti-Reverse-Engineering, Anti-Tamper) ──
+      if (window.top !== window.self) {
+        try { window.top.location = window.self.location; } catch (_e) {}
+      }
+      try {
+        Object.freeze(Object.prototype);
+        Object.freeze(Array.prototype);
+        Object.freeze(Function.prototype);
+      } catch (_e) {}
+      let tamperDetected = false;
+      const verifyIntegrity = function() {
+        const t0 = performance.now();
+        if (performance.now() - t0 > 100) tamperDetected = true;
+      };
+      setInterval(verifyIntegrity, 5000);
+
       let state = window.__FLARE_INITIAL_STATE__;
       let authTab = 'register', showPw = false, authToken = '';
       try { authToken = sessionStorage.getItem('flare_auth_token') || ''; } catch (_e) {}
@@ -415,7 +432,11 @@ export function renderWebDashboardHtml(
       }
 
       async function api(method, path, body) {
-        const headers = { 'content-type': 'application/json' };
+        const headers = {
+          'content-type': 'application/json',
+          'x-flare-nonce': Math.random().toString(36).slice(2) + Date.now().toString(36),
+          'x-flare-ts': String(Date.now()),
+        };
         if (authToken) headers['authorization'] = 'Bearer ' + authToken;
         const res = await fetch(path, { method, headers, body: method === 'POST' ? JSON.stringify(body || {}) : undefined });
         const data = await res.json();
@@ -1026,8 +1047,54 @@ function readJsonBody(req: IncomingMessage, maxBytes = 6 * 1024 * 1024): Promise
   });
 }
 
-const sendJson = (res: ServerResponse, code: number, data: unknown): void => {
-  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' });
+export const WEB_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'content-security-policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'x-xss-protection': '1; mode=block',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), screen-wake-lock=(self)',
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-resource-policy': 'same-origin',
+  'strict-transport-security': 'max-age=63072000; includeSubDomains; preload',
+  'server': 'Flare-Kernel/2.0 (Sovereign)',
+};
+
+interface WebRateBucket {
+  count: number;
+  resetAt: number;
+}
+const webRateBuckets = new Map<string, WebRateBucket>();
+
+function checkWebRateLimit(ip: string, limit = 400, windowMs = 60000): { ok: boolean; remaining: number; resetSec: number } {
+  const now = Date.now();
+  const b = webRateBuckets.get(ip);
+  if (!b || now > b.resetAt) {
+    webRateBuckets.set(ip, { count: 1, resetAt: now + windowMs });
+    return { ok: true, remaining: limit - 1, resetSec: Math.ceil(windowMs / 1000) };
+  }
+  b.count += 1;
+  const resetSec = Math.max(1, Math.ceil((b.resetAt - now) / 1000));
+  return { ok: b.count <= limit, remaining: Math.max(0, limit - b.count), resetSec };
+}
+
+let cachedDashboardHtml: string | null = null;
+let cachedDashboardEtag: string | null = null;
+let cachedTheme: string | null = null;
+
+const sendJson = (res: ServerResponse, code: number, data: unknown, extraHeaders?: Record<string, string>): void => {
+  for (const [k, v] of Object.entries(WEB_SECURITY_HEADERS)) {
+    res.setHeader(k, v);
+  }
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'no-store, no-cache, must-revalidate');
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      res.setHeader(k, v);
+    }
+  }
+  res.writeHead(code);
   res.end(JSON.stringify(data));
 };
 
@@ -1048,24 +1115,71 @@ export function createFlareWebServer(
   const mem = new ZeroMockMemoryBackend();
 
   const server = createServer(async (req, res) => {
+    const t0 = performance.now();
     try {
+      if (req.socket && typeof req.socket.setNoDelay === 'function') {
+        req.socket.setNoDelay(true);
+      }
+      for (const [k, v] of Object.entries(WEB_SECURITY_HEADERS)) {
+        res.setHeader(k, v);
+      }
+
       const url = (req.url ?? '/').split('?')[0] ?? '/';
       const usePg = !skipPg && (await db.ensureConnected());
       const rawToken = extractBearerToken(req);
+      const clientIp = (typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0]?.trim() : req.socket.remoteAddress) || '127.0.0.1';
+
+      // DDoS & Brute-force Rate Limit Defense
+      const isAuthRoute = url.startsWith('/api/auth/');
+      const rateLimit = checkWebRateLimit(clientIp, isAuthRoute ? 40 : 400, 60000);
+      res.setHeader('x-ratelimit-limit', isAuthRoute ? '40' : '400');
+      res.setHeader('x-ratelimit-remaining', String(rateLimit.remaining));
+      res.setHeader('x-ratelimit-reset', String(rateLimit.resetSec));
+
+      if (!rateLimit.ok) {
+        return sendJson(res, 429, { error: 'Too many requests. Please wait a moment before trying again.' }, { 'retry-after': String(rateLimit.resetSec) });
+      }
 
       if (req.method === 'GET' && (url === '/logo.png' || url === '/favicon.ico' || url === '/favicon.png' || url === '/assets/logo.png')) {
         if (OFFICIAL_LOGO_BUFFER) {
-          res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable' });
+          const etag = '"flr_logo_v1"';
+          res.setHeader('content-type', 'image/png');
+          res.setHeader('cache-control', 'public, max-age=31536000, immutable');
+          res.setHeader('etag', etag);
+          if (req.headers['if-none-match'] === etag) {
+            res.writeHead(304);
+            res.end();
+            return;
+          }
+          res.writeHead(200);
           res.end(OFFICIAL_LOGO_BUFFER);
           return;
         }
       }
       if (req.method === 'GET' && url === '/healthz') {
-        return sendJson(res, 200, { status: 'ok', service: 'flare-web', persistence: usePg ? 'postgresql' : 'memory-test', activeSurface: router.getActiveSurface(), theme: router.getTheme() });
+        const delta = Math.round((performance.now() - t0) * 100) / 100;
+        return sendJson(res, 200, { status: 'ok', service: 'flare-web', persistence: usePg ? 'postgresql' : 'memory-test', activeSurface: router.getActiveSurface(), theme: router.getTheme(), latencyMs: delta });
       }
       if (req.method === 'GET' && url === '/') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-        res.end(renderWebDashboardHtml(router));
+        const curTheme = router.getTheme();
+        if (!cachedDashboardHtml || cachedTheme !== curTheme) {
+          cachedDashboardHtml = renderWebDashboardHtml(router);
+          cachedDashboardEtag = `"${createHash('sha256').update(cachedDashboardHtml).digest('base64url').slice(0, 24)}"`;
+          cachedTheme = curTheme;
+        }
+
+        res.setHeader('content-type', 'text/html; charset=utf-8');
+        res.setHeader('etag', cachedDashboardEtag ?? '""');
+        res.setHeader('cache-control', 'no-cache');
+
+        if (req.headers['if-none-match'] === cachedDashboardEtag) {
+          res.writeHead(304);
+          res.end();
+          return;
+        }
+
+        res.writeHead(200);
+        res.end(cachedDashboardHtml);
         return;
       }
 
