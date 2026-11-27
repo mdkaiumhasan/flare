@@ -115,15 +115,12 @@ function createDefaultBundle(initialTheme: ThemeMode = 'night'): OverwatchContro
     credentialId: 'cred_passkey_ed25519_01',
   });
 
+  // Zero pre-seeded mock runs, zero fake prompts, zero fake users, zero fake shred receipts!
   const twin = new DigitalTwinController();
-  twin.runSimulation(600);
-
   const warRoom = new HsgeWarRoomController('ATX');
   const oracle = new OracleConsoleController();
-  oracle.submitPrompt('Show active pods and vote distribution in ATX', 'FOUNDER_SOVEREIGN');
-
   const director = new ShowdownDirectorController('ATX');
-  const ignition = new CityIgnitionController('ATX', 420);
+  const ignition = new CityIgnitionController('ATX', 0);
   const mirror = new MirrorSafetyController();
   const demandRadar = new DemandGapRadarController();
   const finops = new FinOpsTickerController('ATX');
@@ -131,7 +128,6 @@ function createDefaultBundle(initialTheme: ThemeMode = 'night'): OverwatchContro
   const sre = new SreChaosController();
   const ota = new RemoteThemeOtaController();
   const legal = new LegalVaultController();
-  legal.executeCryptoShred('usr_redacted_ccpa_01', 'US_CCPA');
   const merkle = new MerkleAuditVerifierController();
 
   return {
@@ -1148,7 +1144,7 @@ export function renderOverwatchConsoleHtml(
             '<h1 style="margin:0 0 6px;font-size:18px;">M12 // Legal Compliance Vault (CCPA / PIPEDA Crypto-Shredding)</h1>' +
             '<p style="margin:0 0 16px;font-size:12px;color:var(--txt-secondary);">Execute irreversible per-user Master DEK destruction and issue verifiable Zero-GPS cryptographic erasure receipts.</p>' +
             '<div class="sub-box" style="margin-bottom:16px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">' +
-              '<div style="flex:1;min-width:180px;"><label class="field-label">Target User ID</label><input id="shredUserId" class="input" value="usr_request_erasure_99" /></div>' +
+              '<div style="flex:1;min-width:180px;"><label class="field-label">Target Real User ID or @handle</label><input id="shredUserId" class="input" placeholder="Enter real user UUID or @handle..." /></div>' +
               '<div><label class="field-label">Jurisdiction</label><select id="shredJurisdiction" class="select"><option value="US_CCPA">US_CCPA (California)</option><option value="CA_PIPEDA">CA_PIPEDA (Canada)</option></select></div>' +
               '<button type="button" class="btn btn-danger" onclick="window.overwatchApp.executeLegalShred()">EXECUTE IRREVERSIBLE CRYPTO-SHRED</button>' +
             '</div>' +
@@ -1455,28 +1451,23 @@ function sendJson(res: ServerResponse, statusCode: number, payload: unknown): vo
   res.end(JSON.stringify(payload));
 }
 
-export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
+export function createOverwatchServer(
+  initialTheme: ThemeMode = 'night',
+  options?: { databaseUrl?: string; disablePostgres?: boolean },
+): {
   readonly server: Server;
   readonly shell: SovereignOverwatchShell;
   readonly controllers: OverwatchControllersBundle;
   readonly db: OverwatchPostgresPersistence;
 } {
   const bundle = createDefaultBundle(initialTheme);
-  const db = new OverwatchPostgresPersistence();
-  let dbSeeded = false;
+  const db = new OverwatchPostgresPersistence(options?.databaseUrl, options?.disablePostgres === true);
   const { shell, twin, warRoom, oracle, director, ignition, mirror, demandRadar, finops, dunbar, sre, ota, legal, merkle } =
     bundle;
 
-  const ensureDbInit = async () => {
-    if (!dbSeeded) {
-      dbSeeded = true;
-      await db.initAndSeed(bundle);
-    }
-  };
-
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = (req.url ?? '/').split('?')[0];
-    await ensureDbInit();
+    await db.ensureConnected();
 
     try {
       if (req.method === 'GET' && url === '/healthz') {
@@ -1492,6 +1483,7 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
       }
 
       if (req.method === 'GET' && url === '/api/state') {
+        await db.hydrateFromDatabase(bundle);
         sendJson(res, 200, {
           ...buildSnapshot(bundle),
           databaseConnected: db.isReady(),
@@ -1655,18 +1647,25 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
 
       if (req.method === 'POST' && url === '/api/showdown/configure') {
         const body = await readJsonBody(req);
+        const prompt = typeof body['prompt'] === 'string' ? String(body['prompt']) : director.getState().activePrompt;
+        const choiceA = typeof body['choiceA'] === 'string' ? String(body['choiceA']) : director.getState().choiceA;
+        const choiceB = typeof body['choiceB'] === 'string' ? String(body['choiceB']) : director.getState().choiceB;
         if (typeof body['prompt'] === 'string') {
-          director.setScheduledPrompt(
-            String(body['prompt']),
-            String(body['choiceA'] ?? 'Option A'),
-            String(body['choiceB'] ?? 'Option B'),
-          );
+          director.setScheduledPrompt(prompt, choiceA || 'Option A', choiceB || 'Option B');
         }
-        if (body['status'] === 'VOTING_OPEN') {
+        const statusStr = String(body['status'] ?? 'SCHEDULED');
+        if (statusStr === 'VOTING_OPEN') {
           director.openShowdownVoting();
-        } else if (body['status'] === 'CLOSED') {
+        } else if (statusStr === 'CLOSED') {
           director.closeShowdownVoting();
         }
+        await db.configureShowdownInDb({
+          metroCode: shell.getActiveMetro(),
+          promptText: prompt || 'Tonight 9:09 PM City Showdown',
+          choiceALabel: choiceA || 'Option A',
+          choiceBLabel: choiceB || 'Option B',
+          status: statusStr,
+        });
         sendJson(res, 200, director.getState());
         return;
       }
@@ -1740,7 +1739,7 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
           targetScope: target.targetKey,
           cosignerStaffId: 'staff_sre_02',
         });
-        await db.updateKillSwitch(id, activate, staffId);
+        await db.updateKillSwitch(id, target.targetType, target.targetKey, activate, staffId);
         await db.syncMerkleChainToDb(bundle);
         sendJson(res, 200, target);
         return;
@@ -1761,9 +1760,14 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
 
       if (req.method === 'POST' && url === '/api/legal/shred') {
         const body = await readJsonBody(req);
-        const userId = String(body['userId'] ?? 'usr_shred_target');
+        const userId = String(body['userId'] ?? '').trim();
+        if (!userId) {
+          sendJson(res, 400, { error: 'USER_IDENTIFIER_REQUIRED' });
+          return;
+        }
         const jurisdiction: 'US_CCPA' | 'CA_PIPEDA' =
           body['jurisdiction'] === 'CA_PIPEDA' ? 'CA_PIPEDA' : 'US_CCPA';
+        await db.executeLegalCryptoShredInDb(userId);
         const receipt = legal.executeCryptoShred(userId, jurisdiction);
         merkle.appendRecord({
           actorStaffId: shell.getStaffSession()?.staffId ?? 'staff_sovereign_01',
@@ -1786,19 +1790,18 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
         const body = await readJsonBody(req);
         const seq = Number(body['sequence'] ?? 2);
         const report = merkle.simulateTamperAttack(seq);
-        await db.syncMerkleChainToDb(bundle);
         sendJson(res, 200, report);
         return;
       }
 
       if (req.method === 'POST' && url === '/api/merkle/reset') {
         merkle.resetAndSeedChain();
-        await db.syncMerkleChainToDb(bundle);
         sendJson(res, 200, merkle.verifyLiveChain());
         return;
       }
 
       if (req.method === 'GET' && url === '/') {
+        await db.hydrateFromDatabase(bundle);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         res.end(renderOverwatchConsoleHtml(shell, bundle));
         return;

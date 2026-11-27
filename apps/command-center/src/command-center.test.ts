@@ -178,14 +178,25 @@ test('10.3 Command Center Modules 5 to 8: City Ignition, Mirror Safety, Demand R
   assert.equal(cluster.mirrorQuarantined[0]?.userId, 'usr_troll_1');
 
   const radar = new DemandGapRadarController();
+  assert.equal(radar.getDemandGaps('ATX').length, 0); // Zero pre-seeded mock demand points!
+  radar.recordDemandPoint({
+    spatialCellId: 'fh3:r9:-4192:1438',
+    centroidLat: 30.2849,
+    centroidLng: -97.7341,
+    activePodsCount: 14,
+    nearbyPartnerVenues: 1,
+    unmonetizedImpressions: 1200,
+    suggestedCpaBidCents: 900,
+  });
   const gaps = radar.getDemandGaps('ATX');
-  assert.ok(gaps.length >= 2);
+  assert.equal(gaps.length, 1);
   const gapCell = gaps.find(g => g.spatialCellId === 'fh3:r9:-4192:1438');
   assert.ok(gapCell);
   assert.ok(gapCell.suggestedCpaBidCents >= 300);
 
   const finops = new FinOpsTickerController('ATX');
   const initial = finops.getMetrics();
+  assert.equal(initial.hourlyRevenueCents, 0); // Starts at $0.00 (Zero mock revenue!)
   assert.ok(initial.isProfitable);
   finops.recordPodCompletion(1500, 45, 5);
   const updated = finops.getMetrics();
@@ -278,7 +289,7 @@ test('10.4 Command Center Modules 9 to 13: Dunbar, SRE Chaos, OTA Theme, Legal V
 });
 
 test('10.5 Command Center live HTTP server: full interactive E2E workflow across all 13 modules & Two-Key Nuclear', async () => {
-  const { server } = createOverwatchServer('night');
+  const { server } = createOverwatchServer('night', { disablePostgres: true });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const port = (server.address() as AddressInfo).port;
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -366,9 +377,13 @@ test('10.5 Command Center live HTTP server: full interactive E2E workflow across
     assert.equal(sdRes.status, 200);
     assert.equal(sdRes.data['status'], 'VOTING_OPEN');
 
-    const ignRes = await postJson('/api/ignition/arrivals', { count: 200 });
+    const ignWarm = await postJson('/api/ignition/arrivals', { count: 200 });
+    assert.equal(ignWarm.status, 200);
+    assert.equal(ignWarm.data['isIgnited'], false); // 0 + 200 < 250 threshold (zero pre-seeded fake users!)
+
+    const ignRes = await postJson('/api/ignition/arrivals', { count: 60 });
     assert.equal(ignRes.status, 200);
-    assert.equal(ignRes.data['isIgnited'], true);
+    assert.equal(ignRes.data['isIgnited'], true); // 200 + 60 = 260 >= 250 threshold!
 
     const sweepRes = await postJson('/api/mirror/sweep', { botCount: 4, authenticCount: 4 });
     assert.equal(sweepRes.status, 200);

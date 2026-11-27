@@ -36,7 +36,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-flare_admin}:${POSTGRES_PASSWORD:-flare_local_dev_password_change_me}@postgres:5432/${POSTGRES_DB:-flare_enterprise}
+      DATABASE_URL: postgres://${POSTGRES_USER:-flare_admin}:${POSTGRES_PASSWORD:-225387}@postgres:5432/${POSTGRES_DB:-flare_enterprise}
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 2000
       DEFAULT_POOL_SIZE: 40

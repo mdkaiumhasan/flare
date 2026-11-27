@@ -1,5 +1,6 @@
 /**
  * FLARE Web Consumer App & B2B Partner Portal Comprehensive Types
+ * Pure Production Edition — Zero Mock Data
  */
 
 import type { FlareIconName, ResolvedIconRenderPlan } from '@flare/ui-tokens';
@@ -9,7 +10,7 @@ import type {
 } from '@flare/shared';
 
 export type ConsumerSurfaceId =
-  | 'radar'              // Surface 1: 3D Spatial Radar, Hex Grid & Mutual Curiosity Gate
+  | 'radar'              // Surface 1: Spatial Radar, Live Feed & Mutual Curiosity Gate
   | 'pod-room'           // Surface 2: 45m Ephemeral Campfire Pod, Binary Quorum Orb & Double-Blind Resonate
   | 'soundtrack-sync'    // Surface 3: +-5s Soundtrack Synchronicity & Music Twin Pods
   | 'showdown'           // Surface 4: 9:09 PM Cultural Showdown, Golden-Split & 60s App Clip Pass
@@ -19,7 +20,12 @@ export type ConsumerSurfaceId =
 
 export interface WebSessionState {
   readonly userId: string;
+  readonly handle?: string;
   readonly displayName: string;
+  readonly bioStatus?: string;
+  readonly cityLabel?: string;
+  readonly lat?: number;
+  readonly lng?: number;
   readonly isVerifiedAdult: boolean;
   readonly campusDomain: string | null;
   readonly trustAura: number;
@@ -42,22 +48,32 @@ export interface ResolvedWebNavItem extends WebNavRoute {
 
 export interface RadarCapsuleNode {
   readonly capsuleId: string;
+  readonly podId?: string;
   readonly cellId: string;
   readonly kind: 'pod' | 'vortex' | 'music' | 'campus';
   readonly title: string;
+  readonly authorUserId?: string;
+  readonly authorDisplayName?: string;
+  readonly authorHandle?: string;
+  readonly authorLocationLabel?: string;
   readonly maskedPreview: string;
   readonly unlockedTopic: string;
+  readonly isUnlockedForViewer?: boolean;
   readonly participantCount: number;
   readonly distanceMiles: number;
   readonly campusOnly: boolean;
   readonly modality: 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_KEYSTROKE';
+  readonly audioDataUrl?: string | null;
+  readonly audioDurationSec?: number;
+  readonly mediaDataUrl?: string | null;
   readonly createdAtUnixMs: number;
 }
 
 export interface PodParticipantView {
   readonly userId: string;
+  readonly handle?: string;
   readonly displayName: string;
-  readonly archetype: 'Spark Catalyst' | 'Warm Listener' | 'Storyteller' | 'Host';
+  readonly archetype: 'Spark Catalyst' | 'Warm Listener' | 'Storyteller' | 'Host' | 'Member';
   readonly trustAura: number;
   readonly azimuthDeg: number;
   readonly stereoPan: number;
@@ -68,6 +84,7 @@ export interface PodParticipantView {
 
 export interface PodChatMessageView {
   readonly messageId: string;
+  readonly senderUserId?: string;
   readonly senderName: string;
   readonly senderRole: string;
   readonly text: string;
@@ -89,6 +106,7 @@ export interface VaultCapsuleRecord {
 
 export interface OrbitPeerView {
   readonly peerId: string;
+  readonly handle?: string;
   readonly displayName: string;
   readonly tier: 'INNER' | 'OUTER' | 'SPARK';
   readonly verifiedCollisions: number;
@@ -104,6 +122,8 @@ export interface PartnerPortalVenueView {
   readonly venueName: string;
   readonly metroCode: string;
   readonly category: string;
+  readonly addressLine?: string;
+  readonly perkSummary?: string;
   readonly spatialCellId: string;
   readonly cpaBidCents: number;
   readonly dailyBudgetCents: number;

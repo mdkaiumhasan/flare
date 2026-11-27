@@ -150,10 +150,10 @@ async function main() {
     CORS_ALLOWED_ORIGINS: 'http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001',
     ...(pgHealthy
       ? {
-          DATABASE_URL:
-            process.env.DATABASE_URL ??
-            'postgres://flare_admin:225387@127.0.0.1:5435/flare_enterprise',
-        }
+        DATABASE_URL:
+          process.env.DATABASE_URL ??
+          'postgres://flare_admin:225387@127.0.0.1:5435/flare_enterprise',
+      }
       : {}),
     VALKEY_URL: process.env.VALKEY_URL ?? 'redis://127.0.0.1:6379',
     NATS_URL: process.env.NATS_URL ?? 'nats://127.0.0.1:4222',
@@ -246,7 +246,7 @@ async function main() {
   console.log('  03. Core API Control Plane (Postgres)   : http://localhost:4000/healthz');
   console.log('  04. Realtime Go Gateway (Docker :4100)  : http://localhost:4100/healthz');
   console.log('  05. Invisible AI Worker (HSGE/ORACLE)   : http://localhost:4200/healthz');
-  console.log('  06. Docker Containers Active            : flare-postgres (:5432), flare-valkey (:6379), flare-nats (:4222), flare-realtime-go (:4100)');
+  console.log('  06. Docker Containers Active            : flare-postgres (:5435->5432), flare-valkey (:6379), flare-nats (:4222), flare-realtime-go (:4100)');
   console.log('================================================================================\n');
 
   if (isCheckOnly) {

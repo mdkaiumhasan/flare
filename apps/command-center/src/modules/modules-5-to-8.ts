@@ -3,6 +3,7 @@
  * Module 6: Phantom Mirror-Pod Safety & Troll Quarantine
  * Module 7: B2B Demand-Gap Radar
  * Module 8: Live FinOps Ticker
+ * Pure Production Edition — Zero Pre-Seeded Mock Data
  */
 
 import type { SpatialRingCode } from '@flare/proto';
@@ -26,7 +27,7 @@ export interface CityIgnitionState {
 export class CityIgnitionController {
   private state: CityIgnitionState;
 
-  constructor(metroCode: string = 'ATX', initialUsers: number = 350) {
+  constructor(metroCode: string = 'ATX', initialUsers: number = 0) {
     const isIgnited = initialUsers >= 250;
     const dummyAnchor = createDummyCandidate('anchor', 1);
     const poolRes = selectElasticLiquidityPool(dummyAnchor, [], Date.now());
@@ -42,6 +43,15 @@ export class CityIgnitionController {
 
   public getState(): CityIgnitionState {
     return { ...this.state };
+  }
+
+  public setLiveActiveUsersCount(count: number): void {
+    const clean = Math.max(0, count);
+    this.state = {
+      ...this.state,
+      activeUsersCount: clean,
+      isIgnited: clean >= this.state.ignitionThreshold,
+    };
   }
 
   public registerArrivals(userCount: number): void {
@@ -91,9 +101,9 @@ export interface MirrorSafetyState {
 
 export class MirrorSafetyController {
   private state: MirrorSafetyState = {
-    totalQuarantinedActors: 14,
-    activeMirrorPods: 3,
-    spectralRaidDetections: 2,
+    totalQuarantinedActors: 0,
+    activeMirrorPods: 0,
+    spectralRaidDetections: 0,
     isolatedCloneRate: 1.0,
   };
 
@@ -107,6 +117,7 @@ export class MirrorSafetyController {
       this.state = {
         ...this.state,
         totalQuarantinedActors: this.state.totalQuarantinedActors + cluster.mirrorQuarantined.length,
+        activeMirrorPods: this.state.activeMirrorPods + 1,
         spectralRaidDetections: this.state.spectralRaidDetections + 1,
       };
     }
@@ -187,37 +198,19 @@ export interface DemandGapPoint {
 export class DemandGapRadarController {
   private demandPoints: Map<string, DemandGapPoint> = new Map();
 
-  constructor() {
-    this.seedDefaultDemandPoints();
+  public getDemandGaps(_metroCode: string): readonly DemandGapPoint[] {
+    return Array.from(this.demandPoints.values());
   }
 
-  public getDemandGaps(metroCode: string): readonly DemandGapPoint[] {
-    return Array.from(this.demandPoints.values());
+  public setDemandPoints(points: readonly DemandGapPoint[]): void {
+    this.demandPoints.clear();
+    for (const p of points) {
+      this.demandPoints.set(p.spatialCellId, p);
+    }
   }
 
   public recordDemandPoint(point: DemandGapPoint): void {
     this.demandPoints.set(point.spatialCellId, point);
-  }
-
-  private seedDefaultDemandPoints(): void {
-    this.demandPoints.set('fh3:r9:-4191:1437', {
-      spatialCellId: 'fh3:r9:-4191:1437',
-      centroidLat: 30.2672,
-      centroidLng: -97.7431,
-      activePodsCount: 8,
-      nearbyPartnerVenues: 3,
-      unmonetizedImpressions: 450,
-      suggestedCpaBidCents: 650,
-    });
-    this.demandPoints.set('fh3:r9:-4192:1438', {
-      spatialCellId: 'fh3:r9:-4192:1438',
-      centroidLat: 30.2849,
-      centroidLng: -97.7341,
-      activePodsCount: 14,
-      nearbyPartnerVenues: 1,
-      unmonetizedImpressions: 1200,
-      suggestedCpaBidCents: 900,
-    });
   }
 }
 
@@ -238,26 +231,42 @@ export class FinOpsTickerController {
   private currentMetrics: FinOpsLiveMetrics;
 
   constructor(metroCode: string = 'ATX') {
-    const revenue = 14500;
-    const compute = 1200;
-    const livekit = 2100;
-    const ai = 950;
-    const cost = compute + livekit + ai;
-    const margin = revenue - cost;
     this.currentMetrics = {
       metroCode,
-      hourlyRevenueCents: revenue,
-      hourlyComputeCostCents: compute,
-      hourlyLivekitCostCents: livekit,
-      hourlyAiCostCents: ai,
-      hourlyNetMarginCents: margin,
-      netMarginPercentage: Math.round((margin / revenue) * 10000) / 100,
-      isProfitable: margin > 0,
+      hourlyRevenueCents: 0,
+      hourlyComputeCostCents: 0,
+      hourlyLivekitCostCents: 0,
+      hourlyAiCostCents: 0,
+      hourlyNetMarginCents: 0,
+      netMarginPercentage: 0,
+      isProfitable: true,
     };
   }
 
   public getMetrics(): FinOpsLiveMetrics {
     return { ...this.currentMetrics };
+  }
+
+  public setMetricsFromDb(input: {
+    metroCode: string;
+    hourlyRevenueCents: number;
+    hourlyComputeCostCents: number;
+    hourlyLivekitCostCents: number;
+    hourlyAiCostCents: number;
+  }): void {
+    const cost = input.hourlyComputeCostCents + input.hourlyLivekitCostCents + input.hourlyAiCostCents;
+    const margin = input.hourlyRevenueCents - cost;
+    this.currentMetrics = {
+      metroCode: input.metroCode,
+      hourlyRevenueCents: input.hourlyRevenueCents,
+      hourlyComputeCostCents: input.hourlyComputeCostCents,
+      hourlyLivekitCostCents: input.hourlyLivekitCostCents,
+      hourlyAiCostCents: input.hourlyAiCostCents,
+      hourlyNetMarginCents: margin,
+      netMarginPercentage:
+        input.hourlyRevenueCents > 0 ? Math.round((margin / input.hourlyRevenueCents) * 10000) / 100 : 0,
+      isProfitable: margin >= 0,
+    };
   }
 
   public recordPodCompletion(revenueCents: number, durationMinutes: number, memberCount: number): void {
@@ -279,7 +288,7 @@ export class FinOpsTickerController {
       hourlyAiCostCents: newAi,
       hourlyNetMarginCents: margin,
       netMarginPercentage: newRev > 0 ? Math.round((margin / newRev) * 10000) / 100 : 0,
-      isProfitable: margin > 0,
+      isProfitable: margin >= 0,
     };
   }
 }

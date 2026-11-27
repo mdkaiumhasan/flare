@@ -4,6 +4,7 @@
  * Module 11: Remote Theme & OTA Config
  * Module 12: Legal Vault (CCPA / PIPEDA Shred & Zero-GPS Export)
  * Module 13: Merkle Audit Verifier
+ * Pure Production Edition — Zero Pre-Seeded Mock Data
  */
 
 import {
@@ -26,15 +27,21 @@ export interface DunbarGraphMetrics {
 }
 
 export class DunbarScienceController {
+  private metrics: DunbarGraphMetrics = {
+    totalUsersAnalyzed: 0,
+    avgInnerOrbitSize: 0,
+    avgOuterOrbitSize: 0,
+    innerCapViolations: 0,
+    outerCapViolations: 0,
+    mutualResonanceRate: 0,
+  };
+
   public getMetrics(): DunbarGraphMetrics {
-    return {
-      totalUsersAnalyzed: 1250,
-      avgInnerOrbitSize: 7.4,
-      avgOuterOrbitSize: 48.2,
-      innerCapViolations: 0,
-      outerCapViolations: 0,
-      mutualResonanceRate: 0.38,
-    };
+    return { ...this.metrics };
+  }
+
+  public setMetrics(next: DunbarGraphMetrics): void {
+    this.metrics = { ...next };
   }
 
   public validateDunbarCap(innerCount: number, outerCount: number): boolean {
@@ -57,7 +64,7 @@ export class SreChaosController {
   private killSwitches: Map<string, KillSwitchTarget> = new Map();
 
   constructor() {
-    this.seedKillSwitches();
+    this.seedNominalCircuits();
   }
 
   public getKillSwitches(): readonly KillSwitchTarget[] {
@@ -90,7 +97,7 @@ export class SreChaosController {
     return updated;
   }
 
-  private seedKillSwitches(): void {
+  private seedNominalCircuits(): void {
     this.killSwitches.set('ks_global_ws', {
       id: 'ks_global_ws',
       targetType: 'GLOBAL',
@@ -125,12 +132,12 @@ export interface RemoteOtaConfig {
 
 export class RemoteThemeOtaController {
   private config: RemoteOtaConfig = {
-    configVersion: '1.4.0',
+    configVersion: '1.0.0',
     defaultTheme: 'night',
     minClientVersion: '1.0.0',
     forcedOtaUpdate: false,
     visualAccentOverride: undefined,
-    dynamicBanners: ['Showdown at 9:09 PM Tonight!'],
+    dynamicBanners: [],
   };
 
   public getConfig(): RemoteOtaConfig {
@@ -212,25 +219,13 @@ export class MerkleAuditVerifierController {
       payloadSha256: '0'.repeat(64),
       timestampUnixMs: 1700000000000,
     });
-    this.appendRecord({
-      actorStaffId: 'staff_sovereign_01',
-      staffRole: 'FOUNDER_SOVEREIGN',
-      actionCode: 'HSGE_OMEGA_WEIGHTS_SEALED',
-      targetScope: 'metro:ATX',
-      cosignerStaffId: 'staff_sre_02',
-      payloadSha256: 'a'.repeat(64),
-      timestampUnixMs: 1700000005000,
-    });
-    this.appendRecord({
-      actorStaffId: 'staff_sre_02',
-      staffRole: 'SRE_OPS',
-      actionCode: 'B2B_SAFE_HAVEN_ATTEST_SYNC',
-      targetScope: 'metro:ATX',
-      cosignerStaffId: 'staff_sovereign_01',
-      payloadSha256: 'b'.repeat(64),
-      timestampUnixMs: 1700000010000,
-    });
     return this.getLiveChain();
+  }
+
+  public setChainFromDatabase(records: readonly MerkleAuditRecord[]): void {
+    if (records.length > 0) {
+      this.liveChain = [...records];
+    }
   }
 
   public appendRecord(input: {
@@ -274,7 +269,8 @@ export class MerkleAuditVerifierController {
   }
 
   public simulateTamperAttack(sequenceToTamper = 2): MerkleVerificationReport {
-    const idx = this.liveChain.findIndex((r) => r.sequence === sequenceToTamper);
+    const targetSeq = Math.min(sequenceToTamper, this.liveChain.length);
+    const idx = this.liveChain.findIndex((r) => r.sequence === targetSeq);
     if (idx >= 0) {
       const target = this.liveChain[idx]!;
       this.liveChain[idx] = {

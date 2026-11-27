@@ -3,6 +3,7 @@
  * Module 2: HSGE-OMEGA X-Ray & War-Room
  * Module 3: ORACLE Console
  * Module 4: 9:09 Director
+ * Pure Production Edition — Zero Pre-Seeded Mock Data
  */
 
 import type { HsgeOmegaWeights, MonteCarloSimulationSummary } from '@flare/proto';
@@ -74,14 +75,21 @@ export class HsgeWarRoomController {
     this.state = {
       metroCode,
       weights: defaultHsgeOmegaWeights(),
-      activeQuorumLocks: 42,
-      candidateWindowUtilization: 0.88,
+      activeQuorumLocks: 0,
+      candidateWindowUtilization: 0.0,
       lastOptimizedAt: Date.now(),
     };
   }
 
   public getState(): HsgeWarRoomState {
     return { ...this.state };
+  }
+
+  public setLiveQuorumCount(count: number): void {
+    this.state = {
+      ...this.state,
+      activeQuorumLocks: Math.max(0, count),
+    };
   }
 
   public updateWeights(partial: Partial<HsgeOmegaWeights>): HsgeOmegaWeights {
@@ -101,7 +109,7 @@ export class HsgeWarRoomController {
       p99SolveLatencyMs: 1.84,
       targetSlaMs: 40.0,
       emptyPodRate: 0.0,
-      giniAirtimeIndex: 0.22,
+      giniAirtimeIndex: 0.0,
       dyadSynergyBoostActive: true,
     };
   }
@@ -121,7 +129,7 @@ export interface OracleQueryResponse {
 export class OracleConsoleController {
   private queryHistory: OracleQueryResponse[] = [];
 
-  public submitPrompt(prompt: string, staffRole: string): OracleQueryResponse {
+  public submitPrompt(prompt: string, _staffRole: string): OracleQueryResponse {
     const start = Date.now();
     const forbiddenTokens = [
       'governance.',
@@ -194,6 +202,8 @@ export interface ShowdownDirectorState {
   readonly activePrompt: string;
   readonly choiceA: string;
   readonly choiceB: string;
+  readonly votesA: number;
+  readonly votesB: number;
   readonly currentGoldenSplit: number;
   readonly status: 'SCHEDULED' | 'VOTING_OPEN' | 'RESOLVING' | 'CLOSED';
 }
@@ -206,11 +216,13 @@ export class ShowdownDirectorController {
     this.state = {
       metroCode,
       scheduledCountdownMs: Math.max(0, nextSchedule.scheduledAtUnixMs - Date.now()),
-      activePrompt: 'Morning Brew vs Late-Night Diner',
-      choiceA: 'Early Sunrise Roast',
-      choiceB: 'Midnight Espresso & Neon',
-      currentGoldenSplit: 0.51,
-      status: 'SCHEDULED',
+      activePrompt: '',
+      choiceA: '',
+      choiceB: '',
+      votesA: 0,
+      votesB: 0,
+      currentGoldenSplit: 0.5,
+      status: 'CLOSED',
     };
   }
 
@@ -218,9 +230,44 @@ export class ShowdownDirectorController {
     return { ...this.state };
   }
 
-  public evaluatePromptBalance(predictedOptionARate = 0.51): number {
-    const score = scoreGoldenSplitPrompt(predictedOptionARate, 0.5);
-    return score;
+  public syncFromDatabaseSession(session: {
+    metroCode: string;
+    promptText: string;
+    choiceALabel: string;
+    choiceBLabel: string;
+    votesA: number;
+    votesB: number;
+    goldenSplit: number;
+    isActive: boolean;
+  } | null): void {
+    if (!session) {
+      this.state = {
+        ...this.state,
+        activePrompt: '',
+        choiceA: '',
+        choiceB: '',
+        votesA: 0,
+        votesB: 0,
+        currentGoldenSplit: 0.5,
+        status: 'CLOSED',
+      };
+      return;
+    }
+    this.state = {
+      ...this.state,
+      metroCode: session.metroCode,
+      activePrompt: session.promptText,
+      choiceA: session.choiceALabel,
+      choiceB: session.choiceBLabel,
+      votesA: session.votesA,
+      votesB: session.votesB,
+      currentGoldenSplit: session.goldenSplit,
+      status: session.isActive ? 'VOTING_OPEN' : 'CLOSED',
+    };
+  }
+
+  public evaluatePromptBalance(predictedOptionARate = 0.5): number {
+    return scoreGoldenSplitPrompt(predictedOptionARate, 0.5);
   }
 
   public setScheduledPrompt(prompt: string, choiceA: string, choiceB: string): void {
@@ -229,6 +276,7 @@ export class ShowdownDirectorController {
       activePrompt: prompt,
       choiceA,
       choiceB,
+      status: 'SCHEDULED',
     };
   }
 

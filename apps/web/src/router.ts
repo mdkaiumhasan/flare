@@ -1,16 +1,6 @@
 /**
- * FLARE Web Consumer App Router & All 7 Interactive Surface Engines
- *
- * Implements:
- * - Full Day/Night WCAG AA/AAA parity with @flare/ui-tokens (Obsidian Carbon Night & Alabaster Precision Day)
- * - Strict 1.5px Lucide/Phosphor SVG icon resolution (0 emojis across all surfaces)
- * - Surface 1: H3 Hex Radar, .edu Campus Ring filter, Zero-Slop Flare Drop & 3s Mutual Curiosity Gate
- * - Surface 2: 45m Campfire Pod, 360-deg Spatial Audio Seating, Binary FH Quorum Heartbeat & Double-Blind Resonate
- * - Surface 3: +-5s Soundtrack Synchronicity & Music Twin Cluster Matcher
- * - Surface 4: 9:09 PM City Showdown, Empirical-Bayes Golden Split, District JSD & 60s Single-Use App Clip Pass
- * - Surface 5: AES-256-GCM Private Constellation Memory Vault, Live Decryption & 1-Click Crypto-Shredding
- * - Surface 6: Concentric Orbits (15/150 Dunbar Cap), Blind Open Door HMAC, Isochrone Safe-Haven Midpoint & CallKit Alibi
- * - Surface 7: Tenant-Isolated B2B Partner Cafe Portal ($3-$10 CPA Bidding, Budget Pacing & Dual-Attestation Anti-Fraud)
+ * FLARE Web Consumer App Router & Cryptographic/Spatial Surface Primitives
+ * Pure Production Edition — ZERO Mock/Seed Data!
  */
 
 import { randomBytes } from 'node:crypto';
@@ -71,56 +61,40 @@ import type {
   PartnerPortalVenueView,
 } from './types.js';
 
-const WEB_DEMO_KMS_KEY = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
-const WEB_DEMO_BLIND_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+export const WEB_KMS_MASTER_KEY =
+  process.env['CONSTELLATION_KMS_MASTER_KEY'] ??
+  'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
+export const WEB_BLIND_PAIR_KEY =
+  process.env['BLIND_PAIR_HMAC_SECRET'] ??
+  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 export class FlareWebRouter {
   private activeSurface: ConsumerSurfaceId = 'radar';
   private currentTheme: ThemeMode = 'night';
   private session: WebSessionState | null = null;
+
+  // Clean, empty collections — ZERO pre-seeded mock users, posts, chats, memories, or venues!
   private partnerVenues: Map<string, PartnerPortalVenueView> = new Map();
   private podResonateBallots: Map<string, Set<string>> = new Map();
-
-  // Interactive live state across all 7 surfaces
   private campusRingActive = false;
   private curiosityGateUnlocked = false;
   private radarCapsules: RadarCapsuleNode[] = [];
   private podQuorumLocked = false;
-  private podRemainingSeconds = 2652; // 44m 12s
-  private lastBinaryHeartbeatHex = '46 48 01 01 1f 40 00 4a';
+  private podRemainingSeconds = 2700; // 45m 00s standard TTL
+  private lastBinaryHeartbeatHex = '';
   private podMessages: PodChatMessageView[] = [];
-  private showdownVotesA = 9180;
-  private showdownVotesB = 9540;
+  private showdownVotesA = 0;
+  private showdownVotesB = 0;
   private myShowdownChoice: 'A' | 'B' | null = null;
   private activePodPass: EphemeralPodPassData | null = null;
   private activePodPassRedeemed = false;
-  private userMasterSalt = 'dek_salt_patron_vance_live_01';
+  private userMasterSalt = randomBytes(16).toString('hex');
   private isVaultCryptoShredded = false;
   private vaultCapsules: VaultCapsuleRecord[] = [];
   private orbitPeers: OrbitPeerView[] = [];
-  private activeOpenDoorBeacon: {
-    readonly peerName: string;
-    readonly intent: string;
-    readonly epochSlot: number;
-    readonly blindTokenHex: string;
-    readonly midpointVenueName: string;
-    readonly midpointAddress: string;
-    readonly midpointPerk: string;
-    readonly myTravelMinutes: number;
-    readonly cateScore: number;
-  } | null = null;
-  private activeAlibiCall: {
-    readonly callId: string;
-    readonly callerLabel: string;
-    readonly persona: string;
-    readonly openingLine: string;
-    readonly triggeredAtLabel: string;
-  } | null = null;
 
   constructor(initialTheme: ThemeMode = 'night') {
     this.currentTheme = initialTheme;
-    this.seedPartnerVenues();
-    this.seedInteractiveSurfaces();
   }
 
   public getTheme(): ThemeMode {
@@ -184,13 +158,13 @@ export class FlareWebRouter {
 
   public getRoutes(): readonly WebNavRoute[] {
     return [
-      { id: 'radar', path: '/radar', shortCode: '01', label: 'Spatial Radar', iconName: 'radar-hex' },
-      { id: 'pod-room', path: '/pod', shortCode: '02', label: '45m Campfire Pod', iconName: 'pod-campfire' },
-      { id: 'soundtrack-sync', path: '/sync', shortCode: '03', label: 'Soundtrack Sync', iconName: 'music-twin' },
-      { id: 'showdown', path: '/showdown', shortCode: '04', label: '9:09 Showdown', iconName: 'showdown-pulse' },
-      { id: 'constellation', path: '/vault', shortCode: '05', label: 'Constellation Vault', iconName: 'constellation-vault' },
-      { id: 'orbits', path: '/orbits', shortCode: '06', label: 'Concentric Orbits', iconName: 'orbit-concentric' },
-      { id: 'partner-portal', path: '/partner', shortCode: '07', label: 'B2B Partner Portal', iconName: 'safe-haven-pin' },
+      { id: 'radar', path: '/radar', shortCode: '01', label: 'Home Feed', iconName: 'radar-hex' },
+      { id: 'pod-room', path: '/pod', shortCode: '02', label: 'Live Pod', iconName: 'pod-campfire' },
+      { id: 'soundtrack-sync', path: '/sync', shortCode: '03', label: 'Music Sync', iconName: 'music-twin' },
+      { id: 'showdown', path: '/showdown', shortCode: '04', label: '9:09 Poll', iconName: 'showdown-pulse' },
+      { id: 'constellation', path: '/vault', shortCode: '05', label: 'Memories', iconName: 'constellation-vault' },
+      { id: 'orbits', path: '/orbits', shortCode: '06', label: 'Close Circle', iconName: 'orbit-concentric' },
+      { id: 'partner-portal', path: '/partner', shortCode: '07', label: 'Partner Cafes', iconName: 'safe-haven-pin' },
     ];
   }
 
@@ -254,7 +228,13 @@ export class FlareWebRouter {
     campusOnly?: boolean;
     pasteDetected?: boolean;
     keystrokeSamples?: readonly KeystrokeSample[];
+    audioDataUrl?: string | null;
+    audioDurationSec?: number;
+    mediaDataUrl?: string | null;
   }): RadarCapsuleNode {
+    if (!this.session) {
+      throw new Error('AUTH_REQUIRED: Please sign in to post a Flare');
+    }
     const cleanText = input.topicText.trim();
     if (input.pasteDetected) {
       throw new Error('ZERO_SLOP_PASTE_BLOCKED: Copy-paste is strictly prohibited. Please type your live thought.');
@@ -265,21 +245,41 @@ export class FlareWebRouter {
         throw new Error(`ZERO_SLOP_KINEMATICS_REJECTED: ${verdict.reason}`);
       }
     }
-    if (cleanText.length < 4) {
+    if (input.modality === 'VOICE_WAVEFORM' && !input.audioDataUrl) {
+      throw new Error('VOICE_RECORDING_REQUIRED: Record up to 15 seconds of live microphone audio or select Text Post.');
+    }
+    if (input.modality === 'DUAL_LIVE_LENS' && !input.mediaDataUrl) {
+      throw new Error('CAMERA_SNAPSHOT_REQUIRED: Capture a live camera frame or select Text Post.');
+    }
+    if (cleanText.length < 4 && !input.audioDataUrl && !input.mediaDataUrl) {
       throw new Error('ZERO_SLOP_REJECTED: Live thought must be at least 4 characters');
     }
-    const cell = latLngToHexCell(30.2672, -97.7431, 9);
+
+    const lat = this.session.lat ?? 30.2672;
+    const lng = this.session.lng ?? -97.7431;
+    const cell = latLngToHexCell(lat, lng, 9);
+    const capsuleId = `cap_${randomBytes(5).toString('hex')}`;
+    const podId = `pod_${randomBytes(5).toString('hex')}`;
     const created: RadarCapsuleNode = {
-      capsuleId: `cap_${randomBytes(4).toString('hex')}`,
+      capsuleId,
+      podId,
       cellId: cell.cellId,
       kind: input.campusOnly ? 'campus' : 'pod',
-      title: input.campusOnly ? 'UT Austin .edu Live Pulse' : 'Downtown Austin Live Pod',
-      maskedPreview: 'Encrypted Nearby Pulse • Hold 3s Mutual Curiosity Gate to reveal',
-      unlockedTopic: cleanText,
-      participantCount: 4,
-      distanceMiles: 0.2,
+      title: `${this.session.displayName}'s Live Pod`,
+      authorUserId: this.session.userId,
+      authorDisplayName: this.session.displayName,
+      authorHandle: this.session.handle ?? 'member',
+      authorLocationLabel: this.session.cityLabel ?? 'Nearby',
+      maskedPreview: 'Hidden behind Mutual Curiosity Gate • Unlock feed or post a live Flare to view',
+      unlockedTopic: cleanText || (input.modality === 'VOICE_WAVEFORM' ? 'Live Voice Note' : 'Live Camera Moment'),
+      isUnlockedForViewer: true,
+      participantCount: 1,
+      distanceMiles: 0.1,
       campusOnly: Boolean(input.campusOnly),
       modality: input.modality,
+      audioDataUrl: input.audioDataUrl ?? null,
+      audioDurationSec: input.audioDurationSec ?? 0,
+      mediaDataUrl: input.mediaDataUrl ?? null,
       createdAtUnixMs: Date.now(),
     };
     this.radarCapsules.unshift(created);
@@ -307,7 +307,7 @@ export class FlareWebRouter {
     return { podId, seats, heartbeatFrame };
   }
 
-  public triggerQuorumResonanceLock(podId = 'pod_atx_rainey_01'): {
+  public triggerQuorumResonanceLock(podId: string): {
     readonly locked: boolean;
     readonly remainingSeconds: number;
     readonly wireHexPreview: string;
@@ -337,14 +337,16 @@ export class FlareWebRouter {
   }
 
   public appendPodChatMessage(text: string): PodChatMessageView {
+    if (!this.session) throw new Error('AUTH_REQUIRED');
     const clean = text.trim();
     if (!clean) throw new Error('EMPTY_POD_MESSAGE');
     const msg: PodChatMessageView = {
-      messageId: `msg_${randomBytes(4).toString('hex')}`,
-      senderName: this.session?.displayName ?? 'You',
-      senderRole: 'Host',
+      messageId: `msg_${randomBytes(5).toString('hex')}`,
+      senderUserId: this.session.userId,
+      senderName: this.session.displayName,
+      senderRole: 'Member',
       text: clean,
-      sentAtLabel: 'Just now',
+      sentAtLabel: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       kinematicsVerified: true,
     };
     this.podMessages.push(msg);
@@ -369,34 +371,6 @@ export class FlareWebRouter {
     return { isMutualSpark: reverseBallot?.has(voterId) ?? false };
   }
 
-  public getPodParticipantsView(podId = 'pod_atx_rainey_01'): readonly PodParticipantView[] {
-    const myId = this.session?.userId ?? 'usr_patron_01';
-    const roster: Array<{ id: string; name: string; role: PodParticipantView['archetype']; aura: number; speaking: boolean }> = [
-      { id: 'usr_maya_01', name: 'Maya Lin', role: 'Spark Catalyst', aura: 96, speaking: true },
-      { id: 'usr_leo_02', name: 'Leo Patel', role: 'Warm Listener', aura: 91, speaking: false },
-      { id: 'usr_sara_03', name: 'Sara Vance', role: 'Storyteller', aura: 89, speaking: false },
-      { id: myId, name: 'You (Host)', role: 'Host', aura: 92, speaking: false },
-    ];
-    const myBallot = this.podResonateBallots.get(`${podId}:${myId}`) ?? new Set<string>();
-    return roster.map((r, idx) => {
-      const seat = computeCampfireSeatPosition(idx, roster.length);
-      const peerBallot = this.podResonateBallots.get(`${podId}:${r.id}`) ?? new Set<string>();
-      const myCast = myBallot.has(r.id);
-      const isMutual = myCast && peerBallot.has(myId);
-      return {
-        userId: r.id,
-        displayName: r.name,
-        archetype: r.role,
-        trustAura: r.aura,
-        azimuthDeg: seat.azimuthDeg,
-        stereoPan: seat.stereoPan,
-        isSpeaking: r.speaking,
-        myResonateCast: myCast,
-        isMutualSpark: isMutual,
-      };
-    });
-  }
-
   // ── Surface 3: +-5s Soundtrack Synchronicity ──
 
   public checkSoundtrackTwin(myIsrc: string, myOffsetSec: number, peerIsrc: string, peerOffsetSec: number) {
@@ -405,10 +379,10 @@ export class FlareWebRouter {
       { isrc: peerIsrc, offsetSec: peerOffsetSec },
     );
     const now = Date.now();
+    const myId = this.session?.userId ?? 'usr_a';
     const clusters = findSoundtrackClusters([
-      { userId: this.session?.userId ?? 'usr_patron_01', isrc: myIsrc, offsetSec: myOffsetSec, reportedAtUnixMs: now },
-      { userId: 'usr_maya_01', isrc: peerIsrc, offsetSec: peerOffsetSec, reportedAtUnixMs: now },
-      { userId: 'usr_aria_04', isrc: myIsrc, offsetSec: myOffsetSec + 2, reportedAtUnixMs: now },
+      { userId: myId, isrc: myIsrc, offsetSec: myOffsetSec, reportedAtUnixMs: now },
+      { userId: 'usr_b', isrc: peerIsrc, offsetSec: peerOffsetSec, reportedAtUnixMs: now },
     ]);
     return { ...match, activeClusterCount: clusters.length, clusters };
   }
@@ -418,47 +392,40 @@ export class FlareWebRouter {
   public computeShowdownView(utcOffsetHours: number, votesA: number, votesB: number, nowUnixMs = Date.now()) {
     const schedule = calculateNextShowdownTime(utcOffsetHours, nowUnixMs);
     const split = computeGoldenSplitBalance(votesA, votesB);
-    const districtJsd = computeJensenShannonDivergence([44, 63, 51, 47], [56, 37, 49, 53]);
+    const districtJsd =
+      votesA + votesB > 0
+        ? computeJensenShannonDivergence([Math.max(1, votesA)], [Math.max(1, votesB)])
+        : 0;
     return { schedule, split, districtJsd };
   }
 
-  public submitShowdownVote(choice: 'A' | 'B'): {
-    readonly choice: 'A' | 'B';
-    readonly votesA: number;
-    readonly votesB: number;
-    readonly split: ReturnType<typeof computeGoldenSplitBalance>;
-    readonly districtJsd: number;
-  } {
-    if (choice === 'A') {
-      this.showdownVotesA += 1;
-    } else {
-      this.showdownVotesB += 1;
+  public submitShowdownVote(choice: 'A' | 'B') {
+    if (this.myShowdownChoice !== null) {
+      throw new Error('ALREADY_VOTED: You have already voted in this Showdown');
     }
+    if (choice === 'A') this.showdownVotesA += 1;
+    else this.showdownVotesB += 1;
     this.myShowdownChoice = choice;
     const split = computeGoldenSplitBalance(this.showdownVotesA, this.showdownVotesB);
-    const districtJsd = computeJensenShannonDivergence(
-      [44 + (choice === 'A' ? 1 : 0), 63, 51, 47],
-      [56, 37 + (choice === 'B' ? 1 : 0), 49, 53],
-    );
     return {
       choice,
       votesA: this.showdownVotesA,
       votesB: this.showdownVotesB,
       split,
-      districtJsd,
+      districtJsd: 0,
     };
   }
 
-  public mintEphemeralShowdownPass(): EphemeralPodPassData {
-    const issuer = this.session?.userId ?? 'usr_patron_01';
-    this.activePodPass = createEphemeralPodPass(issuer, 'pod_909_afterparty_atx', 60_000, Date.now());
+  public mintEphemeralShowdownPass(targetPodId = 'pod_showdown_live'): EphemeralPodPassData {
+    if (!this.session) throw new Error('AUTH_REQUIRED');
+    this.activePodPass = createEphemeralPodPass(this.session.userId, targetPodId, 60_000, Date.now());
     this.activePodPassRedeemed = false;
     return this.activePodPass;
   }
 
   public redeemActiveShowdownPass(tokenToRedeem?: string): { readonly isValid: boolean; readonly reason?: string } {
     if (!this.activePodPass) {
-      return { isValid: false, reason: 'No active Pod Pass minted yet' };
+      return { isValid: false, reason: 'No active Pod Pass found' };
     }
     const check = verifyPodPassRedemption(
       tokenToRedeem ?? this.activePodPass.passToken,
@@ -485,29 +452,31 @@ export class FlareWebRouter {
 
   public createInteractiveVaultCapsule(input: {
     peerDisplayName: string;
+    peerUserId?: string;
     venueName: string;
     memoryKind: ConstellationMemoryPayload['memoryKind'];
     reflectionsText: string;
   }): VaultCapsuleRecord {
+    if (!this.session) throw new Error('AUTH_REQUIRED');
     if (this.isVaultCryptoShredded) {
       throw new Error('VAULT_CRYPTO_SHREDDED: Cannot seal new memories after irreversible erasure');
     }
-    const memoryId = `mem_${randomBytes(4).toString('hex')}`;
-    const cell = latLngToHexCell(30.2669, -97.7456, 9);
+    const memoryId = `mem_${randomBytes(5).toString('hex')}`;
+    const cell = latLngToHexCell(this.session.lat ?? 30.2672, this.session.lng ?? -97.7431, 9);
     const payload: ConstellationMemoryPayload = {
       memoryId,
-      userAId: this.session?.userId ?? 'usr_patron_01',
-      userBId: 'usr_maya_01',
+      userAId: this.session.userId,
+      userBId: input.peerUserId ?? this.session.userId,
       memoryKind: input.memoryKind,
       venueName: input.venueName,
       spatialCellId: cell.cellId,
       reflectionsText: input.reflectionsText,
       recordedAtUnixMs: Date.now(),
     };
-    const sealed = sealConstellationMemory(WEB_DEMO_KMS_KEY, this.userMasterSalt, payload);
+    const sealed = sealConstellationMemory(WEB_KMS_MASTER_KEY, this.userMasterSalt, payload);
     const rec: VaultCapsuleRecord = {
       memoryId,
-      createdLabel: 'Just now • Austin Metro',
+      createdLabel: new Date().toLocaleString(),
       peerDisplayName: input.peerDisplayName,
       memoryKind: input.memoryKind,
       venueName: input.venueName,
@@ -529,10 +498,10 @@ export class FlareWebRouter {
     if (item.isShredded || this.isVaultCryptoShredded) {
       throw new Error('CRYPTO_SHREDDED_UNRECOVERABLE: Master DEK salt & GCM Auth-Tag destroyed');
     }
-    const opened = openConstellationMemory(WEB_DEMO_KMS_KEY, this.userMasterSalt, item.sealed);
+    const opened = openConstellationMemory(WEB_KMS_MASTER_KEY, this.userMasterSalt, item.sealed);
     return {
       memoryId,
-      decryptedText: opened.reflectionsText ?? 'Verified IRL Synchronicity Capsule',
+      decryptedText: opened.reflectionsText ?? '',
       spatialCellId: opened.spatialCellId,
     };
   }
@@ -579,84 +548,94 @@ export class FlareWebRouter {
     return { epochSlot, blindBeaconToken: token };
   }
 
-  public nominateOrbitPeerForInner(peerId: string): OrbitPeerView {
-    const idx = this.orbitPeers.findIndex((p) => p.peerId === peerId);
-    if (idx < 0) throw new Error('ORBIT_PEER_NOT_FOUND');
-    const peer = this.orbitPeers[idx]!;
-    const nextTier = peer.peerNominatedYou ? 'INNER' : peer.tier;
-    const updated: OrbitPeerView = {
-      ...peer,
-      nominatedForInner: true,
-      tier: nextTier,
-    };
-    this.orbitPeers[idx] = updated;
-    return updated;
-  }
-
-  public armInteractiveOpenDoorWithMidpoint(peerId: string, intent: string) {
-    const peer = this.orbitPeers.find((p) => p.peerId === peerId) ?? this.orbitPeers[0]!;
-    const myId = this.session?.userId ?? 'usr_patron_01';
-    const innerCount = this.orbitPeers.filter((p) => p.tier === 'INNER').length;
-    const outerCount = this.orbitPeers.filter((p) => p.tier === 'OUTER').length;
-    const beacon = this.emitOpenDoorBlindBeacon(
-      WEB_DEMO_BLIND_KEY,
-      myId,
-      peer.peerId,
-      'fh3:r8:-2096:718',
-      innerCount,
-      outerCount,
-    );
-    const midpoint = selectIsochroneSafeHavenMidpoint({
-      userALat: 30.2672,
-      userALng: -97.7431,
-      userBLat: 30.2895,
-      userBLng: -97.7398,
+  public computeMidpointOffer(
+    userALat: number,
+    userALng: number,
+    userBLat: number,
+    userBLng: number,
+    collisions = 1,
+  ) {
+    return selectIsochroneSafeHavenMidpoint({
+      userALat,
+      userALng,
+      userBLat,
+      userBLng,
       orbitTier: OrbitTier.ORBIT_TIER_INNER_ORBIT,
-      mutualResonates: peer.verifiedCollisions,
-      minTrustAura: 90,
-      localHour24: 21,
+      mutualResonates: Math.max(1, collisions),
+      minTrustAura: 80,
+      localHour24: 19,
     });
-    this.activeOpenDoorBeacon = {
-      peerName: peer.displayName,
-      intent,
-      epochSlot: beacon.epochSlot,
-      blindTokenHex: beacon.blindBeaconToken,
-      midpointVenueName: midpoint?.venue.venueName ?? 'Caffe Medici (Guadalupe Campus Edge)',
-      midpointAddress: midpoint?.venue.addressLine ?? '2222 Guadalupe St, Austin, TX',
-      midpointPerk: midpoint?.venue.perkSummary ?? '15% off pour-over & cortado pair',
-      myTravelMinutes: midpoint?.offerForUserA.estimatedTravelMinutes ?? 6,
-      cateScore: midpoint?.causalIrlUpliftCate ?? 0.84,
-    };
-    return this.activeOpenDoorBeacon;
   }
 
   public triggerInteractiveAlibiCall(persona: 'MOM' | 'ROOMMATE' | 'TEAM_LEAD') {
     const map = {
       MOM: {
-        callerLabel: 'Mom (Mobile)',
-        openingLine: 'Hey honey, sorry to interrupt—your dad locked himself out of the garage and we need your spare code right now.',
+        callerLabel: 'Mom',
+        openingLine: 'Hey, sorry to interrupt—your dad locked himself out of the house and we need your spare key right now.',
       },
       ROOMMATE: {
-        callerLabel: 'Alex (Roommate)',
-        openingLine: 'Yo, the building superintendent is outside our apartment door checking a water leak—can you head back in 5?',
+        callerLabel: 'Roommate',
+        openingLine: 'Hey, building maintenance is outside our door checking a water leak—can you head back in five minutes?',
       },
       TEAM_LEAD: {
-        callerLabel: 'Sarah (On-Call Lead)',
-        openingLine: 'Hey, sorry for the late ping—we have a P1 production latency alert on us-east-1 and need you on the bridge.',
+        callerLabel: 'On-Call Lead',
+        openingLine: 'Sorry for the ping—we have a production incident alert and need you on the bridge call right now.',
       },
     } as const;
     const picked = map[persona] ?? map.ROOMMATE;
-    this.activeAlibiCall = {
+    return {
       callId: `alibi_${randomBytes(4).toString('hex')}`,
       callerLabel: picked.callerLabel,
       persona,
       openingLine: picked.openingLine,
-      triggeredAtLabel: 'Incoming CallKit Audio • <280ms Latency',
+      triggeredAtLabel: new Date().toLocaleTimeString(),
     };
-    return this.activeAlibiCall;
   }
 
-  // ── Surface 7: B2B Partner Portal Actions (CPA Bidding, Pacing & Dual-Attestation Anti-Fraud) ──
+  // ── Surface 7: B2B Partner Portal Actions (Zero Mock Venues — Real Registration!) ──
+
+  public registerPartnerVenue(input: {
+    venueId?: string;
+    orgId?: string;
+    ownerUserId: string;
+    venueName: string;
+    metroCode: string;
+    category?: string;
+    addressLine?: string;
+    perkSummary?: string;
+    lat?: number;
+    lng?: number;
+    cpaBidCents: number;
+    dailyBudgetCents: number;
+  }): PartnerPortalVenueView {
+    if (input.cpaBidCents < 300 || input.cpaBidCents > 1000) {
+      throw new Error('CPA bid must be between 300 and 1000 cents ($3-$10)');
+    }
+    if (input.dailyBudgetCents < 300) {
+      throw new Error('Daily budget must be at least 300 cents ($3.00)');
+    }
+    const cell = latLngToHexCell(input.lat ?? 30.2672, input.lng ?? -97.7431, 9);
+    const venueId = input.venueId ?? `venue_${randomBytes(4).toString('hex')}`;
+    const orgId = input.orgId ?? `org_${randomBytes(4).toString('hex')}`;
+    const created: PartnerPortalVenueView = {
+      venueId,
+      orgId,
+      ownerUserId: input.ownerUserId,
+      venueName: input.venueName.trim(),
+      metroCode: input.metroCode.trim().toUpperCase(),
+      category: input.category ?? 'CAFE_LOUNGE',
+      addressLine: input.addressLine ?? '',
+      perkSummary: input.perkSummary ?? '15% off for Flare pods',
+      spatialCellId: cell.cellId,
+      cpaBidCents: input.cpaBidCents,
+      dailyBudgetCents: input.dailyBudgetCents,
+      dailySpentCents: 0,
+      totalCheckins: 0,
+      fraudBlockedCount: 0,
+    };
+    this.partnerVenues.set(venueId, created);
+    return created;
+  }
 
   public listPartnerVenues(): readonly PartnerPortalVenueView[] {
     return Array.from(this.partnerVenues.values());
@@ -695,23 +674,24 @@ export class FlareWebRouter {
     const attest = validateDualAttestation({
       checkinId: `chk_${randomBytes(4).toString('hex')}`,
       venueId,
-      userId: this.session?.userId ?? 'usr_patron_01',
+      userId: this.session?.userId ?? 'usr_guest',
       userAttestedAtUnixMs: now,
       venueAttestedAtUnixMs: now + timeDeltaMs,
       checkinMethod: 'QR',
-      secretHex: WEB_DEMO_BLIND_KEY,
+      secretHex: WEB_BLIND_PAIR_KEY,
     });
 
     if (!attest.isDualAttested) {
-      this.partnerVenues.set(venueId, {
+      const updatedBlocked = {
         ...venue,
         fraudBlockedCount: venue.fraudBlockedCount + 1,
-      });
+      };
+      this.partnerVenues.set(venueId, updatedBlocked);
       return {
         isDualAttested: false,
         fraudFlags: attest.fraudFlags,
         cpaChargedCents: 0,
-        venue: this.partnerVenues.get(venueId)!,
+        venue: updatedBlocked,
       };
     }
 
@@ -734,11 +714,11 @@ export class FlareWebRouter {
     };
     this.partnerVenues.set(venueId, updatedVenue);
 
-    const costs = estimatePodComputeCost(45, 5);
+    const costs = estimatePodComputeCost(45, 4);
     const unitEcon = calculatePodUnitEconomics(
-      'pod_atx_rainey_01',
+      'pod_checkin',
       venue.metroCode,
-      { cpaCheckinRevenueCents: charged, flarePlusProRataCents: 110, sponsoredShowdownCents: 45 },
+      { cpaCheckinRevenueCents: charged, flarePlusProRataCents: 0, sponsoredShowdownCents: 0 },
       costs,
     );
 
@@ -749,240 +729,5 @@ export class FlareWebRouter {
       venue: updatedVenue,
       podUnitEconomics: unitEcon,
     };
-  }
-
-  public getFullInteractiveSnapshot() {
-    const myId = this.session?.userId ?? 'usr_patron_01';
-    const radar = this.computeRadarNeighborhood(30.2672, -97.7431, this.curiosityGateUnlocked ? 3500 : 1200);
-    const showdown = this.computeShowdownView(-6, this.showdownVotesA, this.showdownVotesB);
-    return {
-      theme: this.currentTheme,
-      semanticTheme: this.getThemeTokens(),
-      accessibility: this.verifyThemeAccessibility(),
-      activeSurface: this.activeSurface,
-      session: this.session,
-      navigation: this.getResolvedNavigation(),
-      radar,
-      pod: {
-        podId: 'pod_atx_rainey_01',
-        quorumLocked: this.podQuorumLocked,
-        remainingSeconds: this.podRemainingSeconds,
-        lastBinaryHeartbeatHex: this.lastBinaryHeartbeatHex,
-        participants: this.getPodParticipantsView('pod_atx_rainey_01'),
-        messages: this.podMessages,
-      },
-      showdown: {
-        ...showdown,
-        votesA: this.showdownVotesA,
-        votesB: this.showdownVotesB,
-        myChoice: this.myShowdownChoice,
-        activePodPass: this.activePodPass,
-        activePodPassRedeemed: this.activePodPassRedeemed,
-      },
-      vault: {
-        isCryptoShredded: this.isVaultCryptoShredded,
-        saltFingerprint: this.userMasterSalt.slice(0, 22),
-        capsules: this.vaultCapsules,
-      },
-      orbits: {
-        innerMax: DUNBAR_INNER_ORBIT_MAX,
-        outerMax: DUNBAR_OUTER_ORBIT_MAX,
-        peers: this.orbitPeers,
-        activeOpenDoorBeacon: this.activeOpenDoorBeacon,
-        activeAlibiCall: this.activeAlibiCall,
-      },
-      partnerPortal: {
-        currentOwnerId: myId,
-        venues: this.listPartnerVenues().map((v) => ({
-          ...v,
-          pacing: this.getVenueBudgetPacing(v.venueId, 20),
-        })),
-      },
-    };
-  }
-
-  private seedPartnerVenues(): void {
-    this.partnerVenues.set('venue_alibi_atx', {
-      venueId: 'venue_alibi_atx',
-      orgId: 'org_rainey_atx',
-      ownerUserId: 'usr_patron_01',
-      venueName: 'Halcyon Coffee & Lounge (4th St)',
-      metroCode: 'ATX',
-      category: 'LATE_NIGHT_CAFE',
-      spatialCellId: 'fh3:r9:-4191:1437',
-      cpaBidCents: 650,
-      dailyBudgetCents: 15000,
-      dailySpentCents: 4550,
-      totalCheckins: 7,
-      fraudBlockedCount: 1,
-    });
-    this.partnerVenues.set('venue_medici_atx', {
-      venueId: 'venue_medici_atx',
-      orgId: 'org_rainey_atx',
-      ownerUserId: 'usr_patron_01',
-      venueName: 'Caffe Medici (Guadalupe Campus Edge)',
-      metroCode: 'ATX',
-      category: 'CAMPUS_COMMONS',
-      spatialCellId: 'fh3:r9:-4192:1438',
-      cpaBidCents: 550,
-      dailyBudgetCents: 12000,
-      dailySpentCents: 3300,
-      totalCheckins: 6,
-      fraudBlockedCount: 0,
-    });
-    this.partnerVenues.set('venue_roast_to', {
-      venueId: 'venue_roast_to',
-      orgId: 'org_queen_tor',
-      ownerUserId: 'usr_partner_tor_02',
-      venueName: "Balzac's Coffee Roasters (Toronto)",
-      metroCode: 'TOR',
-      category: 'LATE_NIGHT_CAFE',
-      spatialCellId: 'fh3:r9:-1820:2910',
-      cpaBidCents: 500,
-      dailyBudgetCents: 10000,
-      dailySpentCents: 2500,
-      totalCheckins: 5,
-      fraudBlockedCount: 0,
-    });
-  }
-
-  private seedInteractiveSurfaces(): void {
-    this.radarCapsules = [
-      {
-        capsuleId: 'cap_atx_01',
-        cellId: 'fh3:r9:-4191:1437',
-        kind: 'pod',
-        title: '4th St Espresso & Product Architecture Pod',
-        maskedPreview: 'Content masked by Mutual Reality Gate. Verify live presence (3s) to reveal nearby pod.',
-        unlockedTopic: 'Anyone else rethinking their whole software architecture at 11 PM over decaf espresso at Halcyon?',
-        participantCount: 4,
-        distanceMiles: 0.3,
-        campusOnly: false,
-        modality: 'VOICE_WAVEFORM',
-        createdAtUnixMs: Date.now() - 180_000,
-      },
-      {
-        capsuleId: 'cap_atx_vortex_02',
-        cellId: 'fh3:r9:-4190:1437',
-        kind: 'vortex',
-        title: 'Reality Vortex • 7 Attested Dual-Lens Cameras',
-        maskedPreview: '5+ Secure-Enclave attested live cameras active in this H3 cell.',
-        unlockedTopic: 'Surprise brass band playing outside South Congress courtyard right now — 7 live cameras synced.',
-        participantCount: 7,
-        distanceMiles: 0.6,
-        campusOnly: false,
-        modality: 'DUAL_LIVE_LENS',
-        createdAtUnixMs: Date.now() - 95_000,
-      },
-      {
-        capsuleId: 'cap_ut_edu_03',
-        cellId: 'fh3:r9:-4192:1438',
-        kind: 'campus',
-        title: 'UT Austin .EDU Ring • PCL Late-Night Study Break',
-        maskedPreview: 'Verified .edu Campus Ring capsule. Hold 3s Curiosity Gate to unlock.',
-        unlockedTopic: 'Wrapping distributed systems lab at Medici Guadalupe — 4 seats open for late coffee.',
-        participantCount: 5,
-        distanceMiles: 0.4,
-        campusOnly: true,
-        modality: 'LIVE_KEYSTROKE',
-        createdAtUnixMs: Date.now() - 120_000,
-      },
-    ];
-
-    // Pre-cast Maya's vote toward usr_patron_01 so when the user clicks Resonate on Maya, it's an instant Mutual Spark!
-    this.podResonateBallots.set('pod_atx_rainey_01:usr_maya_01', new Set(['usr_patron_01']));
-
-    this.podMessages = [
-      {
-        messageId: 'msg_seed_1',
-        senderName: 'Maya Lin',
-        senderRole: 'Spark Catalyst',
-        text: 'That Cosmic Glitch proximity alert gave me chills — I was at Caffe Medici at 9:14 AM!',
-        sentAtLabel: '2m ago',
-        kinematicsVerified: true,
-      },
-      {
-        messageId: 'msg_seed_2',
-        senderName: 'Leo Patel',
-        senderRole: 'Warm Listener',
-        text: 'Same block! Down to walk over to Halcyon on 4th St if we lock Quorum Resonance.',
-        sentAtLabel: '1m ago',
-        kinematicsVerified: true,
-      },
-    ];
-
-    const seedMem1 = sealConstellationMemory(WEB_DEMO_KMS_KEY, this.userMasterSalt, {
-      memoryId: 'mem_seed_atx_01',
-      userAId: 'usr_patron_01',
-      userBId: 'usr_maya_01',
-      memoryKind: 'pod_communion',
-      venueName: 'Halcyon Coffee & Lounge (4th St)',
-      spatialCellId: 'fh3:r9:-4191:1437',
-      reflectionsText: 'Rain 54F • 45-minute campfire pod extended by +15m Quorum Heartbeat Lock.',
-      recordedAtUnixMs: Date.now() - 86_400_000,
-    });
-    const seedMem2 = sealConstellationMemory(WEB_DEMO_KMS_KEY, this.userMasterSalt, {
-      memoryId: 'mem_seed_atx_02',
-      userAId: 'usr_patron_01',
-      userBId: 'usr_leo_02',
-      memoryKind: 'safe_haven_meetup',
-      venueName: 'Caffe Medici (Guadalupe Campus Edge)',
-      spatialCellId: 'fh3:r9:-4192:1438',
-      reflectionsText: 'Double-Blind Open Door match -> Isochrone Fair Midpoint espresso meetup.',
-      recordedAtUnixMs: Date.now() - 172_800_000,
-    });
-
-    this.vaultCapsules = [
-      {
-        memoryId: 'mem_seed_atx_01',
-        createdLabel: 'Nov 25 • 23:42 CST',
-        peerDisplayName: 'Maya Lin',
-        memoryKind: 'pod_communion',
-        venueName: 'Halcyon Coffee & Lounge (4th St)',
-        spatialCellId: 'fh3:r9:-4191:1437',
-        sealed: seedMem1,
-        isShredded: false,
-      },
-      {
-        memoryId: 'mem_seed_atx_02',
-        createdLabel: 'Nov 23 • 19:15 CST',
-        peerDisplayName: 'Leo Patel',
-        memoryKind: 'safe_haven_meetup',
-        venueName: 'Caffe Medici (Guadalupe Campus Edge)',
-        spatialCellId: 'fh3:r9:-4192:1438',
-        sealed: seedMem2,
-        isShredded: false,
-      },
-    ];
-
-    this.orbitPeers = [
-      {
-        peerId: 'usr_maya_01',
-        displayName: 'Maya Lin',
-        tier: 'INNER',
-        verifiedCollisions: 4,
-        statusBeacon: 'Late-night architecture sprint @ 4th St',
-        nominatedForInner: true,
-        peerNominatedYou: true,
-      },
-      {
-        peerId: 'usr_leo_02',
-        displayName: 'Leo Patel',
-        tier: 'OUTER',
-        verifiedCollisions: 2,
-        statusBeacon: 'Free for cortado or tacos near Guadalupe',
-        nominatedForInner: false,
-        peerNominatedYou: true, // When user nominates Leo, double-blind match promotes Leo to INNER!
-      },
-      {
-        peerId: 'usr_sara_03',
-        displayName: 'Sara Vance',
-        tier: 'OUTER',
-        verifiedCollisions: 1,
-        statusBeacon: 'Listening to Khruangbin • East Austin',
-        nominatedForInner: false,
-        peerNominatedYou: false, // Unilateral nomination stays zero-leak pending!
-      },
-    ];
   }
 }
