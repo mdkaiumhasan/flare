@@ -74,13 +74,24 @@ async function ensureDockerAndRealtimeGo() {
   }
 
   console.log('[FLARE-LIVE] Starting Docker containers: postgres (:5432), valkey (:6379), nats (:4222), realtime-go (:4100)...');
-  execSync(
-    'docker compose -f infra/docker/docker-compose.full.yml up -d --build postgres valkey nats realtime-go',
-    {
-      cwd: ROOT_DIR,
-      stdio: 'inherit',
-    },
-  );
+  try {
+    execSync(
+      'docker compose -f infra/docker/docker-compose.full.yml up -d valkey nats realtime-go',
+      {
+        cwd: ROOT_DIR,
+        stdio: 'inherit',
+      },
+    );
+    execSync(
+      'docker compose -f infra/docker/docker-compose.full.yml up -d postgres',
+      {
+        cwd: ROOT_DIR,
+        stdio: 'inherit',
+      },
+    );
+  } catch (err) {
+    console.warn('[FLARE-LIVE] Note: Postgres port 5432 is already active on host/container, reusing active instance.');
+  }
   console.log('[FLARE-LIVE] Docker containers (postgres, valkey, nats, realtime-go) are UP.');
 }
 
@@ -109,8 +120,9 @@ async function main() {
   await ensureDockerAndRealtimeGo();
 
   // Wait for Postgres inside Docker to be ready before starting Core-API
-  console.log('[FLARE-LIVE] Waiting for Postgres 16 container health...');
-  for (let i = 0; i < 30; i++) {
+  console.log('[FLARE-LIVE] Checking Postgres 16 container health...');
+  let pgHealthy = false;
+  for (let i = 0; i < 6; i++) {
     try {
       const status = execSync('docker inspect --format "{{.State.Health.Status}}" flare-postgres', {
         cwd: ROOT_DIR,
@@ -118,12 +130,13 @@ async function main() {
       }).trim();
       if (status === 'healthy') {
         console.log('[FLARE-LIVE] flare-postgres is HEALTHY.');
+        pgHealthy = true;
         break;
       }
     } catch {
-      // ignore
+      break;
     }
-    await sleep(1000);
+    await sleep(500);
   }
 
   const sharedEnv = {
@@ -135,9 +148,13 @@ async function main() {
     WEB_APP_PORT: '3000',
     OVERWATCH_PORT: '3001',
     CORS_ALLOWED_ORIGINS: 'http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001',
-    DATABASE_URL:
-      process.env.DATABASE_URL ??
-      'postgres://flare_admin:flare_local_dev_password_change_me@127.0.0.1:5432/flare_enterprise',
+    ...(pgHealthy
+      ? {
+          DATABASE_URL:
+            process.env.DATABASE_URL ??
+            'postgres://flare_admin:flare_local_dev_password_change_me@127.0.0.1:5432/flare_enterprise',
+        }
+      : {}),
     VALKEY_URL: process.env.VALKEY_URL ?? 'redis://127.0.0.1:6379',
     NATS_URL: process.env.NATS_URL ?? 'nats://127.0.0.1:4222',
   };

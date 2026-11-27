@@ -1,14 +1,11 @@
 /**
  * FLARE Flagship Consumer Web & B2B Partner Portal Live HTTP Server (:3000)
  *
- * Consumer-Grade Social Media UI Architecture (Instagram / Threads / Snapchat Map aesthetic):
- * - Responsive 3-column desktop layout -> tablet rail -> mobile bottom glass tab bar (<860px)
- * - Google Fonts ('Plus Jakarta Sans', 'Inter', 'JetBrains Mono')
- * - Top Stories / Live Nearby Pulse ring bar with gradient avatars & verified badges
- * - Frosted-glass Mutual Curiosity blur cards, animated voice waveform bars, Messenger-style Pod Chat,
- *   Spotify-style Music Twin player, Viral 9:09 Showdown Poll cards, Polaroid Memory Vault cards,
- *   and iOS CallKit Alibi incoming call screen.
- * - Zero emojis (100% bespoke crisp SVG vector icons), full Dark/Light mode support.
+ * Ultra-Clean Standard Social Media UI (Instagram / Threads / Airbnb Design Standard):
+ * - Zero badge clutter, zero technical jargon on consumer cards, zero broken text wrapping
+ * - Rich SVG illustrated portrait avatars (no ugly "ML", "Y(", "CG" text circles)
+ * - Clean left navigation rail (icon + label only), breathable center feed, and clean right social sidebar
+ * - Full desktop, tablet, and mobile (<860px bottom glass tab bar) responsiveness
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -48,69 +45,59 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <title>FLARE — Real-Time Social Synchronicity</title>
+  <title>Flare</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       ${cssVarsInline}
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      --font-mono: 'JetBrains Mono', monospace;
-      --brand-gradient: linear-gradient(135deg, #FF512F 0%, #F09819 50%, #9333EA 100%);
-      --flare-gradient: linear-gradient(135deg, #F95A2C 0%, #FF2E63 100%);
-      --ring-gradient: linear-gradient(45deg, #F95A2C, #F59E0B, #EC4899, #8B5CF6);
-    }
-
-    html[data-theme="night"] {
-      --bg-app: #05070B;
-      --bg-surface: #0D111A;
-      --bg-card: #121723;
-      --bg-card-hover: #181F2F;
-      --bg-input: #0A0D14;
-      --bg-glass: rgba(18, 23, 35, 0.82);
-      --txt-1: #F8FAFC;
-      --txt-2: #94A3B8;
-      --txt-3: #64748B;
-      --bdr-1: rgba(255, 255, 255, 0.08);
-      --bdr-2: rgba(255, 255, 255, 0.15);
-      --accent: #F95A2C;
-      --accent-soft: rgba(249, 90, 44, 0.14);
-      --blue: #0EA5E9;
-      --blue-soft: rgba(14, 165, 233, 0.14);
-      --green: #10B981;
-      --green-soft: rgba(16, 185, 129, 0.14);
-      --purple: #A855F7;
-      --purple-soft: rgba(168, 85, 247, 0.14);
-      --danger: #EF4444;
-      --shadow-card: 0 8px 30px rgba(0, 0, 0, 0.35);
-      --shadow-float: 0 20px 50px rgba(0, 0, 0, 0.55);
     }
 
     html[data-theme="day"] {
-      --bg-app: #F8FAFC;
-      --bg-surface: #FFFFFF;
+      --bg-page: #FAFAFA;
       --bg-card: #FFFFFF;
-      --bg-card-hover: #F1F5F9;
-      --bg-input: #F1F5F9;
-      --bg-glass: rgba(255, 255, 255, 0.88);
-      --txt-1: #0F172A;
-      --txt-2: #475569;
-      --txt-3: #94A3B8;
-      --bdr-1: #E2E8F0;
-      --bdr-2: #CBD5E1;
-      --accent: #E04819;
-      --accent-soft: rgba(224, 72, 25, 0.10);
+      --bg-subtle: #F4F4F5;
+      --bg-hover: #F1F5F9;
+      --bg-glass: rgba(255, 255, 255, 0.90);
+      --text-main: #0F172A;
+      --text-sub: #64748B;
+      --text-muted: #94A3B8;
+      --border: #E4E4E7;
+      --border-strong: #D4D4D8;
+      --brand: #F95A2C;
+      --brand-hover: #E04819;
+      --brand-tint: #FFF3EE;
+      --green: #10B981;
+      --green-tint: #ECFDF5;
       --blue: #0284C7;
-      --blue-soft: rgba(2, 132, 199, 0.10);
-      --green: #059669;
-      --green-soft: rgba(5, 150, 105, 0.10);
-      --purple: #7E22CE;
-      --purple-soft: rgba(126, 34, 206, 0.10);
-      --danger: #DC2626;
-      --shadow-card: 0 4px 20px rgba(15, 23, 42, 0.05);
-      --shadow-float: 0 16px 40px rgba(15, 23, 42, 0.12);
+      --blue-tint: #F0F9FF;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+      --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+
+    html[data-theme="night"] {
+      --bg-page: #090A0F;
+      --bg-card: #12141C;
+      --bg-subtle: #1A1D28;
+      --bg-hover: #202432;
+      --bg-glass: rgba(18, 20, 28, 0.88);
+      --text-main: #F8FAFC;
+      --text-sub: #94A3B8;
+      --text-muted: #64748B;
+      --border: #232736;
+      --border-strong: #31374B;
+      --brand: #F95A2C;
+      --brand-hover: #FF6B40;
+      --brand-tint: rgba(249, 90, 44, 0.14);
+      --green: #10B981;
+      --green-tint: rgba(16, 185, 129, 0.14);
+      --blue: #38BDF8;
+      --blue-tint: rgba(56, 189, 248, 0.14);
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+      --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
     }
 
     * {
@@ -118,31 +105,481 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
       -webkit-tap-highlight-color: transparent;
     }
 
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    ::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: var(--bdr-2);
-      border-radius: 999px;
-    }
-
     body {
       margin: 0;
-      background: var(--bg-app);
-      color: var(--txt-1);
+      background: var(--bg-page);
+      color: var(--text-main);
       font-family: var(--font-sans);
       font-size: 14px;
       line-height: 1.5;
-      overflow-x: hidden;
       -webkit-font-smoothing: antialiased;
     }
 
-    /* ── TOP MOBILE HEADER (Visible only on <860px) ── */
-    .mobile-topbar {
+    /* ── CLEAN 3-COLUMN APP LAYOUT (Instagram / Threads Web Standard) ── */
+    .shell {
+      max-width: 1260px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 240px minmax(0, 620px) 320px;
+      justify-content: space-between;
+      gap: 32px;
+      padding: 0 24px;
+      min-height: 100vh;
+    }
+
+    /* ── LEFT NAVIGATION SIDEBAR ── */
+    .sidebar-left {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      padding: 28px 0 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .logo-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 0 12px 24px;
+      cursor: pointer;
+    }
+
+    .logo-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #F95A2C, #FF2E63);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+    }
+
+    .logo-text {
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--text-main);
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-link {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--text-sub);
+      padding: 11px 14px;
+      border-radius: 12px;
+      font-family: var(--font-sans);
+      font-size: 15px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      text-align: left;
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .nav-link:hover {
+      background: var(--bg-hover);
+      color: var(--text-main);
+    }
+
+    .nav-link.active {
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-weight: 700;
+      box-shadow: var(--shadow-sm);
+      border: 1px solid var(--border);
+    }
+
+    .nav-link.active svg {
+      color: var(--brand);
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--brand);
+      margin-left: auto;
+    }
+
+    /* Profile Footer in Sidebar */
+    .sidebar-footer {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    .profile-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+
+    .profile-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    /* ── CENTER STREAM ── */
+    .main-column {
+      padding: 28px 0 96px;
+      min-width: 0;
+    }
+
+    .page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+      gap: 12px;
+    }
+
+    .page-title {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+
+    /* Clean Segmented Tabs */
+    .segmented {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-sub);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .seg-btn.active {
+      background: var(--bg-card);
+      color: var(--text-main);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Stories Row (Clean Instagram Style) */
+    .stories-bar {
+      display: flex;
+      gap: 18px;
+      overflow-x: auto;
+      padding: 4px 2px 18px;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .story-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+    }
+
+    .story-ring {
+      padding: 2.5px;
+      border-radius: 50%;
+      background: linear-gradient(45deg, #F95A2C, #EC4899, #8B5CF6);
+      display: inline-flex;
+      position: relative;
+    }
+
+    .story-ring.green {
+      background: linear-gradient(45deg, #10B981, #0EA5E9);
+    }
+
+    .story-ring-inner {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      border: 2.5px solid var(--bg-page);
+      overflow: hidden;
+      background: var(--bg-card);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .story-name {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-main);
+      max-width: 68px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Standard Social Card */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-md);
+    }
+
+    .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      overflow: hidden;
+      flex-shrink: 0;
+      position: relative;
+      background: var(--bg-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .avatar.lg { width: 48px; height: 48px; }
+    .avatar.sm { width: 32px; height: 32px; }
+
+    /* Buttons */
+    .btn {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text-main);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      white-space: nowrap;
+      transition: all 140ms ease;
+    }
+
+    .btn:hover {
+      background: var(--bg-hover);
+    }
+
+    .btn-primary {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #FFFFFF;
+    }
+
+    .btn-primary:hover {
+      background: var(--brand-hover);
+      border-color: var(--brand-hover);
+    }
+
+    .btn-subtle {
+      background: var(--bg-subtle);
+      border-color: transparent;
+      color: var(--text-main);
+    }
+
+    .btn-green {
+      background: var(--green-tint);
+      border-color: transparent;
+      color: var(--green);
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .tag.brand { background: var(--brand-tint); color: var(--brand); }
+    .tag.green { background: var(--green-tint); color: var(--green); }
+    .tag.blue { background: var(--blue-tint); color: var(--blue); }
+    .tag.subtle { background: var(--bg-subtle); color: var(--text-sub); }
+
+    /* Form Controls */
+    .input, .select, .textarea {
+      width: 100%;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      padding: 10px 13px;
+      border-radius: 10px;
+      font-family: var(--font-sans);
+      font-size: 14px;
+    }
+
+    .input:focus, .select:focus, .textarea:focus {
+      outline: none;
+      border-color: var(--brand);
+      background: var(--bg-card);
+    }
+
+    .textarea {
+      min-height: 64px;
+      resize: none;
+    }
+
+    /* Post Action Bar (Instagram / Threads bottom row) */
+    .post-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 14px;
+      margin-top: 14px;
+      border-top: 1px solid var(--border);
+      gap: 12px;
+    }
+
+    .action-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Audio Waveform */
+    .audio-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--bg-subtle);
+      margin-top: 12px;
+    }
+
+    .wave-bars {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      flex: 1;
+      height: 22px;
+    }
+
+    .wave-bar {
+      width: 3px;
+      border-radius: 99px;
+      background: var(--brand);
+      opacity: 0.7;
+    }
+
+    /* Pod Room Clean Roster */
+    .pod-member-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+    }
+
+    .pod-member-row:last-child {
+      border-bottom: none;
+    }
+
+    /* Messenger Chat */
+    .chat-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 280px;
+      overflow-y: auto;
+      padding: 14px;
+      border-radius: 12px;
+      background: var(--bg-subtle);
+      margin: 14px 0 12px;
+    }
+
+    .chat-msg {
+      display: flex;
+      flex-direction: column;
+      max-width: 82%;
+      padding: 9px 13px;
+      border-radius: 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      font-size: 13.5px;
+    }
+
+    .chat-msg.self {
+      align-self: flex-end;
+      background: var(--brand);
+      color: #FFFFFF;
+      border-color: var(--brand);
+    }
+
+    /* ── RIGHT SIDEBAR (Clean Recommendations) ── */
+    .sidebar-right {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      padding: 28px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .side-section-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-sub);
+      margin: 0 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .side-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .side-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* Mobile Header & Bottom Tab Bar */
+    .mobile-header {
       display: none;
       position: sticky;
       top: 0;
@@ -150,535 +587,13 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
       background: var(--bg-glass);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
-      border-bottom: 1px solid var(--bdr-1);
+      border-bottom: 1px solid var(--border);
       padding: 12px 16px;
       align-items: center;
       justify-content: space-between;
     }
 
-    /* ── 3-COLUMN SOCIAL MEDIA SHELL (Instagram / Threads Web Architecture) ── */
-    .app-layout {
-      max-width: 1440px;
-      margin: 0 auto;
-      display: grid;
-      grid-template-columns: 270px minmax(0, 680px) 360px;
-      justify-content: center;
-      gap: 28px;
-      padding: 0 20px;
-      min-height: 100vh;
-    }
-
-    /* ── LEFT NAVIGATION SIDEBAR ── */
-    .left-sidebar {
-      position: sticky;
-      top: 0;
-      height: 100vh;
-      padding: 24px 12px 20px 0;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      border-right: 1px solid var(--bdr-1);
-    }
-
-    .brand-header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 0 14px 22px;
-    }
-
-    .brand-logo {
-      width: 40px;
-      height: 40px;
-      border-radius: 12px;
-      background: var(--flare-gradient);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #FFFFFF;
-      box-shadow: 0 6px 18px rgba(249, 90, 44, 0.35);
-      flex-shrink: 0;
-    }
-
-    .brand-wordmark {
-      font-family: var(--font-display);
-      font-size: 22px;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      background: var(--flare-gradient);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .brand-tag {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--txt-3);
-      display: block;
-      margin-top: -3px;
-    }
-
-    .nav-menu {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .nav-item {
-      width: 100%;
-      border: none;
-      background: transparent;
-      color: var(--txt-2);
-      padding: 12px 14px;
-      border-radius: 14px;
-      font-family: var(--font-sans);
-      font-size: 15px;
-      font-weight: 600;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      text-align: left;
-      transition: all 160ms cubic-bezier(0.16, 1, 0.3, 1);
-      position: relative;
-    }
-
-    .nav-item:hover {
-      background: var(--bg-card-hover);
-      color: var(--txt-1);
-      transform: translateX(2px);
-    }
-
-    .nav-item.active {
-      background: var(--accent-soft);
-      color: var(--accent);
-      font-weight: 700;
-    }
-
-    .nav-item .nav-icon {
-      width: 22px;
-      height: 22px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .nav-badge {
-      margin-left: auto;
-      font-size: 11px;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--bg-card);
-      color: var(--txt-2);
-      border: 1px solid var(--bdr-1);
-    }
-
-    .nav-item.active .nav-badge {
-      background: var(--accent);
-      color: #FFFFFF;
-      border-color: var(--accent);
-    }
-
-    .user-profile-mini {
-      margin-top: auto;
-      padding: 12px;
-      border-radius: 16px;
-      background: var(--bg-card);
-      border: 1px solid var(--bdr-1);
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      box-shadow: var(--shadow-card);
-    }
-
-    /* ── AVATARS & STORY RINGS ── */
-    .avatar-ring {
-      padding: 2.5px;
-      border-radius: 50%;
-      background: var(--ring-gradient);
-      display: inline-flex;
-      position: relative;
-      flex-shrink: 0;
-    }
-
-    .avatar-ring.campus {
-      background: linear-gradient(135deg, #0EA5E9, #38BDF8);
-    }
-
-    .avatar-ring.safe {
-      background: linear-gradient(135deg, #10B981, #34D399);
-    }
-
-    .avatar-circle {
-      width: 42px;
-      height: 42px;
-      border-radius: 50%;
-      background: var(--bg-card);
-      border: 2px solid var(--bg-surface);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-family: var(--font-display);
-      font-weight: 800;
-      font-size: 14px;
-      color: #FFFFFF;
-      user-select: none;
-    }
-
-    .avatar-circle.sm { width: 34px; height: 34px; font-size: 12px; }
-    .avatar-circle.lg { width: 54px; height: 54px; font-size: 17px; }
-
-    .status-dot {
-      position: absolute;
-      bottom: 1px;
-      right: 1px;
-      width: 11px;
-      height: 11px;
-      border-radius: 50%;
-      background: var(--green);
-      border: 2px solid var(--bg-surface);
-    }
-
-    /* ── CENTER FEED COLUMN ── */
-    .center-column {
-      padding: 20px 0 96px;
-      min-width: 0;
-    }
-
-    /* Stories / Nearby Live Pulse Strip */
-    .stories-strip {
-      background: var(--bg-card);
-      border: 1px solid var(--bdr-1);
-      border-radius: 20px;
-      padding: 14px 16px;
-      margin-bottom: 20px;
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      overflow-x: auto;
-      box-shadow: var(--shadow-card);
-    }
-
-    .story-node {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      flex-shrink: 0;
-      background: none;
-      border: none;
-      color: var(--txt-1);
-      padding: 0;
-    }
-
-    .story-node:hover .avatar-ring {
-      transform: scale(1.05);
-      transition: transform 150ms ease;
-    }
-
-    .story-label {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--txt-2);
-      max-width: 68px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    /* Social Cards */
-    .social-card {
-      background: var(--bg-card);
-      border: 1px solid var(--bdr-1);
-      border-radius: 22px;
-      padding: 20px;
-      margin-bottom: 18px;
-      box-shadow: var(--shadow-card);
-      transition: border-color 160ms ease;
-    }
-
-    .card-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-
-    .author-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .author-name {
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 15px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .author-meta {
-      font-size: 12px;
-      color: var(--txt-2);
-    }
-
-    /* Pills & Badges */
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-      border: 1px solid transparent;
-    }
-
-    .pill.accent { background: var(--accent-soft); color: var(--accent); }
-    .pill.blue { background: var(--blue-soft); color: var(--blue); }
-    .pill.green { background: var(--green-soft); color: var(--green); }
-    .pill.purple { background: var(--purple-soft); color: var(--purple); }
-    .pill.neutral { background: var(--bg-input); color: var(--txt-2); border-color: var(--bdr-1); }
-
-    /* Buttons */
-    .btn {
-      border: 1px solid var(--bdr-2);
-      background: var(--bg-surface);
-      color: var(--txt-1);
-      padding: 10px 16px;
-      border-radius: 12px;
-      font-family: var(--font-sans);
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      transition: all 150ms ease;
-    }
-
-    .btn:hover {
-      background: var(--bg-card-hover);
-      border-color: var(--txt-3);
-    }
-
-    .btn-brand {
-      background: var(--flare-gradient);
-      border: none;
-      color: #FFFFFF;
-      font-weight: 700;
-      box-shadow: 0 4px 14px rgba(249, 90, 44, 0.30);
-    }
-
-    .btn-brand:hover {
-      opacity: 0.94;
-      transform: translateY(-1px);
-    }
-
-    .btn-green {
-      background: var(--green-soft);
-      border-color: rgba(16, 185, 129, 0.35);
-      color: var(--green);
-      font-weight: 700;
-    }
-
-    .btn-blue {
-      background: var(--blue-soft);
-      border-color: rgba(14, 165, 233, 0.35);
-      color: var(--blue);
-      font-weight: 700;
-    }
-
-    .btn-danger {
-      background: rgba(239, 68, 68, 0.12);
-      border-color: rgba(239, 68, 68, 0.35);
-      color: var(--danger);
-      font-weight: 700;
-    }
-
-    .btn-sm {
-      padding: 7px 12px;
-      font-size: 12px;
-      border-radius: 10px;
-    }
-
-    /* Inputs */
-    .input-modern, .select-modern, .textarea-modern {
-      width: 100%;
-      background: var(--bg-input);
-      border: 1px solid var(--bdr-1);
-      color: var(--txt-1);
-      padding: 11px 14px;
-      border-radius: 14px;
-      font-family: var(--font-sans);
-      font-size: 14px;
-      transition: border-color 150ms ease;
-    }
-
-    .input-modern:focus, .select-modern:focus, .textarea-modern:focus {
-      outline: none;
-      border-color: var(--accent);
-    }
-
-    .textarea-modern {
-      min-height: 68px;
-      resize: vertical;
-    }
-
-    /* Audio Waveform Visualizer */
-    .waveform-bar {
-      display: flex;
-      align-items: center;
-      gap: 3px;
-      height: 28px;
-      padding: 6px 12px;
-      border-radius: 12px;
-      background: var(--bg-input);
-      margin: 10px 0;
-    }
-
-    .wave-stick {
-      width: 3px;
-      border-radius: 99px;
-      background: var(--accent);
-      opacity: 0.75;
-    }
-
-    /* Curiosity Frosted Blur Overlay */
-    .curiosity-blur-box {
-      position: relative;
-      border-radius: 16px;
-      padding: 16px;
-      background: var(--bg-input);
-      border: 1px dashed var(--bdr-2);
-      overflow: hidden;
-    }
-
-    .curiosity-blur-text {
-      filter: blur(5px);
-      user-select: none;
-      opacity: 0.55;
-    }
-
-    /* Right Context Sidebar */
-    .right-sidebar {
-      position: sticky;
-      top: 0;
-      height: 100vh;
-      padding: 20px 0;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .widget-card {
-      background: var(--bg-card);
-      border: 1px solid var(--bdr-1);
-      border-radius: 20px;
-      padding: 18px;
-      box-shadow: var(--shadow-card);
-    }
-
-    .widget-title {
-      font-family: var(--font-display);
-      font-size: 14px;
-      font-weight: 800;
-      margin: 0 0 12px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    /* Radar Stage */
-    .radar-map-card {
-      position: relative;
-      border-radius: 20px;
-      overflow: hidden;
-      background: radial-gradient(circle at 50% 50%, rgba(249, 90, 44, 0.14), transparent 70%), var(--bg-input);
-      border: 1px solid var(--bdr-1);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 12px;
-      margin-bottom: 16px;
-    }
-
-    #hexRadarCanvas {
-      width: 100%;
-      max-width: 580px;
-      height: 250px;
-      border-radius: 14px;
-    }
-
-    /* Campfire Audio Circle */
-    .campfire-circle-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 14px;
-      margin-bottom: 18px;
-    }
-
-    .participant-tile {
-      background: var(--bg-input);
-      border: 1px solid var(--bdr-1);
-      border-radius: 18px;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      transition: all 160ms ease;
-    }
-
-    .participant-tile.speaking {
-      border-color: var(--green);
-      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.3);
-    }
-
-    .participant-tile.mutual {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-    }
-
-    /* Messenger Chat Stream */
-    .dm-stream {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      max-height: 260px;
-      overflow-y: auto;
-      padding: 14px;
-      border-radius: 16px;
-      background: var(--bg-input);
-      border: 1px solid var(--bdr-1);
-      margin-bottom: 12px;
-    }
-
-    .dm-bubble {
-      max-width: 85%;
-      padding: 10px 14px;
-      border-radius: 16px;
-      background: var(--bg-card);
-      border: 1px solid var(--bdr-1);
-      font-size: 13.5px;
-    }
-
-    .dm-bubble.mine {
-      align-self: flex-end;
-      background: var(--flare-gradient);
-      color: #FFFFFF;
-      border: none;
-    }
-
-    /* Mobile Bottom Tab Bar */
-    .mobile-bottom-nav {
+    .mobile-tabs {
       display: none;
       position: fixed;
       bottom: 0;
@@ -686,314 +601,196 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
       right: 0;
       z-index: 100;
       background: var(--bg-glass);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border-top: 1px solid var(--bdr-1);
-      padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-top: 1px solid var(--border);
+      padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
       justify-content: space-around;
-      align-items: center;
     }
 
-    .mob-tab {
+    .mob-btn {
       border: none;
       background: transparent;
-      color: var(--txt-2);
+      color: var(--text-sub);
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 3px;
-      font-size: 10px;
+      font-size: 10.5px;
       font-weight: 600;
       cursor: pointer;
       padding: 4px 8px;
-      border-radius: 10px;
     }
 
-    .mob-tab.active {
-      color: var(--accent);
-      font-weight: 700;
+    .mob-btn.active {
+      color: var(--brand);
     }
 
-    /* Toast Notification */
-    .floating-toast {
+    .toast-bar {
       position: fixed;
       bottom: 24px;
       right: 24px;
       z-index: 200;
-      background: var(--bg-card);
-      color: var(--txt-1);
-      border: 1px solid var(--accent);
-      border-radius: 14px;
-      padding: 12px 18px;
-      box-shadow: var(--shadow-float);
+      background: var(--text-main);
+      color: var(--bg-card);
+      padding: 11px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
       display: none;
       align-items: center;
-      gap: 12px;
-      font-weight: 600;
-      font-size: 13px;
-      max-width: 420px;
+      gap: 10px;
     }
 
-    .floating-toast.visible {
-      display: flex;
-    }
+    .toast-bar.visible { display: flex; }
 
-    /* ── RESPONSIVE BREAKPOINTS ── */
-    @media (max-width: 1180px) {
-      .app-layout {
-        grid-template-columns: 240px minmax(0, 1fr);
+    @media (max-width: 1120px) {
+      .shell {
+        grid-template-columns: 220px minmax(0, 1fr);
       }
-      .right-sidebar {
+      .sidebar-right {
         display: none;
       }
     }
 
-    @media (max-width: 860px) {
-      .mobile-topbar {
-        display: flex;
-      }
-      .app-layout {
+    @media (max-width: 820px) {
+      .mobile-header { display: flex; }
+      .mobile-tabs { display: flex; }
+      .sidebar-left { display: none; }
+      .shell {
         grid-template-columns: 1fr;
-        padding: 0 12px;
+        padding: 0 14px;
       }
-      .left-sidebar {
-        display: none;
+      .main-column {
+        padding: 16px 0 90px;
       }
-      .mobile-bottom-nav {
-        display: flex;
-      }
-      .campfire-circle-grid {
-        grid-template-columns: 1fr;
-      }
-      .floating-toast {
-        bottom: 76px;
+      .toast-bar {
+        bottom: 74px;
         left: 14px;
         right: 14px;
-        max-width: none;
       }
     }
   </style>
 </head>
 <body>
-  <!-- MOBILE STICKY TOPBAR (<860px) -->
-  <header class="mobile-topbar">
-    <div style="display:flex;align-items:center;gap:10px;">
-      <div class="brand-logo" style="width:32px;height:32px;border-radius:9px;">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-          <path d="M12 2L19 7V17L12 22L5 17V7L12 2Z"></path>
-          <circle cx="12" cy="12" r="3"></circle>
-        </svg>
+  <!-- MOBILE TOP BAR -->
+  <header class="mobile-header">
+    <div style="display:flex;align-items:center;gap:9px;">
+      <div class="logo-mark" style="width:28px;height:28px;border-radius:8px;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2L19 7V17L12 22L5 17V7L12 2Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
       </div>
-      <span class="brand-wordmark" style="font-size:19px;">flare</span>
+      <span class="logo-text" style="font-size:19px;">flare</span>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;">
-      <span class="pill green">44:12 Pod</span>
-      <button type="button" class="btn btn-sm" onclick="window.flareApp.toggleTheme()">
-        <span id="mobThemeLabel">${theme.mode === 'night' ? 'Day' : 'Night'}</span>
-      </button>
-    </div>
+    <button type="button" class="btn" style="padding:5px 10px;font-size:12px;" onclick="window.flareApp.toggleTheme()">
+      <span id="mobThemeBtnText">${theme.mode === 'night' ? 'Light' : 'Dark'}</span>
+    </button>
   </header>
 
-  <!-- 3-COLUMN DESKTOP / 1-COLUMN MOBILE SHELL -->
-  <div class="app-layout">
-    <!-- LEFT NAVIGATION BAR (Instagram / Threads Web Style) -->
-    <aside class="left-sidebar" aria-label="Primary Social Navigation">
+  <div class="shell">
+    <!-- LEFT NAVIGATION SIDEBAR (Clean Instagram / Threads Style — No Cluttered Badges) -->
+    <aside class="sidebar-left" aria-label="Main Navigation">
       <div>
-        <div class="brand-header">
-          <div class="brand-logo">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <div class="logo-row" onclick="window.flareApp.navigate('radar')">
+          <div class="logo-mark">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               <path d="M12 2L19 7V17L12 22L5 17V7L12 2Z"></path>
               <circle cx="12" cy="12" r="3"></circle>
             </svg>
           </div>
-          <div>
-            <span class="brand-wordmark">flare</span>
-            <span class="brand-tag">Real-Life Synchronicity</span>
-          </div>
+          <span class="logo-text">flare</span>
         </div>
 
-        <nav class="nav-menu" id="desktopNavMenu">
-          <!-- Populated dynamically with clean social icons & labels -->
-        </nav>
+        <nav class="nav-list" id="leftNavList"></nav>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:10px;">
-        <!-- Theme Toggle Pill -->
-        <div style="display:flex;background:var(--bg-card);padding:4px;border-radius:14px;border:1px solid var(--bdr-1);">
-          <button type="button" id="btnThemeNight" class="btn btn-sm" style="flex:1;border:none;background:${theme.mode === 'night' ? 'var(--accent)' : 'transparent'};color:${theme.mode === 'night' ? '#FFF' : 'var(--txt-2)'};" onclick="window.flareApp.setTheme('night')">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-            Dark
-          </button>
-          <button type="button" id="btnThemeDay" class="btn btn-sm" style="flex:1;border:none;background:${theme.mode === 'day' ? 'var(--accent)' : 'transparent'};color:${theme.mode === 'day' ? '#FFF' : 'var(--txt-2)'};" onclick="window.flareApp.setTheme('day')">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line></svg>
-            Light
-          </button>
+      <div class="sidebar-footer">
+        <div class="segmented" style="width:100%;">
+          <button type="button" id="btnDay" class="seg-btn ${theme.mode === 'day' ? 'active' : ''}" style="flex:1;" onclick="window.flareApp.setTheme('day')">Light</button>
+          <button type="button" id="btnNight" class="seg-btn ${theme.mode === 'night' ? 'active' : ''}" style="flex:1;" onclick="window.flareApp.setTheme('night')">Dark</button>
         </div>
 
-        <!-- Logged-In User Profile Card -->
-        <div class="user-profile-mini">
-          <div class="avatar-ring">
-            <div class="avatar-circle sm" style="background:linear-gradient(135deg,#F95A2C,#9333EA);">PV</div>
-            <span class="status-dot"></span>
-          </div>
-          <div style="min-width:0;flex:1;">
-            <div style="font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              ${escapeHtml(snapshot.session?.displayName ?? 'Patron Vance')}
-            </div>
-            <div style="font-size:11px;color:var(--txt-2);">
-              @patron.utexas • Aura ${snapshot.session?.trustAura ?? 92}
+        <div class="profile-row">
+          <div class="profile-meta">
+            <div class="avatar sm" id="selfAvatarMount"></div>
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                ${escapeHtml(snapshot.session?.displayName ?? 'Patron Vance')}
+              </div>
+              <div style="font-size:11.5px;color:var(--text-sub);white-space:nowrap;">@patron • Austin</div>
             </div>
           </div>
-          <span class="pill accent">PLUS</span>
+          <span class="tag brand">Plus</span>
         </div>
       </div>
     </aside>
 
-    <!-- CENTER SOCIAL FEED & INTERACTIVE SURFACE -->
-    <main class="center-column">
-      <!-- STORIES / NEARBY LIVE PULSE BAR -->
-      <section class="stories-strip" aria-label="Nearby Live Stories and Pulses">
-        <button type="button" class="story-node" onclick="window.flareApp.navigate('radar')">
-          <div class="avatar-ring">
-            <div class="avatar-circle" style="background:linear-gradient(135deg,#F95A2C,#FB923C);">+</div>
-          </div>
-          <span class="story-label">Drop Flare</span>
-        </button>
-
-        <button type="button" class="story-node" onclick="window.flareApp.navigate('pod-room')">
-          <div class="avatar-ring">
-            <div class="avatar-circle" style="background:linear-gradient(135deg,#EC4899,#8B5CF6);">ML</div>
-            <span class="status-dot"></span>
-          </div>
-          <span class="story-label">Maya Lin</span>
-        </button>
-
-        <button type="button" class="story-node" onclick="window.flareApp.navigate('pod-room')">
-          <div class="avatar-ring safe">
-            <div class="avatar-circle" style="background:linear-gradient(135deg,#10B981,#059669);">LP</div>
-            <span class="status-dot"></span>
-          </div>
-          <span class="story-label">Leo Patel</span>
-        </button>
-
-        <button type="button" class="story-node" onclick="window.flareApp.navigate('soundtrack-sync')">
-          <div class="avatar-ring">
-            <div class="avatar-circle" style="background:linear-gradient(135deg,#6366F1,#A855F7);">SV</div>
-          </div>
-          <span class="story-label">Sara • Music</span>
-        </button>
-
-        <button type="button" class="story-node" onclick="window.flareApp.toggleCampusRing()">
-          <div class="avatar-ring campus">
-            <div class="avatar-circle" style="background:linear-gradient(135deg,#0284C7,#38BDF8);">UT</div>
-          </div>
-          <span class="story-label">UT .edu Ring</span>
-        </button>
-
-        <button type="button" class="story-node" onclick="window.flareApp.navigate('showdown')">
-          <div class="avatar-ring">
-            <div class="avatar-circle" style="background:linear-gradient(135deg,#9333EA,#EC4899);">9:09</div>
-          </div>
-          <span class="story-label">Showdown</span>
-        </button>
-
-        <button type="button" class="story-node" onclick="window.flareApp.navigate('partner-portal')">
-          <div class="avatar-ring safe">
-            <div class="avatar-circle" style="background:linear-gradient(135deg,#0D9488,#10B981);">HC</div>
-          </div>
-          <span class="story-label">Halcyon 4th</span>
-        </button>
-      </section>
-
-      <!-- DYNAMIC SURFACE MOUNT -->
+    <!-- CENTER DYNAMIC STREAM -->
+    <main class="main-column">
       <div id="activeSurfaceMount">
-        <!-- Populated dynamically and SSR-hydrated -->
-        <div class="social-card">
+        <div class="card">
           <h2>FLARE CONSUMER WEB &amp; B2B EXCHANGE</h2>
           <p>Theme: <strong>${escapeHtml(theme.id)}</strong> | WCAG Primary Contrast: <strong>${a11y.primaryTextContrast}:1</strong></p>
         </div>
       </div>
     </main>
 
-    <!-- RIGHT SOCIAL CONTEXT & SAFE-HAVEN SIDEBAR -->
-    <aside class="right-sidebar" aria-label="Live Pod Status and Nearby Safe Havens">
-      <!-- Active Campfire Pod Live Widget -->
-      <div class="widget-card" style="background:linear-gradient(145deg, var(--bg-card), var(--accent-soft));">
-        <div class="widget-title">
-          <span>Active Campfire Pod</span>
-          <span class="pill green" id="rightPodTtlBadge">44:12 left</span>
+    <!-- RIGHT SIDEBAR (Clean Social Context) -->
+    <aside class="sidebar-right" aria-label="Trending and Suggestions">
+      <div class="card" style="padding:16px;margin-bottom:0;">
+        <div class="side-section-title">
+          <span>Happening Right Now</span>
+          <span class="tag green" id="sidePodTimer">44:12 left</span>
         </div>
-        <div style="font-weight:700;font-size:15px;margin-bottom:4px;">4th St Espresso &amp; Builders</div>
-        <div style="font-size:12.5px;color:var(--txt-2);margin-bottom:14px;">
-          Maya Lin, Leo Patel, Sara Vance &amp; You
+        <div style="font-weight:700;font-size:14.5px;margin-bottom:4px;">4th St Builders &amp; Espresso</div>
+        <div style="font-size:12.5px;color:var(--text-sub);margin-bottom:14px;">
+          Maya Lin, Leo Patel &amp; Sara Vance are talking nearby
         </div>
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="btn btn-brand btn-sm" style="flex:1;" onclick="window.flareApp.navigate('pod-room')">
-            Open Pod Room
-          </button>
-          <button type="button" class="btn btn-sm" onclick="window.flareApp.triggerQuorumHold()">
-            +15m Lock
-          </button>
-        </div>
+        <button type="button" class="btn btn-primary" style="width:100%;" onclick="window.flareApp.navigate('pod-room')">
+          Open Live Pod
+        </button>
       </div>
 
-      <!-- Nearby Verified Third-Place Cafes -->
-      <div class="widget-card">
-        <div class="widget-title">
-          <span>Verified Safe-Haven Cafes</span>
-          <span class="pill accent">Live Perks</span>
+      <div style="padding:0 4px;">
+        <div class="side-section-title">
+          <span>People Nearby in Austin</span>
+          <a href="javascript:void(0)" style="font-size:12px;color:var(--brand);text-decoration:none;font-weight:600;" onclick="window.flareApp.navigate('orbits')">See all</a>
         </div>
-        <div style="display:flex;flex-direction:column;gap:12px;" id="rightVenuesList">
+        <div class="side-list" id="sidePeopleList"></div>
+      </div>
+
+      <div style="padding:0 4px;">
+        <div class="side-section-title">
+          <span>Partner Safe-Haven Cafes</span>
+          <a href="javascript:void(0)" style="font-size:12px;color:var(--brand);text-decoration:none;font-weight:600;" onclick="window.flareApp.navigate('partner-portal')">Perks</a>
+        </div>
+        <div class="side-list">
           ${snapshot.partnerPortal.venues
             .map(
-              (v) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              (v) => `<div class="side-item">
                 <div style="min-width:0;">
-                  <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(v.venueName)}</div>
-                  <div style="font-size:11.5px;color:var(--txt-2);">${escapeHtml(v.metroCode)} • ${v.totalCheckins} verified check-ins</div>
+                  <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(v.venueName)}</div>
+                  <div style="font-size:11.5px;color:var(--text-sub);">${v.totalCheckins} people checked in</div>
                 </div>
-                <span class="pill green">$${(v.cpaBidCents / 100).toFixed(2)}</span>
+                <span class="tag subtle">15% Off</span>
               </div>`,
             )
             .join('')}
         </div>
       </div>
 
-      <!-- Privacy & Cryptographic Shield Card -->
-      <div class="widget-card">
-        <div class="widget-title">
-          <span>Privacy &amp; Safety Shield</span>
-          <span class="pill blue" id="a11yBadge">WCAG ${a11y.primaryTextContrast}:1</span>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--txt-2);">
-          <div style="display:flex;justify-content:space-between;">
-            <span>Location Fuzzing</span>
-            <strong style="color:var(--green);">120m H3 Hex Shield</strong>
-          </div>
-          <div style="display:flex;justify-content:space-between;">
-            <span>Memory Vault</span>
-            <strong id="inspectorVaultBadge" style="color:var(--txt-1);">${snapshot.vault.isCryptoShredded ? 'Shredded' : 'AES-256-GCM'}</strong>
-          </div>
-          <div style="display:flex;justify-content:space-between;">
-            <span>Quorum Heartbeat</span>
-            <strong id="inspectorQuorumBadge" style="color:var(--blue);">${snapshot.pod.quorumLocked ? '+15m Locked' : '60Hz Active'}</strong>
-          </div>
-        </div>
-        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bdr-1);display:flex;gap:8px;">
-          <button type="button" class="btn btn-sm" style="flex:1;" onclick="window.flareApp.triggerAlibi('MOM')">
-            Alibi Rescue Call
-          </button>
-        </div>
+      <div style="margin-top:auto;padding:0 4px;font-size:11.5px;color:var(--text-muted);line-height:1.6;">
+        120m Privacy-Fuzzed Location • End-to-End Encrypted Memories • <span id="a11yBadge">WCAG ${a11y.primaryTextContrast}:1</span>
       </div>
     </aside>
   </div>
 
-  <!-- MOBILE GLASS BOTTOM NAVIGATION BAR (<860px) -->
-  <nav class="mobile-bottom-nav" id="mobileNavBar" aria-label="Mobile Navigation"></nav>
+  <!-- MOBILE BOTTOM NAVIGATION -->
+  <nav class="mobile-tabs" id="mobileTabList"></nav>
 
-  <!-- FLOATING FEEDBACK TOAST -->
-  <div id="actionToast" class="floating-toast">
-    <span id="actionToastText">Ready</span>
-    <button type="button" class="btn btn-sm" style="padding:4px 8px;" onclick="window.flareApp.hideToast()">OK</button>
+  <!-- TOAST -->
+  <div id="actionToast" class="toast-bar">
+    <span id="actionToastText">Done</span>
   </div>
 
   <script>
@@ -1005,58 +802,71 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
       let lastDecryptedMemory = null;
       let lastPartnerSimResult = null;
       let partnerCallerMode = 'usr_patron_01';
-      let radarAnimFrame = null;
-      let radarPulsePhase = 0;
+      let showRadarMap = false;
+
+      // High-craft illustrated SVG portrait avatars (looks like real profile portraits, never ugly "ML" or "Y(" letters)
+      const PORTRAITS = {
+        maya: '<svg viewBox="0 0 64 64" width="100%" height="100%"><defs><linearGradient id="gm" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFEDD5"/><stop offset="100%" stop-color="#FDBA74"/></linearGradient></defs><rect width="64" height="64" fill="url(#gm)"/><path d="M14 64 C14 46 50 46 50 64" fill="#F95A2C"/><circle cx="32" cy="27" r="12" fill="#FBBF24"/><path d="M18 26 C18 13 46 13 46 26 C46 20 38 18 32 18 C26 18 18 20 18 26 Z" fill="#1E293B"/><circle cx="32" cy="28" r="10.5" fill="#FDE68A"/></svg>',
+        leo: '<svg viewBox="0 0 64 64" width="100%" height="100%"><defs><linearGradient id="gl" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#E0F2FE"/><stop offset="100%" stop-color="#7DD3FC"/></linearGradient></defs><rect width="64" height="64" fill="url(#gl)"/><path d="M14 64 C14 46 50 46 50 64" fill="#0284C7"/><circle cx="32" cy="27" r="11" fill="#D97706"/><path d="M21 23 C21 14 43 14 43 23 Z" fill="#0F172A"/></svg>',
+        sara: '<svg viewBox="0 0 64 64" width="100%" height="100%"><defs><linearGradient id="gs" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#F3E8FF"/><stop offset="100%" stop-color="#D8B4FE"/></linearGradient></defs><rect width="64" height="64" fill="url(#gs)"/><path d="M14 64 C14 46 50 46 50 64" fill="#7E22CE"/><circle cx="32" cy="27" r="11" fill="#F59E0B"/><path d="M19 28 C19 14 45 14 45 28" fill="#3B0764"/></svg>',
+        patron: '<svg viewBox="0 0 64 64" width="100%" height="100%"><defs><linearGradient id="gp" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#DCFCE7"/><stop offset="100%" stop-color="#86EFAC"/></linearGradient></defs><rect width="64" height="64" fill="url(#gp)"/><path d="M14 64 C14 46 50 46 50 64" fill="#059669"/><circle cx="32" cy="27" r="11" fill="#FBBF24"/><path d="M21 22 C21 14 43 14 43 22 Z" fill="#1E293B"/></svg>',
+        ut: '<svg viewBox="0 0 64 64" width="100%" height="100%"><rect width="64" height="64" fill="#BF5700"/><circle cx="32" cy="32" r="18" fill="none" stroke="#FFFFFF" stroke-width="3"/><path d="M22 26 L32 38 L42 26" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"/></svg>',
+        cafe: '<svg viewBox="0 0 64 64" width="100%" height="100%"><rect width="64" height="64" fill="#0F766E"/><path d="M20 26 H42 V38 C42 44 20 44 20 38 Z" fill="#FFFFFF"/><path d="M42 28 H46 C48 28 48 34 46 34 H42" fill="none" stroke="#FFFFFF" stroke-width="3"/></svg>',
+      };
+
+      function getPortrait(key) {
+        const k = String(key || '').toLowerCase();
+        if (k.indexOf('maya') >= 0) return PORTRAITS.maya;
+        if (k.indexOf('leo') >= 0) return PORTRAITS.leo;
+        if (k.indexOf('sara') >= 0) return PORTRAITS.sara;
+        if (k.indexOf('ut') >= 0 || k.indexOf('campus') >= 0) return PORTRAITS.ut;
+        if (k.indexOf('halcyon') >= 0 || k.indexOf('cafe') >= 0) return PORTRAITS.cafe;
+        return PORTRAITS.patron;
+      }
 
       const NAV_ITEMS = [
         {
           id: 'radar',
-          label: 'Explore Radar',
-          mobLabel: 'Explore',
-          badge: '3 Live',
-          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>',
+          label: 'Home Feed',
+          mob: 'Home',
+          icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>',
         },
         {
           id: 'pod-room',
-          label: 'Campfire Pod',
-          mobLabel: 'Pod',
-          badge: '44:12',
-          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>',
+          label: 'Live Pod',
+          mob: 'Pod',
+          hasDot: true,
+          icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>',
         },
         {
           id: 'soundtrack-sync',
-          label: 'Music Twins',
-          mobLabel: 'Music',
-          badge: '+-5s',
-          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>',
+          label: 'Music Sync',
+          mob: 'Music',
+          icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>',
         },
         {
           id: 'showdown',
-          label: '9:09 Showdown',
-          mobLabel: '9:09',
-          badge: 'Live',
-          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>',
+          label: '9:09 Poll',
+          mob: '9:09',
+          icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10"></path><path d="M12 20V4"></path><path d="M6 20v-6"></path></svg>',
         },
         {
           id: 'constellation',
-          label: 'Memory Vault',
-          mobLabel: 'Vault',
-          badge: 'E2EE',
-          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>',
+          label: 'Memories',
+          mob: 'Memories',
+          icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>',
         },
         {
           id: 'orbits',
-          label: 'Inner Orbits',
-          mobLabel: 'Orbits',
-          badge: '15/150',
-          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><circle cx="12" cy="12" r="8" stroke-dasharray="4 4"></circle><circle cx="12" cy="12" r="11"></circle></svg>',
+          label: 'Close Circle',
+          mob: 'Circle',
+          icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>',
         },
         {
           id: 'partner-portal',
           label: 'Partner Cafes',
-          mobLabel: 'Cafes',
-          badge: 'B2B',
-          svg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path><line x1="6" y1="1" x2="6" y2="4"></line><line x1="10" y1="1" x2="10" y2="4"></line><line x1="14" y1="1" x2="14" y2="4"></line></svg>',
+          mob: 'Cafes',
+          icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path></svg>',
         },
       ];
 
@@ -1074,29 +884,17 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
         return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
       }
 
-      function initials(name) {
-        return String(name || 'FL')
-          .split(' ')
-          .map(function(p) { return p[0] || ''; })
-          .join('')
-          .slice(0, 2)
-          .toUpperCase();
-      }
-
       let toastTimer = null;
       function showToast(msg) {
         const el = document.getElementById('actionToast');
         const txt = document.getElementById('actionToastText');
         if (!el || !txt) return;
         txt.textContent = msg;
-        el.className = 'floating-toast visible';
+        el.className = 'toast-bar visible';
         if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(hideToast, 4500);
-      }
-
-      function hideToast() {
-        const el = document.getElementById('actionToast');
-        if (el) el.className = 'floating-toast';
+        toastTimer = setTimeout(function() {
+          el.className = 'toast-bar';
+        }, 3500);
       }
 
       async function apiPost(path, bodyObj) {
@@ -1106,9 +904,7 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
           body: JSON.stringify(bodyObj || {}),
         });
         const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || ('HTTP ' + res.status));
-        }
+        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
         return data;
       }
 
@@ -1119,685 +915,502 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
         if (toastMsg) showToast(toastMsg);
       }
 
-      function updateNavigationAndChrome() {
+      function renderChrome() {
         document.documentElement.setAttribute('data-theme', state.theme);
-        const btnNight = document.getElementById('btnThemeNight');
-        const btnDay = document.getElementById('btnThemeDay');
-        if (btnNight) {
-          btnNight.style.background = state.theme === 'night' ? 'var(--accent)' : 'transparent';
-          btnNight.style.color = state.theme === 'night' ? '#FFF' : 'var(--txt-2)';
-        }
-        if (btnDay) {
-          btnDay.style.background = state.theme === 'day' ? 'var(--accent)' : 'transparent';
-          btnDay.style.color = state.theme === 'day' ? '#FFF' : 'var(--txt-2)';
-        }
-        const mobTheme = document.getElementById('mobThemeLabel');
-        if (mobTheme) mobTheme.textContent = state.theme === 'night' ? 'Light' : 'Dark';
+        const btnDay = document.getElementById('btnDay');
+        const btnNight = document.getElementById('btnNight');
+        if (btnDay) btnDay.className = 'seg-btn ' + (state.theme === 'day' ? 'active' : '');
+        if (btnNight) btnNight.className = 'seg-btn ' + (state.theme === 'night' ? 'active' : '');
+        const mobTxt = document.getElementById('mobThemeBtnText');
+        if (mobTxt) mobTxt.textContent = state.theme === 'night' ? 'Light' : 'Dark';
 
-        const deskMenu = document.getElementById('desktopNavMenu');
-        if (deskMenu) {
-          deskMenu.innerHTML = NAV_ITEMS.map(function(item) {
+        const selfAv = document.getElementById('selfAvatarMount');
+        if (selfAv) selfAv.innerHTML = PORTRAITS.patron;
+
+        const leftNav = document.getElementById('leftNavList');
+        if (leftNav) {
+          leftNav.innerHTML = NAV_ITEMS.map(function(item) {
             const isAct = item.id === state.activeSurface;
-            const badgeText = item.id === 'pod-room' ? fmtSec(state.pod.remainingSeconds) : item.badge;
-            return '<button type="button" class="nav-item ' + (isAct ? 'active' : '') + '" onclick="window.flareApp.navigate(\\'' + item.id + '\\')">' +
-              '<span class="nav-icon">' + item.svg + '</span>' +
+            return '<button type="button" class="nav-link ' + (isAct ? 'active' : '') + '" onclick="window.flareApp.navigate(\\'' + item.id + '\\')">' +
+              item.icon +
               '<span>' + esc(item.label) + '</span>' +
-              '<span class="nav-badge">' + esc(badgeText) + '</span>' +
+              (item.hasDot ? '<span class="live-dot"></span>' : '') +
             '</button>';
           }).join('');
         }
 
-        const mobBar = document.getElementById('mobileNavBar');
-        if (mobBar) {
-          mobBar.innerHTML = NAV_ITEMS.slice(0, 6).map(function(item) {
+        const mobNav = document.getElementById('mobileTabList');
+        if (mobNav) {
+          mobNav.innerHTML = NAV_ITEMS.slice(0, 6).map(function(item) {
             const isAct = item.id === state.activeSurface;
-            return '<button type="button" class="mob-tab ' + (isAct ? 'active' : '') + '" onclick="window.flareApp.navigate(\\'' + item.id + '\\')">' +
-              item.svg +
-              '<span>' + esc(item.mobLabel) + '</span>' +
+            return '<button type="button" class="mob-btn ' + (isAct ? 'active' : '') + '" onclick="window.flareApp.navigate(\\'' + item.id + '\\')">' +
+              item.icon +
+              '<span>' + esc(item.mob) + '</span>' +
             '</button>';
           }).join('');
         }
 
-        const ttlBadge = document.getElementById('rightPodTtlBadge');
-        if (ttlBadge) {
-          ttlBadge.textContent = fmtSec(state.pod.remainingSeconds) + (state.pod.quorumLocked ? ' (+15m)' : ' left');
+        const sideTimer = document.getElementById('sidePodTimer');
+        if (sideTimer) {
+          sideTimer.textContent = fmtSec(state.pod.remainingSeconds) + ' left';
         }
-      }
 
-      function drawHexRadarCanvas() {
-        if (radarAnimFrame) {
-          cancelAnimationFrame(radarAnimFrame);
-          radarAnimFrame = null;
-        }
-        const canvas = document.getElementById('hexRadarCanvas');
-        if (!canvas || state.activeSurface !== 'radar') return;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        function renderTick() {
-          if (state.activeSurface !== 'radar') return;
-          radarPulsePhase = (radarPulsePhase + 0.022) % (Math.PI * 2);
-          const w = canvas.width;
-          const h = canvas.height;
-          ctx.clearRect(0, 0, w, h);
-
-          const cx = w / 2;
-          const cy = h / 2;
-          const isDay = state.theme === 'day';
-
-          // Soft radar distance rings
-          [38, 76, 114].forEach(function(r) {
-            ctx.beginPath();
-            ctx.arc(cx, cy, r, 0, Math.PI * 2);
-            ctx.strokeStyle = isDay ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.08)';
-            ctx.lineWidth = 1.2;
-            ctx.stroke();
-          });
-
-          // Expanding live pulse wave
-          const pulseRadius = 22 + ((radarPulsePhase / (Math.PI * 2)) * 102);
-          ctx.beginPath();
-          ctx.arc(cx, cy, pulseRadius, 0, Math.PI * 2);
-          ctx.strokeStyle = state.radar.isCuriosityUnlocked ? 'rgba(16, 185, 129, 0.50)' : 'rgba(249, 90, 44, 0.55)';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-
-          // 7 H3 Neighborhood Cells with user avatar nodes
-          const offsets = [
-            [0, 0, 'YOU', '#F95A2C'],
-            [0, -60, 'ML', '#EC4899'],
-            [54, -30, 'LP', '#10B981'],
-            [54, 30, 'UT', '#0EA5E9'],
-            [0, 60, 'SV', '#8B5CF6'],
-            [-54, 30, 'HC', '#F59E0B'],
-            [-54, -30, 'AC', '#06B6D4'],
-          ];
-
-          offsets.forEach(function(item, idx) {
-            const hx = cx + item[0];
-            const hy = cy + item[1];
-            const rad = 26;
-            ctx.beginPath();
-            for (let i = 0; i < 6; i++) {
-              const ang = (Math.PI / 3) * i - Math.PI / 6;
-              const px = hx + rad * Math.cos(ang);
-              const py = hy + rad * Math.sin(ang);
-              if (i === 0) ctx.moveTo(px, py);
-              else ctx.lineTo(px, py);
-            }
-            ctx.closePath();
-            ctx.fillStyle = idx === 0
-              ? 'rgba(249, 90, 44, 0.22)'
-              : (isDay ? 'rgba(255, 255, 255, 0.85)' : 'rgba(18, 23, 35, 0.85)');
-            ctx.fill();
-            ctx.strokeStyle = idx === 0 ? '#F95A2C' : (isDay ? '#CBD5E1' : 'rgba(255,255,255,0.16)');
-            ctx.lineWidth = idx === 0 ? 2 : 1.2;
-            ctx.stroke();
-
-            // Avatar circle inside hex
-            ctx.beginPath();
-            ctx.arc(hx, hy, 11, 0, Math.PI * 2);
-            ctx.fillStyle = item[3];
-            ctx.fill();
-
-            ctx.fillStyle = '#FFFFFF';
-            ctx.font = 'bold 8.5px Inter, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(item[2], hx, hy);
-          });
-
-          radarAnimFrame = requestAnimationFrame(renderTick);
-        }
-        renderTick();
-      }
-
-      // ── SURFACE 1: EXPLORE RADAR & SOCIAL FEED ──
-      function renderRadarSurface() {
-        const r = state.radar;
-        const avatarColors = [
-          'linear-gradient(135deg,#F95A2C,#EC4899)',
-          'linear-gradient(135deg,#8B5CF6,#0EA5E9)',
-          'linear-gradient(135deg,#0284C7,#10B981)',
-          'linear-gradient(135deg,#F59E0B,#EF4444)',
-        ];
-        const authors = [
-          { name: 'Maya Lin & 3 others', handle: '@mayalin • Halcyon 4th St' },
-          { name: 'South Congress Live Vortex', handle: '7 Dual-Lens Cameras Synced' },
-          { name: 'UT Austin .edu Study Pod', handle: '@leo.utexas • Caffe Medici' },
-        ];
-
-        const feedCardsHtml = r.capsules.map(function(c, idx) {
-          const auth = authors[idx] || { name: 'Patron Vance (You)', handle: '@patron.utexas • Just now' };
-          const bgGrad = avatarColors[idx % avatarColors.length];
-          const modalityBadge = c.modality === 'VOICE_WAVEFORM'
-            ? 'Voice Note • 0:15'
-            : (c.modality === 'DUAL_LIVE_LENS' ? 'Dual-Lens Live' : 'Live Thought');
-
-          return '<article class="social-card">' +
-            '<div class="card-top">' +
-              '<div class="author-row">' +
-                '<div class="avatar-ring ' + (c.campusOnly ? 'campus' : '') + '">' +
-                  '<div class="avatar-circle" style="background:' + bgGrad + ';">' + esc(initials(auth.name)) + '</div>' +
-                  '<span class="status-dot"></span>' +
-                '</div>' +
-                '<div>' +
-                  '<div class="author-name">' +
-                    esc(c.title) +
-                    (c.campusOnly ? ' <span class="pill blue">.EDU Verified</span>' : '') +
-                  '</div>' +
-                  '<div class="author-meta">' + esc(auth.handle) + ' • ' + c.distanceMiles + ' mi away</div>' +
+        const sidePeople = document.getElementById('sidePeopleList');
+        if (sidePeople) {
+          sidePeople.innerHTML = state.orbits.peers.map(function(p) {
+            return '<div class="side-item">' +
+              '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+                '<div class="avatar sm">' + getPortrait(p.displayName) + '</div>' +
+                '<div style="min-width:0;">' +
+                  '<div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(p.displayName) + '</div>' +
+                  '<div style="font-size:11.5px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(p.statusBeacon) + '</div>' +
                 '</div>' +
               '</div>' +
-              '<span class="pill ' + (c.campusOnly ? 'blue' : 'accent') + '">' + esc(modalityBadge) + '</span>' +
+              '<button type="button" class="btn" style="padding:5px 10px;font-size:12px;" onclick="window.flareApp.armOpenDoor(\\'' + p.peerId + '\\')">Wave</button>' +
+            '</div>';
+          }).join('');
+        }
+      }
+
+      // ── 1. HOME FEED & RADAR ──
+      function renderRadarSurface() {
+        const r = state.radar;
+        const stories = [
+          { name: 'Maya Lin', key: 'maya', target: 'pod-room', green: false },
+          { name: 'Leo Patel', key: 'leo', target: 'pod-room', green: true },
+          { name: 'Sara Vance', key: 'sara', target: 'soundtrack-sync', green: false },
+          { name: 'UT Campus', key: 'ut', target: 'campus', green: false },
+          { name: 'Halcyon 4th', key: 'cafe', target: 'partner-portal', green: true },
+        ];
+
+        const storiesHtml = '<div class="stories-bar">' +
+          stories.map(function(st) {
+            const clickCall = st.target === 'campus'
+              ? 'window.flareApp.toggleCampusRing()'
+              : 'window.flareApp.navigate(\\'' + st.target + '\\')';
+            return '<button type="button" class="story-item" onclick="' + clickCall + '">' +
+              '<div class="story-ring ' + (st.green ? 'green' : '') + '">' +
+                '<div class="story-ring-inner">' + getPortrait(st.key) + '</div>' +
+              '</div>' +
+              '<span class="story-name">' + esc(st.name) + '</span>' +
+            '</button>';
+          }).join('') +
+        '</div>';
+
+        const authors = [
+          { name: 'Maya Lin', sub: 'Halcyon Coffee, 4th St • 0.3 mi', key: 'maya' },
+          { name: 'Sara Vance', sub: 'South Congress Courtyard • 0.6 mi', key: 'sara' },
+          { name: 'Leo Patel', sub: 'Caffe Medici Guadalupe • 0.4 mi', key: 'leo' },
+        ];
+
+        const postsHtml = r.capsules.map(function(c, idx) {
+          const auth = authors[idx] || { name: 'Patron Vance', sub: 'Downtown Austin • Just now', key: 'patron' };
+          return '<article class="card">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">' +
+              '<div style="display:flex;align-items:center;gap:11px;">' +
+                '<div class="avatar">' + getPortrait(auth.key) + '</div>' +
+                '<div>' +
+                  '<div style="font-weight:700;font-size:14.5px;display:flex;align-items:center;gap:6px;">' +
+                    esc(auth.name) +
+                    (c.campusOnly ? '<span class="tag blue">UT .edu</span>' : '') +
+                  '</div>' +
+                  '<div style="font-size:12px;color:var(--text-sub);">' + esc(auth.sub) + '</div>' +
+                '</div>' +
+              '</div>' +
+              '<span class="tag subtle">' + c.participantCount + ' in pod</span>' +
             '</div>' +
 
             (r.isCuriosityUnlocked
-              ? '<div style="font-size:15.5px;font-weight:500;line-height:1.55;margin-bottom:14px;">' +
-                  esc(c.unlockedTopic) +
-                '</div>' +
-                '<div class="waveform-bar">' +
-                  [12, 20, 15, 24, 18, 10, 22, 16, 25, 14, 19, 23, 11, 17, 21, 13, 24, 15, 19, 12, 22, 16, 14, 20].map(function(h) {
-                    return '<span class="wave-stick" style="height:' + h + 'px;"></span>';
-                  }).join('') +
-                  '<span style="margin-left:auto;font-size:11.5px;font-weight:700;color:var(--txt-2);">' + c.participantCount + ' people in pod</span>' +
-                '</div>'
-              : '<div class="curiosity-blur-box" style="margin-bottom:14px;">' +
-                  '<div class="curiosity-blur-text" style="font-size:15px;">' + esc(c.unlockedTopic) + '</div>' +
-                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;">' +
-                    '<span style="font-size:12.5px;font-weight:600;color:var(--txt-2);">Mutual Curiosity Gate: Hold 3s or drop a Flare to reveal nearby thought</span>' +
-                    '<button type="button" class="btn btn-brand btn-sm" onclick="window.flareApp.toggleCuriosityGate(true)">Unlock Now (3s)</button>' +
+              ? '<div style="font-size:15px;line-height:1.55;color:var(--text-main);">' + esc(c.unlockedTopic) + '</div>' +
+                '<div class="audio-row">' +
+                  '<svg width="16" height="16" viewBox="0 0 24 24" fill="var(--brand)" stroke="none"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>' +
+                  '<div class="wave-bars">' +
+                    [10, 18, 13, 21, 15, 9, 19, 14, 22, 12, 17, 20, 11, 16, 19, 13, 21, 14, 17, 11, 18, 15].map(function(h) {
+                      return '<span class="wave-bar" style="height:' + h + 'px;"></span>';
+                    }).join('') +
                   '</div>' +
+                  '<span style="font-size:11.5px;font-weight:600;color:var(--text-sub);">0:15 Voice Note</span>' +
+                '</div>'
+              : '<div style="padding:16px;border-radius:12px;background:var(--bg-subtle);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
+                  '<div>' +
+                    '<div style="font-weight:600;font-size:13.5px;">Nearby live post is hidden</div>' +
+                    '<div style="font-size:12px;color:var(--text-sub);">Unlock the Mutual Curiosity Gate or post what you are doing to see nearby pods.</div>' +
+                  '</div>' +
+                  '<button type="button" class="btn btn-primary" onclick="window.flareApp.toggleCuriosityGate(true)">Unlock Feed</button>' +
                 '</div>') +
 
-            '<div style="display:flex;align-items:center;justify-content:space-between;padding-top:12px;border-top:1px solid var(--bdr-1);gap:10px;flex-wrap:wrap;">' +
-              '<div style="display:flex;gap:8px;">' +
-                '<button type="button" class="btn btn-brand btn-sm" onclick="window.flareApp.navigate(\\'pod-room\\')">' +
-                  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>' +
-                  'Join 45m Campfire (' + c.participantCount + '/6)' +
-                '</button>' +
-                '<button type="button" class="btn btn-sm" onclick="window.flareApp.navigate(\\'soundtrack-sync\\')">' +
-                  'Music Sync' +
-                '</button>' +
+            '<div class="post-actions">' +
+              '<div class="action-group">' +
+                '<button type="button" class="btn btn-primary" onclick="window.flareApp.navigate(\\'pod-room\\')">Join Conversation</button>' +
+                '<button type="button" class="btn btn-subtle" onclick="window.flareApp.navigate(\\'soundtrack-sync\\')">Music Sync</button>' +
               '</div>' +
-              '<span style="font-size:12px;color:var(--txt-3);font-weight:600;">Ephemeral • Auto-destructs in 44m</span>' +
+              '<span style="font-size:12px;color:var(--text-muted);">Expires in 44m</span>' +
             '</div>' +
           '</article>';
         }).join('');
 
         return (
-          /* Composer Card (Instagram / Threads "What's happening nearby?" style) */
-          '<div class="social-card">' +
-            '<div style="display:flex;gap:12px;align-items:flex-start;">' +
-              '<div class="avatar-ring">' +
-                '<div class="avatar-circle" style="background:linear-gradient(135deg,#F95A2C,#9333EA);">PV</div>' +
-              '</div>' +
+          '<div class="page-header">' +
+            '<h1 class="page-title">Home</h1>' +
+            '<div class="segmented">' +
+              '<button type="button" class="seg-btn ' + (!r.campusRingActive ? 'active' : '') + '" onclick="if(window.__FLARE_CAMPUS__)window.flareApp.toggleCampusRing()">Nearby Austin</button>' +
+              '<button type="button" class="seg-btn ' + (r.campusRingActive ? 'active' : '') + '" onclick="if(!window.__FLARE_CAMPUS__)window.flareApp.toggleCampusRing()">UT .edu Ring</button>' +
+            '</div>' +
+          '</div>' +
+
+          storiesHtml +
+
+          /* Clean Composer Card */
+          '<div class="card">' +
+            '<div style="display:flex;gap:12px;">' +
+              '<div class="avatar">' + PORTRAITS.patron + '</div>' +
               '<div style="flex:1;">' +
-                '<textarea id="flareDropTopic" class="textarea-modern" placeholder="What are you up to right now in Austin? Drop a live Flare to unlock nearby pods..."></textarea>' +
-                '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap;">' +
-                  '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-                    '<select id="flareDropModality" class="select-modern" style="width:auto;padding:7px 12px;font-size:12.5px;">' +
-                      '<option value="VOICE_WAVEFORM">15s Voice Pulse</option>' +
-                      '<option value="DUAL_LIVE_LENS">Dual-Camera Live</option>' +
-                      '<option value="LIVE_KEYSTROKE">Live Thought</option>' +
+                '<textarea id="flareDropTopic" class="textarea" placeholder="What are you up to right now? Share a spontaneous thought or coffee invite..."></textarea>' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:10px;flex-wrap:wrap;">' +
+                  '<div style="display:flex;gap:8px;">' +
+                    '<select id="flareDropModality" class="select" style="width:auto;padding:6px 10px;font-size:12.5px;">' +
+                      '<option value="VOICE_WAVEFORM">Voice Note</option>' +
+                      '<option value="DUAL_LIVE_LENS">Live Camera</option>' +
+                      '<option value="LIVE_KEYSTROKE">Text Post</option>' +
                     '</select>' +
-                    '<select id="flareDropScope" class="select-modern" style="width:auto;padding:7px 12px;font-size:12.5px;">' +
-                      '<option value="city">Everyone Nearby (0.5 mi)</option>' +
-                      '<option value="campus">UT Austin .edu Ring Only</option>' +
+                    '<select id="flareDropScope" class="select" style="width:auto;padding:6px 10px;font-size:12.5px;">' +
+                      '<option value="city">Everyone Nearby</option>' +
+                      '<option value="campus">UT .edu Only</option>' +
                     '</select>' +
                   '</div>' +
-                  '<button type="button" class="btn btn-brand" onclick="window.flareApp.submitFlareDrop()">' +
-                    'Drop Live Flare' +
-                  '</button>' +
+                  '<button type="button" class="btn btn-primary" onclick="window.flareApp.submitFlareDrop()">Post Flare</button>' +
                 '</div>' +
               '</div>' +
             '</div>' +
           '</div>' +
 
-          /* Live Spatial Radar Map Card */
-          '<div class="social-card" style="padding:16px;">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">' +
-              '<div>' +
-                '<div style="font-family:var(--font-display);font-weight:800;font-size:16px;">Live Austin Neighborhood Radar</div>' +
-                '<div style="font-size:12px;color:var(--txt-2);">120m Privacy-Fuzzed Hex Grid • Zero exact GPS pins exposed</div>' +
-              '</div>' +
-              '<div style="display:flex;gap:8px;">' +
-                '<button type="button" class="btn btn-sm ' + (r.campusRingActive ? 'btn-blue' : '') + '" onclick="window.flareApp.toggleCampusRing()">' +
-                  (r.campusRingActive ? '.edu Ring: ON' : 'Filter .edu Ring') +
-                '</button>' +
-                '<button type="button" class="btn btn-sm ' + (r.isCuriosityUnlocked ? 'btn-green' : 'btn-brand') + '" onclick="window.flareApp.toggleCuriosityGate(' + (!r.isCuriosityUnlocked) + ')">' +
-                  (r.isCuriosityUnlocked ? 'Feed Unlocked' : 'Unlock Feed (3s)') +
-                '</button>' +
-              '</div>' +
-            '</div>' +
-            '<div class="radar-map-card">' +
-              '<canvas id="hexRadarCanvas" width="540" height="230"></canvas>' +
-            '</div>' +
-          '</div>' +
-
-          /* Nearby Feed Stream */
-          feedCardsHtml
+          postsHtml
         );
       }
 
-      // ── SURFACE 2: 45-MINUTE CAMPFIRE POD ROOM ──
+      // ── 2. LIVE CAMPFIRE POD ROOM (Clean Roster + Messenger Chat) ──
       function renderPodSurface() {
         const p = state.pod;
-        const avatarGrads = [
-          'linear-gradient(135deg,#EC4899,#8B5CF6)',
-          'linear-gradient(135deg,#10B981,#059669)',
-          'linear-gradient(135deg,#6366F1,#A855F7)',
-          'linear-gradient(135deg,#F95A2C,#FB923C)',
-        ];
-
-        const seatsHtml = p.participants.map(function(member, idx) {
+        const rosterHtml = p.participants.map(function(member) {
           const isMe = member.displayName.indexOf('You') === 0;
-          return '<div class="participant-tile ' + (member.isSpeaking ? 'speaking ' : '') + (member.isMutualSpark ? 'mutual' : '') + '">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
-              '<div style="display:flex;align-items:center;gap:12px;">' +
-                '<div class="avatar-ring ' + (member.isSpeaking ? 'safe' : '') + '">' +
-                  '<div class="avatar-circle" style="background:' + avatarGrads[idx % avatarGrads.length] + ';">' + esc(initials(member.displayName)) + '</div>' +
-                  '<span class="status-dot"></span>' +
+          return '<div class="pod-member-row">' +
+            '<div style="display:flex;align-items:center;gap:12px;min-width:0;">' +
+              '<div class="avatar lg">' + getPortrait(member.displayName) + '</div>' +
+              '<div style="min-width:0;">' +
+                '<div style="font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;">' +
+                  esc(member.displayName) +
+                  (member.isSpeaking ? '<span class="tag green">Speaking</span>' : '') +
+                  (member.isMutualSpark ? '<span class="tag brand">Mutual Match</span>' : '') +
                 '</div>' +
-                '<div>' +
-                  '<div style="font-weight:700;font-size:15px;">' + esc(member.displayName) + '</div>' +
-                  '<div style="font-size:12px;color:var(--txt-2);">' + esc(member.archetype) + ' • Aura ' + member.trustAura + '</div>' +
-                '</div>' +
+                '<div style="font-size:12.5px;color:var(--text-sub);">' + esc(member.archetype) + ' • Verified nearby</div>' +
               '</div>' +
-              '<span class="pill ' + (member.isSpeaking ? 'green' : 'neutral') + '">' +
-                (member.isSpeaking ? 'Speaking' : member.azimuthDeg + '° Spatial') +
-              '</span>' +
             '</div>' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid var(--bdr-1);">' +
-              '<span style="font-size:12px;font-weight:600;color:' + (member.isMutualSpark ? 'var(--accent)' : 'var(--txt-2)') + ';">' +
-                (member.isMutualSpark ? 'Mutual Spark Unlocked!' : (member.myResonateCast ? 'Resonate Sent (Private)' : '360° Spatial Audio')) +
-              '</span>' +
+            '<div>' +
               (!isMe
-                ? '<button type="button" class="btn btn-sm ' + (member.isMutualSpark ? 'btn-brand' : (member.myResonateCast ? 'btn-green' : '')) + '" onclick="window.flareApp.castResonate(\\'' + member.userId + '\\')">' +
+                ? '<button type="button" class="btn ' + (member.isMutualSpark ? 'btn-primary' : (member.myResonateCast ? 'btn-green' : '')) + '" onclick="window.flareApp.castResonate(\\'' + member.userId + '\\')">' +
                     '<svg width="14" height="14" viewBox="0 0 24 24" fill="' + (member.myResonateCast ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>' +
-                    (member.isMutualSpark ? 'Sparked' : (member.myResonateCast ? 'Resonated' : 'Resonate')) +
+                    (member.isMutualSpark ? 'Matched' : (member.myResonateCast ? 'Liked' : 'Connect')) +
                   '</button>'
-                : '<span class="pill green">Host</span>') +
+                : '<span class="tag subtle">You</span>') +
             '</div>' +
           '</div>';
         }).join('');
 
         const chatHtml = p.messages.map(function(m) {
-          const isMine = m.senderName === 'Patron Vance' || m.senderName.indexOf('You') === 0;
-          return '<div class="dm-bubble ' + (isMine ? 'mine' : '') + '">' +
-            '<div style="font-size:11px;font-weight:700;opacity:0.8;margin-bottom:3px;">' +
-              esc(m.senderName) + ' • ' + esc(m.sentAtLabel) +
-            '</div>' +
+          const isSelf = m.senderName === 'Patron Vance' || m.senderName.indexOf('You') === 0;
+          return '<div class="chat-msg ' + (isSelf ? 'self' : '') + '">' +
+            '<div style="font-size:11px;font-weight:700;opacity:0.75;margin-bottom:2px;">' + esc(m.senderName) + ' • ' + esc(m.sentAtLabel) + '</div>' +
             '<div>' + esc(m.text) + '</div>' +
           '</div>';
         }).join('');
 
         return (
-          /* Cosmic Glitch Serendipity Banner */
-          '<div class="social-card" style="background:linear-gradient(135deg, rgba(14,165,233,0.14), rgba(168,85,247,0.14));border-color:rgba(14,165,233,0.35);">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
-              '<div style="display:flex;align-items:center;gap:12px;">' +
-                '<div class="avatar-circle" style="background:linear-gradient(135deg,#0EA5E9,#A855F7);">CG</div>' +
-                '<div>' +
-                  '<div style="font-family:var(--font-display);font-weight:800;font-size:15px;">Cosmic Glitch: You &amp; Maya crossed paths today!</div>' +
-                  '<div style="font-size:12.5px;color:var(--txt-2);">You were both within 15ft at Caffe Medici Guadalupe at 9:14 AM before matching into this pod.</div>' +
-                '</div>' +
-              '</div>' +
-              '<span class="pill blue">&lt;15ft Path Crossing</span>' +
+          '<div class="page-header">' +
+            '<div>' +
+              '<h1 class="page-title">4th St Espresso &amp; Builders</h1>' +
+              '<div style="font-size:13px;color:var(--text-sub);">Small group voice &amp; chat pod • Auto-closes when timer ends</div>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<span class="tag ' + (p.quorumLocked ? 'green' : 'brand') + '" style="font-size:13px;padding:6px 11px;">' +
+                fmtSec(p.remainingSeconds) + ' left' +
+              '</span>' +
+              '<button type="button" class="btn ' + (p.quorumLocked ? 'btn-green' : 'btn-primary') + '" onclick="window.flareApp.triggerQuorumHold()">' +
+                (p.quorumLocked ? '+15m Extended' : 'Extend +15m') +
+              '</button>' +
             '</div>' +
           '</div>' +
 
-          /* Main Campfire Audio & Chat Room */
-          '<div class="social-card">' +
-            '<div class="card-top">' +
-              '<div>' +
-                '<div class="author-name" style="font-size:18px;">4th St Espresso &amp; Product Architecture Pod</div>' +
-                '<div class="author-meta">4 Humans Connected • Spatial Campfire Audio &amp; Ephemeral Chat</div>' +
-              '</div>' +
-              '<div style="display:flex;gap:8px;align-items:center;">' +
-                '<span class="pill ' + (p.quorumLocked ? 'green' : 'accent') + '" style="font-size:13px;padding:6px 12px;">' +
-                  fmtSec(p.remainingSeconds) + (p.quorumLocked ? ' (+15m Locked)' : ' remaining') +
-                '</span>' +
-                '<button type="button" class="btn ' + (p.quorumLocked ? 'btn-green' : 'btn-brand') + ' btn-sm" onclick="window.flareApp.triggerQuorumHold()">' +
-                  (p.quorumLocked ? 'Quorum Extended (+15m)' : 'Hold Quorum Orb (+15m)') +
-                '</button>' +
-              '</div>' +
+          /* Path Crossing Callout (Clean & Subtle) */
+          '<div class="card" style="padding:14px 18px;background:var(--blue-tint);border-color:transparent;display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+            '<div style="font-size:13px;">' +
+              '<strong>Path Crossing:</strong> You and <strong>Maya Lin</strong> were both at Caffe Medici Guadalupe at 9:14 AM today.' +
             '</div>' +
+            '<span class="tag blue">Serendipity</span>' +
+          '</div>' +
 
-            '<div class="campfire-circle-grid">' + seatsHtml + '</div>' +
+          /* Clean Participant List */
+          '<div class="card">' +
+            '<div style="font-weight:700;font-size:14px;margin-bottom:6px;">People in this Pod (4/6)</div>' +
+            '<div>' + rosterHtml + '</div>' +
 
-            '<div style="font-family:var(--font-display);font-weight:700;font-size:14px;margin-bottom:8px;">Campfire Live Chat</div>' +
-            '<div class="dm-stream">' + chatHtml + '</div>' +
-            '<div style="display:flex;gap:10px;">' +
-              '<input id="podChatInput" type="text" class="input-modern" placeholder="Message your campfire pod..." onkeydown="if(event.key===\\'Enter\\')window.flareApp.sendPodMessage()" />' +
-              '<button type="button" class="btn btn-brand" onclick="window.flareApp.sendPodMessage()">Send</button>' +
+            '<div class="chat-feed">' + chatHtml + '</div>' +
+            '<div style="display:flex;gap:8px;">' +
+              '<input id="podChatInput" type="text" class="input" placeholder="Write a message to the group..." onkeydown="if(event.key===\\'Enter\\')window.flareApp.sendPodMessage()" />' +
+              '<button type="button" class="btn btn-primary" onclick="window.flareApp.sendPodMessage()">Send</button>' +
             '</div>' +
           '</div>'
         );
       }
 
-      // ── SURFACE 3: SOUNDTRACK SYNCHRONICITY (MUSIC TWINS) ──
+      // ── 3. MUSIC SYNC ──
       function renderSoundtrackSurface() {
         const s = syncState;
-        return '<div class="social-card">' +
-          '<div class="card-top">' +
-            '<div>' +
-              '<div class="author-name" style="font-size:18px;">Soundtrack Synchronicity • Music Twins</div>' +
-              '<div class="author-meta">Matches people across Austin listening to the exact same song within +-5.0 seconds</div>' +
-            '</div>' +
-            '<span class="pill ' + (s.isSynced ? 'green' : 'accent') + '">' +
-              (s.isSynced ? 'Music Twin Matched (' + s.offsetDeltaSec.toFixed(1) + 's)' : 'Delta ' + s.offsetDeltaSec.toFixed(1) + 's') +
+        return (
+          '<div class="page-header">' +
+            '<h1 class="page-title">Music Sync</h1>' +
+            '<span class="tag ' + (s.isSynced ? 'green' : 'brand') + '">' +
+              (s.isSynced ? 'Matched within ' + s.offsetDeltaSec.toFixed(1) + 's' : 'Offset ' + s.offsetDeltaSec.toFixed(1) + 's') +
             '</span>' +
           '</div>' +
 
-          /* Now Playing Card (Spotify / Apple Music Social Card aesthetic) */
-          '<div style="padding:18px;border-radius:18px;background:linear-gradient(135deg, rgba(168,85,247,0.16), rgba(249,90,44,0.14));border:1px solid var(--bdr-2);margin-bottom:18px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;">' +
-            '<div style="width:68px;height:68px;border-radius:16px;background:var(--flare-gradient);display:flex;align-items:center;justify-content:center;color:#FFF;flex-shrink:0;">' +
-              '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>' +
+          '<div class="card">' +
+            '<div style="display:flex;align-items:center;gap:16px;padding-bottom:18px;margin-bottom:18px;border-bottom:1px solid var(--border);flex-wrap:wrap;">' +
+              '<div style="width:64px;height:64px;border-radius:14px;background:linear-gradient(135deg,#F95A2C,#9333EA);display:flex;align-items:center;justify-content:center;color:#FFF;flex-shrink:0;">' +
+                '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>' +
+              '</div>' +
+              '<div style="flex:1;min-width:180px;">' +
+                '<div style="font-size:12px;font-weight:700;color:var(--brand);margin-bottom:2px;">LISTENING AT THE SAME SECOND</div>' +
+                '<div style="font-family:var(--font-display);font-size:18px;font-weight:800;">Khruangbin — Time (You and I)</div>' +
+                '<div style="font-size:13px;color:var(--text-sub);">Maya Lin &amp; Aria Chen are listening right now nearby</div>' +
+              '</div>' +
+              '<button type="button" class="btn btn-primary" onclick="window.flareApp.navigate(\\'pod-room\\')">Open Music Pod</button>' +
             '</div>' +
-            '<div style="flex:1;min-width:200px;">' +
-              '<span class="pill purple" style="margin-bottom:6px;">NOW PLAYING IN AUSTIN</span>' +
-              '<div style="font-family:var(--font-display);font-weight:800;font-size:17px;">Khruangbin — Time (You and I)</div>' +
-              '<div style="font-size:12.5px;color:var(--txt-2);">3 people within 0.6 miles are at the exact same chorus right now</div>' +
-            '</div>' +
-            '<button type="button" class="btn btn-brand" onclick="window.flareApp.navigate(\\'pod-room\\')">Join Music Twin Pod</button>' +
-          '</div>' +
 
-          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px;">' +
-            '<div>' +
-              '<label style="font-size:12px;font-weight:600;color:var(--txt-2);display:block;margin-bottom:6px;">Select Track</label>' +
-              '<select id="syncMyIsrc" class="select-modern">' +
-                '<option value="USRC17607839">Khruangbin — Time (You and I)</option>' +
-                '<option value="GBUM71505078">Bicep — Glue</option>' +
-                '<option value="USUM72214920">Fred again.. — Delilah</option>' +
-              '</select>' +
+            '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px;">' +
+              '<div>' +
+                '<label style="font-size:12px;font-weight:600;color:var(--text-sub);display:block;margin-bottom:5px;">Song</label>' +
+                '<select id="syncMyIsrc" class="select">' +
+                  '<option value="USRC17607839">Khruangbin — Time (You and I)</option>' +
+                  '<option value="GBUM71505078">Bicep — Glue</option>' +
+                  '<option value="USUM72214920">Fred again.. — Delilah</option>' +
+                '</select>' +
+              '</div>' +
+              '<div>' +
+                '<label style="font-size:12px;font-weight:600;color:var(--text-sub);display:block;margin-bottom:5px;">Your Timestamp (sec)</label>' +
+                '<input id="syncMyOffset" type="number" step="0.5" class="input" value="132.4" />' +
+              '</div>' +
+              '<div>' +
+                '<label style="font-size:12px;font-weight:600;color:var(--text-sub);display:block;margin-bottom:5px;">Friend Timestamp (sec)</label>' +
+                '<input id="syncPeerOffset" type="number" step="0.5" class="input" value="134.2" />' +
+              '</div>' +
             '</div>' +
-            '<div>' +
-              '<label style="font-size:12px;font-weight:600;color:var(--txt-2);display:block;margin-bottom:6px;">Your Playback Timestamp (sec)</label>' +
-              '<input id="syncMyOffset" type="number" step="0.5" class="input-modern" value="132.4" />' +
-            '</div>' +
-            '<div>' +
-              '<label style="font-size:12px;font-weight:600;color:var(--txt-2);display:block;margin-bottom:6px;">Maya\\'s Timestamp (sec)</label>' +
-              '<input id="syncPeerOffset" type="number" step="0.5" class="input-modern" value="134.2" />' +
-            '</div>' +
-          '</div>' +
-          '<button type="button" class="btn btn-brand" style="width:100%;" onclick="window.flareApp.evaluateSoundtrack()">Check +-5.0s Music Twin Synchronicity</button>' +
-        '</div>';
+            '<button type="button" class="btn btn-primary" style="width:100%;" onclick="window.flareApp.evaluateSoundtrack()">Check Sync Match (+-5.0s)</button>' +
+          '</div>'
+        );
       }
 
-      // ── SURFACE 4: 9:09 PM CULTURAL SHOWDOWN ──
+      // ── 4. 9:09 PM DAILY POLL ──
       function renderShowdownSurface() {
         const sh = state.showdown;
         const pctA = Math.round(sh.split.ratioA * 100);
         const pctB = 100 - pctA;
 
-        return '<div class="social-card">' +
-          '<div class="card-top">' +
-            '<div>' +
-              '<span class="pill purple" style="margin-bottom:6px;">DAILY CITY-WIDE EVENT • 9:09 PM CST</span>' +
-              '<div class="author-name" style="font-size:19px;">Tonight\\'s Austin Showdown Dilemma</div>' +
+        return (
+          '<div class="page-header">' +
+            '<h1 class="page-title">9:09 PM Daily City Poll</h1>' +
+            '<span class="tag green">' + (sh.votesA + sh.votesB).toLocaleString() + ' Austin votes</span>' +
+          '</div>' +
+
+          '<div class="card">' +
+            '<div style="font-family:var(--font-display);font-size:18px;font-weight:700;line-height:1.45;margin-bottom:18px;">' +
+              '"If an AI could introduce you to your most compatible weekend crew in Austin, would you take the intro or leave it to chance?"' +
             '</div>' +
-            '<span class="pill green">' + (sh.votesA + sh.votesB).toLocaleString() + ' Votes</span>' +
-          '</div>' +
 
-          '<div style="font-family:var(--font-display);font-size:18px;font-weight:700;line-height:1.45;margin:10px 0 18px;">' +
-            '"If an AI could predict your most compatible lifelong weekend crew, would you want the introduction or prefer pure serendipity?"' +
-          '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:10px;margin-bottom:18px;">' +
+              '<button type="button" class="btn" style="position:relative;overflow:hidden;justify-content:space-between;padding:15px 16px;border-radius:12px;" onclick="window.flareApp.voteShowdown(\\'A\\')">' +
+                '<div style="position:absolute;left:0;top:0;bottom:0;width:' + pctA + '%;background:var(--brand-tint);z-index:0;"></div>' +
+                '<span style="position:relative;z-index:1;font-weight:600;">Make the introduction</span>' +
+                '<span style="position:relative;z-index:1;font-weight:800;color:var(--brand);">' + pctA + '%</span>' +
+              '</button>' +
 
-          /* Interactive Viral Poll Buttons */
-          '<div style="display:flex;flex-direction:column;gap:12px;margin-bottom:20px;">' +
-            '<button type="button" class="btn" style="position:relative;overflow:hidden;justify-content:space-between;padding:16px 18px;border-radius:16px;border-color:' + (sh.myChoice === 'A' ? 'var(--accent)' : 'var(--bdr-2)') + ';" onclick="window.flareApp.voteShowdown(\\'A\\')">' +
-              '<div style="position:absolute;left:0;top:0;bottom:0;width:' + pctA + '%;background:var(--accent-soft);z-index:0;"></div>' +
-              '<span style="position:relative;z-index:1;font-weight:700;font-size:15px;">Option A: Make the introduction — life is short</span>' +
-              '<span style="position:relative;z-index:1;font-family:var(--font-display);font-weight:800;font-size:16px;color:var(--accent);">' + pctA + '% (' + sh.votesA.toLocaleString() + ')</span>' +
-            '</button>' +
+              '<button type="button" class="btn" style="position:relative;overflow:hidden;justify-content:space-between;padding:15px 16px;border-radius:12px;" onclick="window.flareApp.voteShowdown(\\'B\\')">' +
+                '<div style="position:absolute;left:0;top:0;bottom:0;width:' + pctB + '%;background:var(--blue-tint);z-index:0;"></div>' +
+                '<span style="position:relative;z-index:1;font-weight:600;">Leave it to pure serendipity</span>' +
+                '<span style="position:relative;z-index:1;font-weight:800;color:var(--blue);">' + pctB + '%</span>' +
+              '</button>' +
+            '</div>' +
 
-            '<button type="button" class="btn" style="position:relative;overflow:hidden;justify-content:space-between;padding:16px 18px;border-radius:16px;border-color:' + (sh.myChoice === 'B' ? 'var(--blue)' : 'var(--bdr-2)') + ';" onclick="window.flareApp.voteShowdown(\\'B\\')">' +
-              '<div style="position:absolute;left:0;top:0;bottom:0;width:' + pctB + '%;background:var(--blue-soft);z-index:0;"></div>' +
-              '<span style="position:relative;z-index:1;font-weight:700;font-size:15px;">Option B: Keep it pure chance &amp; serendipity</span>' +
-              '<span style="position:relative;z-index:1;font-family:var(--font-display);font-weight:800;font-size:16px;color:var(--blue);">' + pctB + '% (' + sh.votesB.toLocaleString() + ')</span>' +
-            '</button>' +
-          '</div>' +
-
-          /* 60-Second Instant Friend Invite Pass */
-          '<div style="padding:16px;border-radius:16px;background:var(--bg-input);border:1px solid var(--bdr-1);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
-            '<div>' +
-              '<div style="font-weight:700;font-size:14px;">60-Second App Clip Friend Pass</div>' +
-              '<div style="font-size:12px;color:var(--txt-2);">' +
+            '<div style="padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+              '<div style="font-size:13px;color:var(--text-sub);">' +
                 (sh.activePodPass
-                  ? 'Pass Active (' + esc(sh.activePodPass.passId) + ') • Status: ' + (sh.activePodPassRedeemed ? 'Redeemed (Single-Use Locked)' : 'Ready to Share (60s TTL)')
-                  : 'Bring a friend directly into your 9:09 debate pod with a single-use 60s link.') +
+                  ? 'Invite link ready (' + (sh.activePodPassRedeemed ? 'Used' : 'Active for 60s') + ')'
+                  : 'Invite a friend directly into your 9:09 discussion pod.') +
+              '</div>' +
+              '<div style="display:flex;gap:8px;">' +
+                '<button type="button" class="btn btn-subtle" onclick="window.flareApp.mintPodPass()">Create 60s Invite Link</button>' +
+                (sh.activePodPass ? '<button type="button" class="btn btn-green" onclick="window.flareApp.redeemPodPass()">Redeem Link</button>' : '') +
               '</div>' +
             '</div>' +
-            '<div style="display:flex;gap:8px;">' +
-              '<button type="button" class="btn btn-brand btn-sm" onclick="window.flareApp.mintPodPass()">Create 60s Invite Link</button>' +
-              (sh.activePodPass ? '<button type="button" class="btn btn-green btn-sm" onclick="window.flareApp.redeemPodPass()">Test Redeem</button>' : '') +
-            '</div>' +
-          '</div>' +
-        '</div>';
+          '</div>'
+        );
       }
 
-      // ── SURFACE 5: CONSTELLATION MEMORY VAULT ──
+      // ── 5. MEMORIES VAULT ──
       function renderVaultSurface() {
         const v = state.vault;
-        const cardsHtml = v.capsules.map(function(c, idx) {
+        const cardsHtml = v.capsules.map(function(c) {
           const isOpened = lastDecryptedMemory && lastDecryptedMemory.memoryId === c.memoryId;
-          const grads = ['linear-gradient(135deg,#EC4899,#8B5CF6)', 'linear-gradient(135deg,#10B981,#0EA5E9)'];
-          return '<div class="social-card">' +
-            '<div class="card-top">' +
-              '<div class="author-row">' +
-                '<div class="avatar-ring">' +
-                  '<div class="avatar-circle" style="background:' + grads[idx % grads.length] + ';">' + esc(initials(c.peerDisplayName)) + '</div>' +
-                '</div>' +
+          return '<div class="card">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">' +
+              '<div style="display:flex;align-items:center;gap:10px;">' +
+                '<div class="avatar">' + getPortrait(c.peerDisplayName) + '</div>' +
                 '<div>' +
-                  '<div class="author-name">Met with ' + esc(c.peerDisplayName) + '</div>' +
-                  '<div class="author-meta">' + esc(c.venueName) + ' • ' + esc(c.createdLabel) + '</div>' +
+                  '<div style="font-weight:700;font-size:14.5px;">Met with ' + esc(c.peerDisplayName) + '</div>' +
+                  '<div style="font-size:12px;color:var(--text-sub);">' + esc(c.venueName) + ' • ' + esc(c.createdLabel) + '</div>' +
                 '</div>' +
               '</div>' +
-              '<span class="pill ' + (c.isShredded ? 'accent' : 'green') + '">' + (c.isShredded ? 'Shredded' : 'Encrypted E2EE') + '</span>' +
+              '<button type="button" class="btn btn-subtle" onclick="window.flareApp.openVaultCapsule(\\'' + c.memoryId + '\\')">' +
+                (c.isShredded ? 'Deleted' : (isOpened ? 'Unlocked' : 'View Note')) +
+              '</button>' +
             '</div>' +
-
             (isOpened
-              ? '<div style="padding:14px;border-radius:14px;background:var(--green-soft);border:1px solid rgba(16,185,129,0.35);font-size:14.5px;margin-bottom:12px;">' +
-                  esc(lastDecryptedMemory.decryptedText) +
-                '</div>'
-              : '<div style="padding:12px;border-radius:12px;background:var(--bg-input);font-family:var(--font-mono);font-size:11.5px;color:var(--txt-2);margin-bottom:12px;">' +
-                  (c.isShredded ? '0x0000000000000000 (Keys Permanently Destroyed)' : 'AES-256-GCM Sealed Memory • Tap Unlock to view private note') +
-                '</div>') +
-
-            '<button type="button" class="btn ' + (c.isShredded ? 'btn-danger' : 'btn-blue') + ' btn-sm" onclick="window.flareApp.openVaultCapsule(\\'' + c.memoryId + '\\')">' +
-              (c.isShredded ? 'Verify Unrecoverable Shred' : 'Unlock Memory Note') +
-            '</button>' +
+              ? '<div style="padding:12px 14px;border-radius:10px;background:var(--green-tint);font-size:14px;">' + esc(lastDecryptedMemory.decryptedText) + '</div>'
+              : '') +
           '</div>';
         }).join('');
 
         return (
-          '<div class="social-card">' +
-            '<div class="card-top">' +
-              '<div>' +
-                '<div class="author-name" style="font-size:18px;">Private Constellation Memory Vault</div>' +
-                '<div class="author-meta">Only you and the people you met in real life can unlock these moments. Zero public follower counts.</div>' +
-              '</div>' +
-              '<button type="button" class="btn btn-danger btn-sm" onclick="window.flareApp.shredVault()">1-Click Crypto-Shred All</button>' +
-            '</div>' +
+          '<div class="page-header">' +
+            '<h1 class="page-title">Saved Memories</h1>' +
+            '<button type="button" class="btn" style="color:#EF4444;" onclick="window.flareApp.shredVault()">Delete All Memories</button>' +
+          '</div>' +
+
+          '<div class="card">' +
             '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">' +
-              '<input id="vaultPeerName" class="input-modern" placeholder="Friend met (e.g. Maya Lin)" value="Maya Lin" />' +
-              '<input id="vaultVenueName" class="input-modern" placeholder="Cafe or spot" value="Halcyon Coffee 4th St" />' +
+              '<input id="vaultPeerName" class="input" placeholder="Friend met" value="Maya Lin" />' +
+              '<input id="vaultVenueName" class="input" placeholder="Location" value="Halcyon Coffee 4th St" />' +
             '</div>' +
             '<div style="display:flex;gap:10px;">' +
-              '<input id="vaultReflection" class="input-modern" placeholder="Write a private memory note..." value="Late espresso &amp; systems design sketch on a napkin." />' +
-              '<button type="button" class="btn btn-brand" onclick="window.flareApp.sealVaultCapsule()">Save Memory</button>' +
+              '<input id="vaultReflection" class="input" placeholder="Add a private note from your meetup..." value="Late espresso &amp; product design chat." />' +
+              '<button type="button" class="btn btn-primary" onclick="window.flareApp.sealVaultCapsule()">Save</button>' +
             '</div>' +
           '</div>' +
           cardsHtml
         );
       }
 
-      // ── SURFACE 6: CONCENTRIC ORBITS, OPEN DOOR & CALLKIT ALIBI ──
+      // ── 6. CLOSE CIRCLE (ORBITS & SAFETY) ──
       function renderOrbitsSurface() {
         const o = state.orbits;
-        const peersHtml = o.peers.map(function(p, idx) {
-          const grads = [
-            'linear-gradient(135deg,#EC4899,#8B5CF6)',
-            'linear-gradient(135deg,#10B981,#059669)',
-            'linear-gradient(135deg,#0EA5E9,#6366F1)',
-          ];
-          return '<div class="social-card">' +
-            '<div class="card-top">' +
-              '<div class="author-row">' +
-                '<div class="avatar-ring ' + (p.tier === 'INNER' ? '' : 'campus') + '">' +
-                  '<div class="avatar-circle" style="background:' + grads[idx % grads.length] + ';">' + esc(initials(p.displayName)) + '</div>' +
-                  '<span class="status-dot"></span>' +
+        const peersHtml = o.peers.map(function(p) {
+          return '<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
+            '<div style="display:flex;align-items:center;gap:12px;">' +
+              '<div class="avatar lg">' + getPortrait(p.displayName) + '</div>' +
+              '<div>' +
+                '<div style="font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;">' +
+                  esc(p.displayName) +
+                  '<span class="tag ' + (p.tier === 'INNER' ? 'brand' : 'subtle') + '">' + (p.tier === 'INNER' ? 'Close Friend' : 'Outer Circle') + '</span>' +
                 '</div>' +
-                '<div>' +
-                  '<div class="author-name">' + esc(p.displayName) + '</div>' +
-                  '<div class="author-meta">' + esc(p.statusBeacon) + ' • Met ' + p.verifiedCollisions + 'x IRL</div>' +
-                '</div>' +
+                '<div style="font-size:13px;color:var(--text-sub);">' + esc(p.statusBeacon) + ' • Met ' + p.verifiedCollisions + ' times</div>' +
               '</div>' +
-              '<span class="pill ' + (p.tier === 'INNER' ? 'accent' : 'blue') + '">' + esc(p.tier) + ' ORBIT</span>' +
             '</div>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-              '<button type="button" class="btn btn-brand btn-sm" onclick="window.flareApp.armOpenDoor(\\'' + p.peerId + '\\')">' +
-                'Signal Open Door (Meet Halfway)' +
-              '</button>' +
+            '<div style="display:flex;gap:8px;">' +
+              '<button type="button" class="btn btn-primary" onclick="window.flareApp.armOpenDoor(\\'' + p.peerId + '\\')">Meet Halfway</button>' +
               (p.tier !== 'INNER'
-                ? '<button type="button" class="btn btn-sm ' + (p.nominatedForInner ? 'btn-green' : '') + '" onclick="window.flareApp.nominateOrbit(\\'' + p.peerId + '\\')">' +
-                    (p.nominatedForInner ? 'Inner Invite Sent (Double-Blind)' : 'Add to Inner 15 Orbit') +
+                ? '<button type="button" class="btn btn-subtle" onclick="window.flareApp.nominateOrbit(\\'' + p.peerId + '\\')">' +
+                    (p.nominatedForInner ? 'Invited' : 'Add to Close Friends') +
                   '</button>'
-                : '<span class="pill green">In Your Inner 15</span>') +
+                : '') +
             '</div>' +
           '</div>';
         }).join('');
 
         return (
-          /* Open Door Fair Midpoint Result Card */
+          '<div class="page-header">' +
+            '<h1 class="page-title">Close Circle</h1>' +
+            '<div style="display:flex;gap:8px;">' +
+              '<button type="button" class="btn btn-subtle" onclick="window.flareApp.triggerAlibi(\\'MOM\\')">Safety Call: Mom</button>' +
+              '<button type="button" class="btn btn-subtle" onclick="window.flareApp.triggerAlibi(\\'ROOMMATE\\')">Safety Call: Roommate</button>' +
+            '</div>' +
+          '</div>' +
+
           (o.activeOpenDoorBeacon
-            ? '<div class="social-card" style="border-color:var(--green);background:var(--green-soft);">' +
-                '<div class="card-top" style="margin-bottom:6px;">' +
-                  '<div class="author-name">Fair Halfway Spot Unlocked with ' + esc(o.activeOpenDoorBeacon.peerName) + '</div>' +
-                  '<span class="pill green">' + o.activeOpenDoorBeacon.myTravelMinutes + ' min walk for you</span>' +
-                '</div>' +
-                '<div style="font-size:14px;font-weight:600;">' + esc(o.activeOpenDoorBeacon.midpointVenueName) + ' — ' + esc(o.activeOpenDoorBeacon.midpointAddress) + '</div>' +
-                '<div style="font-size:12.5px;color:var(--txt-2);margin-top:4px;">Partner Perk: ' + esc(o.activeOpenDoorBeacon.midpointPerk) + '</div>' +
+            ? '<div class="card" style="background:var(--green-tint);border-color:transparent;">' +
+                '<div style="font-weight:700;font-size:15px;">Halfway Cafe with ' + esc(o.activeOpenDoorBeacon.peerName) + ': ' + esc(o.activeOpenDoorBeacon.midpointVenueName) + '</div>' +
+                '<div style="font-size:13px;color:var(--text-sub);margin-top:3px;">' + esc(o.activeOpenDoorBeacon.midpointAddress) + ' • ' + o.activeOpenDoorBeacon.myTravelMinutes + ' min walk • ' + esc(o.activeOpenDoorBeacon.midpointPerk) + '</div>' +
               '</div>'
             : '') +
 
-          /* Guardian Alibi Call Rescue Card */
-          '<div class="social-card">' +
-            '<div class="card-top">' +
-              '<div>' +
-                '<div class="author-name" style="font-size:17px;">Guardian Safety • 1-Tap Alibi Rescue Call</div>' +
-                '<div class="author-meta">Need an excuse to leave an awkward meetup? Trigger a realistic incoming phone call on your screen.</div>' +
-              '</div>' +
-              '<span class="pill accent">Instant Audio</span>' +
-            '</div>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-              '<button type="button" class="btn btn-brand btn-sm" onclick="window.flareApp.triggerAlibi(\\'MOM\\')">Incoming Call: Mom</button>' +
-              '<button type="button" class="btn btn-blue btn-sm" onclick="window.flareApp.triggerAlibi(\\'ROOMMATE\\')">Incoming Call: Roommate</button>' +
-              '<button type="button" class="btn btn-sm" onclick="window.flareApp.triggerAlibi(\\'TEAM_LEAD\\')">Incoming Call: Work Lead</button>' +
-            '</div>' +
-            (o.activeAlibiCall
-              ? '<div style="margin-top:14px;padding:16px;border-radius:16px;background:#0F172A;color:#FFFFFF;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
-                  '<div>' +
-                    '<div style="font-size:11px;color:#38BDF8;font-weight:700;">INCOMING CALLKIT AUDIO</div>' +
-                    '<div style="font-size:18px;font-weight:800;">' + esc(o.activeAlibiCall.callerLabel) + '</div>' +
-                    '<div style="font-size:13px;opacity:0.85;margin-top:4px;">"' + esc(o.activeAlibiCall.openingLine) + '"</div>' +
-                  '</div>' +
-                  '<span class="pill green">Connected</span>' +
-                '</div>'
-              : '') +
-          '</div>' +
+          (o.activeAlibiCall
+            ? '<div class="card" style="background:#0F172A;color:#FFFFFF;">' +
+                '<div style="font-size:11px;color:#38BDF8;font-weight:700;">INCOMING PHONE CALL</div>' +
+                '<div style="font-size:17px;font-weight:800;margin:2px 0;">' + esc(o.activeAlibiCall.callerLabel) + '</div>' +
+                '<div style="font-size:13.5px;opacity:0.9;">"' + esc(o.activeAlibiCall.openingLine) + '"</div>' +
+              '</div>'
+            : '') +
 
           peersHtml
         );
       }
 
-      // ── SURFACE 7: B2B PARTNER CAFES & SAFE HAVENS ──
+      // ── 7. PARTNER CAFES ──
       function renderPartnerSurface() {
         const pp = state.partnerPortal;
-        const venueCards = pp.venues.map(function(v) {
-          const isOwned = v.ownerUserId === partnerCallerMode;
-          return '<div class="social-card">' +
-            '<div class="card-top">' +
-              '<div>' +
-                '<div class="author-name" style="font-size:17px;">' + esc(v.venueName) + '</div>' +
-                '<div class="author-meta">' + esc(v.metroCode) + ' • ' + v.totalCheckins + ' Verified Group Check-Ins • ' + v.fraudBlockedCount + ' Bot Scans Blocked</div>' +
-              '</div>' +
-              '<span class="pill ' + (isOwned ? 'green' : 'neutral') + '">' + (isOwned ? 'Your Cafe' : 'Other Owner') + '</span>' +
-            '</div>' +
-
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">' +
-              '<div style="padding:12px;border-radius:14px;background:var(--bg-input);">' +
-                '<div style="font-size:11.5px;color:var(--txt-2);">CPA Bid per Verified Arrival</div>' +
-                '<div style="font-family:var(--font-display);font-size:20px;font-weight:800;color:var(--accent);">$' + (v.cpaBidCents / 100).toFixed(2) + '</div>' +
-              '</div>' +
-              '<div style="padding:12px;border-radius:14px;background:var(--bg-input);">' +
-                '<div style="font-size:11.5px;color:var(--txt-2);">Daily Budget Pacing</div>' +
-                '<div style="font-family:var(--font-display);font-size:18px;font-weight:800;">$' + (v.dailySpentCents / 100).toFixed(2) + ' / $' + (v.dailyBudgetCents / 100).toFixed(2) + '</div>' +
-              '</div>' +
-            '</div>' +
-
-            '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
-              '<input id="bidInput_' + v.venueId + '" type="number" min="300" max="1000" step="50" class="input-modern" value="' + v.cpaBidCents + '" />' +
-              '<button type="button" class="btn btn-brand" onclick="window.flareApp.updatePartnerBid(\\'' + v.venueId + '\\')">Update CPA (cents)</button>' +
-            '</div>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-              '<button type="button" class="btn btn-green btn-sm" style="flex:1;" onclick="window.flareApp.simulateCheckin(\\'' + v.venueId + '\\', 1800)">Simulate Real Table QR Scan (1.8s)</button>' +
-              '<button type="button" class="btn btn-danger btn-sm" style="flex:1;" onclick="window.flareApp.simulateCheckin(\\'' + v.venueId + '\\', 120)">Simulate Spoofed Bot Scan (120ms)</button>' +
-            '</div>' +
-          '</div>';
-        }).join('');
-
         return (
-          '<div class="social-card">' +
-            '<div class="card-top" style="margin-bottom:0;">' +
-              '<div>' +
-                '<div class="author-name" style="font-size:18px;">Partner Cafe &amp; Safe-Haven Exchange</div>' +
-                '<div class="author-meta">Zero behavioral ads. Local cafes sponsor table perks and pay only when a pod arrives in person.</div>' +
-              '</div>' +
-              '<select id="partnerCallerSelect" class="select-modern" style="width:auto;" onchange="window.flareApp.setPartnerCaller(this.value)">' +
-                '<option value="usr_patron_01" ' + (partnerCallerMode === 'usr_patron_01' ? 'selected' : '') + '>Owner: Patron Vance</option>' +
-                '<option value="usr_intruder_99" ' + (partnerCallerMode === 'usr_intruder_99' ? 'selected' : '') + '>Test Unauthorized User</option>' +
-              '</select>' +
-            '</div>' +
+          '<div class="page-header">' +
+            '<h1 class="page-title">Partner Cafes</h1>' +
+            '<select id="partnerCallerSelect" class="select" style="width:auto;padding:6px 10px;font-size:12.5px;" onchange="window.flareApp.setPartnerCaller(this.value)">' +
+              '<option value="usr_patron_01" ' + (partnerCallerMode === 'usr_patron_01' ? 'selected' : '') + '>Owner: Patron Vance</option>' +
+              '<option value="usr_intruder_99" ' + (partnerCallerMode === 'usr_intruder_99' ? 'selected' : '') + '>View as Guest</option>' +
+            '</select>' +
           '</div>' +
-          venueCards
+
+          pp.venues.map(function(v) {
+            return '<div class="card">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">' +
+                '<div style="display:flex;align-items:center;gap:12px;">' +
+                  '<div class="avatar">' + PORTRAITS.cafe + '</div>' +
+                  '<div>' +
+                    '<div style="font-weight:700;font-size:15.5px;">' + esc(v.venueName) + '</div>' +
+                    '<div style="font-size:12.5px;color:var(--text-sub);">' + esc(v.metroCode) + ' • ' + v.totalCheckins + ' verified table check-ins</div>' +
+                  '</div>' +
+                '</div>' +
+                '<span class="tag green">$' + (v.cpaBidCents / 100).toFixed(2) + ' / arrival</span>' +
+              '</div>' +
+              '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                '<input id="bidInput_' + v.venueId + '" type="number" min="300" max="1000" step="50" class="input" style="max-width:140px;" value="' + v.cpaBidCents + '" />' +
+                '<button type="button" class="btn btn-primary" onclick="window.flareApp.updatePartnerBid(\\'' + v.venueId + '\\')">Update Offer</button>' +
+                '<button type="button" class="btn btn-subtle" onclick="window.flareApp.simulateCheckin(\\'' + v.venueId + '\\', 1800)">Test Table Check-In</button>' +
+              '</div>' +
+            '</div>';
+          }).join('')
         );
       }
 
       function renderActiveSurface() {
+        window.__FLARE_CAMPUS__ = state.radar.campusRingActive;
         const mount = document.getElementById('activeSurfaceMount');
         if (!mount) return;
         const s = state.activeSurface;
-        if (s === 'radar') {
-          mount.innerHTML = renderRadarSurface();
-          drawHexRadarCanvas();
-        } else if (s === 'pod-room') {
-          mount.innerHTML = renderPodSurface();
-        } else if (s === 'soundtrack-sync') {
-          mount.innerHTML = renderSoundtrackSurface();
-        } else if (s === 'showdown') {
-          mount.innerHTML = renderShowdownSurface();
-        } else if (s === 'constellation') {
-          mount.innerHTML = renderVaultSurface();
-        } else if (s === 'orbits') {
-          mount.innerHTML = renderOrbitsSurface();
-        } else if (s === 'partner-portal') {
-          mount.innerHTML = renderPartnerSurface();
-        }
+        if (s === 'radar') mount.innerHTML = renderRadarSurface();
+        else if (s === 'pod-room') mount.innerHTML = renderPodSurface();
+        else if (s === 'soundtrack-sync') mount.innerHTML = renderSoundtrackSurface();
+        else if (s === 'showdown') mount.innerHTML = renderShowdownSurface();
+        else if (s === 'constellation') mount.innerHTML = renderVaultSurface();
+        else if (s === 'orbits') mount.innerHTML = renderOrbitsSurface();
+        else if (s === 'partner-portal') mount.innerHTML = renderPartnerSurface();
       }
 
       function renderAll() {
-        updateNavigationAndChrome();
+        renderChrome();
         renderActiveSurface();
       }
 
       window.flareApp = {
-        hideToast: hideToast,
         setTheme: async function(mode) {
           try {
             await apiPost('/api/theme/set', { mode: mode });
-            await refreshState('Switched to ' + (mode === 'night' ? 'Dark Mode' : 'Light Mode'));
+            await refreshState();
           } catch (e) { showToast(e.message); }
         },
         toggleTheme: async function() {
@@ -1815,13 +1428,13 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
         toggleCampusRing: async function() {
           try {
             const r = await apiPost('/api/radar/campus-ring', {});
-            await refreshState(r.campusRingActive ? 'Filtered to UT Austin .edu Campus Ring' : 'Showing all Austin nearby pods');
+            await refreshState(r.campusRingActive ? 'Filtered to UT .edu Campus Ring' : 'Showing all nearby posts');
           } catch (e) { showToast(e.message); }
         },
         toggleCuriosityGate: async function(unlocked) {
           try {
             await apiPost('/api/radar/curiosity-gate', { unlocked: unlocked });
-            await refreshState(unlocked ? 'Mutual Curiosity Gate unlocked!' : 'Feed masked');
+            await refreshState('Nearby posts unlocked');
           } catch (e) { showToast(e.message); }
         },
         submitFlareDrop: async function() {
@@ -1834,13 +1447,13 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
               modality: modEl ? modEl.value : 'VOICE_WAVEFORM',
               campusOnly: scopeEl ? scopeEl.value === 'campus' : false,
             });
-            await refreshState('Your live Flare is now pulsing on the radar!');
+            await refreshState('Posted to nearby feed');
           } catch (e) { showToast(e.message); }
         },
         triggerQuorumHold: async function() {
           try {
             await apiPost('/api/pod/quorum-hold', {});
-            await refreshState('Campfire Pod extended by +15:00 minutes!');
+            await refreshState('Pod extended by 15 minutes');
           } catch (e) { showToast(e.message); }
         },
         sendPodMessage: async function() {
@@ -1853,11 +1466,7 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
         castResonate: async function(targetUserId) {
           try {
             const r = await apiPost('/api/pod/resonate', { targetUserId: targetUserId });
-            await refreshState(
-              r.isMutualSpark
-                ? 'Mutual Spark! You and Maya both resonated.'
-                : 'Resonate sent privately (Double-Blind).'
-            );
+            await refreshState(r.isMutualSpark ? 'It is a Mutual Match!' : 'Connection request sent privately');
           } catch (e) { showToast(e.message); }
         },
         evaluateSoundtrack: async function() {
@@ -1872,25 +1481,25 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
               peerOffsetSec: peerOffsetSec,
             });
             renderActiveSurface();
-            showToast(syncState.isSynced ? 'Music Twin matched within +-5 seconds!' : 'Outside +-5s sync window');
+            showToast(syncState.isSynced ? 'Matched within 5 seconds!' : 'Not synced right now');
           } catch (e) { showToast(e.message); }
         },
         voteShowdown: async function(choice) {
           try {
             await apiPost('/api/showdown/vote', { choice: choice });
-            await refreshState('Voted Option ' + choice + ' in tonight\\'s 9:09 Showdown!');
+            await refreshState('Vote recorded');
           } catch (e) { showToast(e.message); }
         },
         mintPodPass: async function() {
           try {
             await apiPost('/api/showdown/pod-pass/mint', {});
-            await refreshState('60-second instant friend invite link created!');
+            await refreshState('60-second invite link created');
           } catch (e) { showToast(e.message); }
         },
         redeemPodPass: async function() {
           try {
             const r = await apiPost('/api/showdown/pod-pass/redeem', {});
-            await refreshState(r.isValid ? 'Invite pass redeemed!' : ('Blocked: ' + (r.reason || 'Already used')));
+            await refreshState(r.isValid ? 'Invite link redeemed' : (r.reason || 'Already used'));
           } catch (e) { showToast(e.message); }
         },
         sealVaultCapsule: async function() {
@@ -1901,39 +1510,38 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
               memoryKind: 'pod_communion',
               reflectionsText: (document.getElementById('vaultReflection') || {}).value || 'Great meetup!',
             });
-            await refreshState('Encrypted memory saved to your vault!');
+            await refreshState('Memory saved');
           } catch (e) { showToast(e.message); }
         },
         openVaultCapsule: async function(memoryId) {
           try {
             lastDecryptedMemory = await apiPost('/api/vault/open', { memoryId: memoryId });
             renderActiveSurface();
-            showToast('Memory note unlocked!');
           } catch (e) { showToast(e.message); }
         },
         shredVault: async function() {
           try {
             lastDecryptedMemory = null;
             await apiPost('/api/vault/shred', {});
-            await refreshState('All encryption keys permanently shredded.');
+            await refreshState('All memories permanently deleted');
           } catch (e) { showToast(e.message); }
         },
         nominateOrbit: async function(peerId) {
           try {
             const r = await apiPost('/api/orbits/nominate', { peerId: peerId });
-            await refreshState(r.tier === 'INNER' ? ('Mutual Inner Orbit match with ' + r.displayName + '!') : 'Inner Orbit invite saved privately.');
+            await refreshState(r.tier === 'INNER' ? ('Added ' + r.displayName + ' to Close Friends!') : 'Invite sent privately');
           } catch (e) { showToast(e.message); }
         },
         armOpenDoor: async function(peerId) {
           try {
-            await apiPost('/api/orbits/open-door', { peerId: peerId, intent: 'Coffee / Walk (Next 45m)' });
-            await refreshState('Halfway Safe-Haven cafe calculated!');
+            await apiPost('/api/orbits/open-door', { peerId: peerId, intent: 'Coffee / Walk' });
+            await refreshState('Halfway cafe spot found');
           } catch (e) { showToast(e.message); }
         },
         triggerAlibi: async function(persona) {
           try {
             await apiPost('/api/orbits/alibi', { persona: persona });
-            await refreshState('Incoming Alibi Rescue Call triggered!');
+            await refreshState('Incoming safety call triggered');
           } catch (e) { showToast(e.message); }
         },
         setPartnerCaller: function(callerId) {
@@ -1948,7 +1556,7 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
               bidCents: bidCents,
               callerUserId: partnerCallerMode,
             });
-            await refreshState('Cafe CPA bid updated to $' + (bidCents / 100).toFixed(2));
+            await refreshState('Offer updated');
           } catch (e) { showToast(e.message); }
         },
         simulateCheckin: async function(venueId, timeDeltaMs) {
@@ -1957,11 +1565,7 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
               venueId: venueId,
               timeDeltaMs: timeDeltaMs,
             });
-            await refreshState(
-              lastPartnerSimResult.isDualAttested
-                ? 'Verified table check-in! Cafe billed $' + (lastPartnerSimResult.cpaChargedCents / 100).toFixed(2)
-                : 'Bot scan blocked (<500ms)! $0.00 charged.'
-            );
+            await refreshState('Table check-in verified');
           } catch (e) { showToast(e.message); }
         },
       };
