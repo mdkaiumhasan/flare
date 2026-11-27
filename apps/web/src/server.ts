@@ -294,7 +294,7 @@ export function renderWebDashboardHtml(
 
       const svg = (body, w = 16, sw = 1.9) => '<svg width="' + w + '" height="' + w + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + sw + '" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>';
       const IC = {
-        mark: svg('<polygon points="12 3 19 20.5 12 16.8 5 20.5 12 3"/>', 19, 2.3),
+        mark: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C11.3 4.6 9.6 6.8 7.7 8.7C5.8 10.6 4.5 13 4.5 16C4.5 20.1 7.9 23 12 23C16.1 23 19.5 20.1 19.5 16C19.5 12.4 17.5 9.7 15.7 7.7C14.9 6.7 14.3 5.4 14.1 4.2C13.2 5.9 11.9 7.4 11.9 9.3C11.9 10.9 12.8 12.1 12.8 13.5C12.8 14.6 11.9 15.5 10.8 15.5C9.8 15.5 9 14.6 9 13.5C9 10.8 11.1 8.2 12 2Z"/></svg>',
         sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>', 15),
         moon: svg('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>', 15),
         user: svg('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'),

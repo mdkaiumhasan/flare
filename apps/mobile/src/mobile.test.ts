@@ -143,3 +143,97 @@ test('11.3 apps/mobile: Native Viral Targets (<15MB App Clip, 60s Single-Use Pod
   assert.equal(alibiActivity.state, 'RESCUE_ALIBI_INCOMING');
   assert.equal(alibiActivity.leadingIcon, 'alibi-rescue-call');
 });
+
+test('11.4 apps/mobile: Unified Client Engine (Flame Logo, Day-First Theme, Gmail/Campus Auth, 15s Voice & Draft State)', async () => {
+  const { MobileAppClientEngine, FLARE_BRAND_LOGO_PATH, renderFlareBrandLogoSvg } = await import('./index.js');
+
+  // 1. Official Flare Brand Logo vector path verification
+  assert.ok(FLARE_BRAND_LOGO_PATH.startsWith('M12 2C'));
+  const logoSvg = renderFlareBrandLogoSvg(28);
+  assert.ok(logoSvg.includes('viewBox="0 0 24 24"'));
+  assert.ok(logoSvg.includes('fill="currentColor"'));
+
+  const app = new MobileAppClientEngine('day');
+  assert.equal(app.getTheme(), 'day');
+  assert.equal(app.getSemanticTheme().mode, 'day');
+
+  // 2. Draft input preservation across theme toggles
+  app.updateDraft('displayName', 'Md Kaium');
+  app.updateDraft('handle', 'kaium');
+  app.updateDraft('city', 'Dhaka');
+  app.updateDraft('campusEmail', 'mdkaiumhasan2005@gmail.com');
+  assert.equal(app.authDraft.displayName, 'Md Kaium');
+
+  // Toggle theme must NOT erase user draft!
+  const switchedTheme = app.toggleTheme();
+  assert.equal(switchedTheme, 'night');
+  assert.equal(app.authDraft.displayName, 'Md Kaium');
+  assert.equal(app.authDraft.campusEmail, 'mdkaiumhasan2005@gmail.com');
+
+  // 3. System blocks '@' in username with clear human guidance
+  assert.throws(
+    () =>
+      app.register({
+        displayName: 'Md Kaium',
+        handle: '@kaium',
+        password: 'password123',
+        over18Confirmed: true,
+      }),
+    /without.*@/i,
+  );
+
+  // 4. Personal @gmail.com registers cleanly without rejection
+  const { token, user } = app.register({
+    displayName: 'Md Kaium',
+    handle: 'kaium',
+    password: 'password123',
+    city: 'Dhaka',
+    campusEmail: 'mdkaiumhasan2005@gmail.com',
+    over18Confirmed: true,
+  });
+  assert.ok(token.startsWith('flr_mob_'));
+  assert.equal(user.handle, 'kaium');
+  assert.equal(user.campusDomain, null); // Standard personal email gets clean null campus
+
+  // 5. Academic email registers with automatic Campus Ring detection
+  const app2 = new MobileAppClientEngine('day');
+  const regCampus = app2.register({
+    displayName: 'Rifat Hasan',
+    handle: 'rifat',
+    password: 'password456',
+    city: 'Dhaka',
+    campusEmail: 'rifat@buet.ac.bd',
+    over18Confirmed: true,
+  });
+  assert.equal(regCampus.user.campusDomain, 'buet.ac.bd');
+
+  // 6. Multimodal 15s voice note & anti-paste protection
+  assert.throws(
+    () =>
+      app.dropFlare({
+        topicText: 'Pasted text slop',
+        modality: 'LIVE_KEYSTROKE',
+        pasteDetected: true,
+      }),
+    /Copy-paste is disabled/i,
+  );
+
+  const sampleAudio = 'data:audio/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwH/////////';
+  const voiceMoment = app.dropFlare({
+    topicText: 'Evening coffee at Halcyon 4th',
+    modality: 'VOICE_WAVEFORM',
+    audioDataUrl: sampleAudio,
+    audioDurationSec: 12,
+  });
+  assert.equal(voiceMoment.modality, 'VOICE_WAVEFORM');
+  assert.equal(voiceMoment.audioDurationSec, 12);
+  assert.equal(app.getFeedCapsules().length, 1);
+
+  // 7. Pod Join, Resonate & Dynamic Island
+  const join = app.joinPod(voiceMoment.podId);
+  assert.equal(join.membersCount, 1);
+
+  const island = app.createActivePodIsland(voiceMoment.podId, 2400);
+  assert.equal(island.state, 'POD_ACTIVE');
+  assert.equal(island.leadingIcon, 'pod-campfire');
+});

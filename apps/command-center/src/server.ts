@@ -647,8 +647,8 @@ export function renderOverwatchConsoleHtml(
     <header class="top-header">
       <div class="brand-row">
         <div class="brand-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="12 3 19 20.5 12 16.8 5 20.5 12 3"></polygon>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2C11.3 4.6 9.6 6.8 7.7 8.7C5.8 10.6 4.5 13 4.5 16C4.5 20.1 7.9 23 12 23C16.1 23 19.5 20.1 19.5 16C19.5 12.4 17.5 9.7 15.7 7.7C14.9 6.7 14.3 5.4 14.1 4.2C13.2 5.9 11.9 7.4 11.9 9.3C11.9 10.9 12.8 12.1 12.8 13.5C12.8 14.6 11.9 15.5 10.8 15.5C9.8 15.5 9 14.6 9 13.5C9 10.8 11.1 8.2 12 2Z"></path>
           </svg>
         </div>
         <div>

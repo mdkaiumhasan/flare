@@ -45,11 +45,16 @@ export class MobileSkiaRadarController {
   private currentLat: number;
   private currentLng: number;
   private themeMode: ThemeMode;
+  private capsulesCount = 0;
 
-  constructor(initialLat = 30.2672, initialLng = -97.7431, themeMode: ThemeMode = 'night') {
+  constructor(initialLat = 23.8103, initialLng = 90.4125, themeMode: ThemeMode = 'day') {
     this.currentLat = initialLat;
     this.currentLng = initialLng;
     this.themeMode = themeMode;
+  }
+
+  public setCapsulesCount(count: number): void {
+    this.capsulesCount = Math.max(0, count);
   }
 
   public setThemeMode(mode: ThemeMode): FlareSemanticTheme {
@@ -73,7 +78,7 @@ export class MobileSkiaRadarController {
       frameBudgetMs: 8.33,
       measuredRenderPrepMs,
       isTrackingLocation: true,
-      nearbyCapsulesCount: 6,
+      nearbyCapsulesCount: this.capsulesCount,
       shaderTheme,
     };
   }

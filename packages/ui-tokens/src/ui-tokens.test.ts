@@ -59,3 +59,12 @@ test('unified icon render planner switches cleanly between Lucide stroke and Pho
   assert.equal(activePlan.phosphorWeight, 'fill');
   assert.equal(activePlan.size, 20);
 });
+
+test('official FLARE brand logo SVG renders with precision flame path', async () => {
+  const { FLARE_BRAND_LOGO_PATH, renderFlareBrandLogoSvg } = await import('./index.js');
+  assert.ok(FLARE_BRAND_LOGO_PATH.startsWith('M12 2C'));
+  const svg = renderFlareBrandLogoSvg(24);
+  assert.ok(svg.includes('viewBox="0 0 24 24"'));
+  assert.ok(svg.includes('fill="currentColor"'));
+  assert.ok(svg.includes(FLARE_BRAND_LOGO_PATH));
+});
