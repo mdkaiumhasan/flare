@@ -329,12 +329,29 @@ export function renderWebDashboardHtml(
         alert: svg('<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12.5"/><line x1="12" y1="16" x2="12.01" y2="16"/>', 15, 2.1),
       };
 
-      const field = (icon, id, ph, attrs = '') =>
-        '<div class="field-wrap"><span class="field-icon-l">' + icon + '</span><input id="' + id + '" class="input has-l" placeholder="' + ph + '" ' + attrs + ' /></div>';
+      const authDraft = {
+        displayName: '', handle: '', password: '', city: 'Dhaka', campusEmail: '', bio: '', over18: true,
+        loginHandle: '', loginPassword: '',
+      };
 
-      const pwField = (id) =>
+      function collectAuthDraft() {
+        if ($('regDisplayName')) authDraft.displayName = val('regDisplayName');
+        if ($('regHandle')) authDraft.handle = val('regHandle');
+        if ($('regPassword')) authDraft.password = val('regPassword');
+        if ($('regCity')) authDraft.city = val('regCity', 'Dhaka');
+        if ($('regCampusEmail')) authDraft.campusEmail = val('regCampusEmail');
+        if ($('regBio')) authDraft.bio = val('regBio');
+        if ($('regAgeCheck')) authDraft.over18 = Boolean($('regAgeCheck').checked);
+        if ($('loginHandle')) authDraft.loginHandle = val('loginHandle');
+        if ($('loginPassword')) authDraft.loginPassword = val('loginPassword');
+      }
+
+      const field = (icon, id, ph, attrs = '', draftVal = '') =>
+        '<div class="field-wrap"><span class="field-icon-l">' + icon + '</span><input id="' + id + '" value="' + esc(draftVal) + '" class="input has-l" placeholder="' + ph + '" ' + attrs + ' /></div>';
+
+      const pwField = (id, draftVal = '') =>
         '<div class="field-wrap"><span class="field-icon-l">' + IC.lock + '</span>' +
-        '<input id="' + id + '" type="' + (showPw ? 'text' : 'password') + '" class="input has-l has-r" placeholder="Password" oninput="window.flareApp.clearAuthErr()" required />' +
+        '<input id="' + id + '" type="' + (showPw ? 'text' : 'password') + '" value="' + esc(draftVal) + '" class="input has-l has-r" placeholder="Password" oninput="window.flareApp.clearAuthErr()" required />' +
         '<button type="button" class="field-icon-r" onclick="window.flareApp.togglePw()" aria-label="Show password">' + (showPw ? IC.eyeOff : IC.eye) + '</button></div>';
 
       function avatar(seed, sm) {
@@ -424,12 +441,12 @@ export function renderWebDashboardHtml(
       function renderAuth() {
         const isDay = state.theme !== 'night';
         const cities = ['Dhaka', 'Chittagong', 'Sylhet', 'Rajshahi', 'Austin', 'New York', 'Toronto', 'London']
-          .map((c) => '<option value="' + c + '">' + c + '</option>').join('');
+          .map((c) => '<option value="' + c + '"' + (c === authDraft.city ? ' selected' : '') + '>' + c + '</option>').join('');
 
         return '<div class="auth-page">' +
           '<header class="auth-topbar">' +
             '<div class="brand"><div class="brand-logo">' + IC.mark + '</div><span class="brand-title">Flare</span></div>' +
-            '<button type="button" class="btn btn-pill btn-sm" onclick="window.flareApp.toggleTheme()">' +
+            '<button type="button" class="btn btn-pill btn-sm theme-toggle-btn" onclick="window.flareApp.toggleTheme()">' +
               (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>') +
             '</button>' +
           '</header>' +
@@ -445,22 +462,22 @@ export function renderWebDashboardHtml(
               '</div>' +
               (authTab === 'register'
                 ? '<form onsubmit="event.preventDefault();window.flareApp.register();" style="display:flex;flex-direction:column;gap:9px;">' +
-                    field(IC.user, 'regDisplayName', 'Full name', 'required oninput="window.flareApp.clearAuthErr()"') +
-                    field(IC.handle, 'regHandle', 'Username', 'required oninput="window.flareApp.guardHandle(this)"') +
-                    pwField('regPassword') +
+                    field(IC.user, 'regDisplayName', 'Full name', 'required oninput="window.flareApp.clearAuthErr()"', authDraft.displayName) +
+                    field(IC.handle, 'regHandle', 'Username', 'required oninput="window.flareApp.guardHandle(this)"', authDraft.handle) +
+                    pwField('regPassword', authDraft.password) +
                     '<div style="display:flex;gap:8px;">' +
                       '<div class="field-wrap" style="flex:1;"><span class="field-icon-l">' + IC.globe + '</span><select id="regCity" class="select has-l">' + cities + '</select><span class="field-icon-r" style="pointer-events:none;">' + IC.chev + '</span></div>' +
-                      '<button type="button" class="btn" style="height:41px;" onclick="window.flareApp.detectGps()">' + IC.pin + '<span>' + (geo ? 'GPS Set' : 'Use GPS') + '</span></button>' +
+                      '<button type="button" class="btn" style="height:41px;" onclick="window.flareApp.detectGps()">' + IC.pin + '<span id="gpsBtnText">' + (geo ? 'GPS Set' : 'Use GPS') + '</span></button>' +
                     '</div>' +
-                    field(IC.mail, 'regCampusEmail', 'Email (optional)', 'type="email" oninput="window.flareApp.clearAuthErr()"') +
-                    field(IC.pulse, 'regBio', 'Current vibe (optional)', 'oninput="window.flareApp.clearAuthErr()"') +
-                    '<label class="check-row"><input id="regAgeCheck" type="checkbox" checked onchange="window.flareApp.clearAuthErr()" /><span class="check-box">' + IC.check + '</span><span>I am 18 or older</span></label>' +
+                    field(IC.mail, 'regCampusEmail', 'Email (optional)', 'type="email" oninput="window.flareApp.clearAuthErr()"', authDraft.campusEmail) +
+                    field(IC.pulse, 'regBio', 'Current vibe (optional)', 'oninput="window.flareApp.clearAuthErr()"', authDraft.bio) +
+                    '<label class="check-row"><input id="regAgeCheck" type="checkbox" ' + (authDraft.over18 ? 'checked' : '') + ' onchange="window.flareApp.clearAuthErr()" /><span class="check-box">' + IC.check + '</span><span>I am 18 or older</span></label>' +
                     '<div id="authAlert" class="form-alert" role="alert"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
                     '<button type="submit" class="btn btn-primary" style="width:100%;height:43px;font-size:14px;margin-top:3px;">' + IC.userPlus + '<span>Create Account</span>' + IC.arrow + '</button>' +
                   '</form>'
                 : '<form onsubmit="event.preventDefault();window.flareApp.login();" style="display:flex;flex-direction:column;gap:10px;">' +
-                    field(IC.handle, 'loginHandle', 'Username', 'required oninput="window.flareApp.guardHandle(this)"') +
-                    pwField('loginPassword') +
+                    field(IC.handle, 'loginHandle', 'Username', 'required oninput="window.flareApp.guardHandle(this)"', authDraft.loginHandle) +
+                    pwField('loginPassword', authDraft.loginPassword) +
                     '<div id="authAlert" class="form-alert" role="alert"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
                     '<button type="submit" class="btn btn-primary" style="width:100%;height:43px;font-size:14px;margin-top:3px;">' + IC.login + '<span>Sign In</span>' + IC.arrow + '</button>' +
                   '</form>'
@@ -701,6 +718,7 @@ export function renderWebDashboardHtml(
       function render() {
         const mount = $('shellMount');
         if (!mount) return;
+        collectAuthDraft();
         if (!state.authenticated || !state.session) { mount.innerHTML = renderAuth(); return; }
         const s = state.session, surf = state.activeSurface, isDay = state.theme !== 'night';
         const navs = [
@@ -713,10 +731,10 @@ export function renderWebDashboardHtml(
           { id: 'partner-portal', label: 'Partner Cafes', icon: IC.cafe },
         ];
         mount.innerHTML =
-          '<header class="mobile-topbar"><div class="brand"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun : IC.moon) + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '</button></div></header>' +
+          '<header class="mobile-topbar"><div class="brand"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill theme-toggle-icon" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun : IC.moon) + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '</button></div></header>' +
           '<div class="app-layout">' +
             '<aside class="left-sidebar"><div><div style="padding:2px 6px;"><div class="brand"><div class="brand-logo">' + IC.mark + '</div><span class="brand-title">Flare</span></div></div><nav class="nav-list">' + navs.map((n) => '<button type="button" class="nav-item ' + (surf === n.id ? 'active' : '') + '" onclick="window.flareApp.nav(\\'' + n.id + '\\')">' + n.icon + '<span>' + n.label + '</span></button>').join('') + '</nav></div>' +
-              '<div class="profile-footer"><div style="display:flex;align-items:center;gap:9px;padding:0 4px;">' + avatar(s.handle, true) + '<div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(s.handle) + '</div></div></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill" style="flex:1;" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>') + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '<span>Exit</span></button></div></div>' +
+              '<div class="profile-footer"><div style="display:flex;align-items:center;gap:9px;padding:0 4px;">' + avatar(s.handle, true) + '<div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(s.handle) + '</div></div></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill theme-toggle-btn" style="flex:1;" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>') + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '<span>Exit</span></button></div></div>' +
             '</aside>' +
             '<main>' + renderSurface() + '</main>' +
             renderRight() +
@@ -730,8 +748,19 @@ export function renderWebDashboardHtml(
       }
 
       window.flareApp = {
-        setTab: (t) => { authTab = t; render(); },
-        togglePw: () => { showPw = !showPw; render(); },
+        setTab: (t) => { collectAuthDraft(); authTab = t; render(); },
+        togglePw: () => {
+          showPw = !showPw;
+          ['regPassword', 'loginPassword'].forEach((id) => {
+            const el = $(id);
+            if (el) el.type = showPw ? 'text' : 'password';
+          });
+          document.querySelectorAll('.field-icon-r').forEach((btn) => {
+            if (btn.getAttribute('aria-label') === 'Show password') {
+              btn.innerHTML = showPw ? IC.eyeOff : IC.eye;
+            }
+          });
+        },
         clearAuthErr: () => setAuthErr(''),
         guardHandle: (el) => {
           if (el.value.includes('@')) {
@@ -744,7 +773,12 @@ export function renderWebDashboardHtml(
         detectGps: () => {
           if (!navigator.geolocation) return toast('Location isn\\'t supported on this browser.', true);
           navigator.geolocation.getCurrentPosition(
-            (p) => { geo = { lat: p.coords.latitude, lng: p.coords.longitude }; toast('Location updated', false); render(); },
+            (p) => {
+              geo = { lat: p.coords.latitude, lng: p.coords.longitude };
+              toast('Location updated', false);
+              const txt = $('gpsBtnText');
+              if (txt) txt.textContent = 'GPS Set';
+            },
             () => toast('Allow location access in your browser to use GPS.', true)
           );
         },
@@ -786,13 +820,21 @@ export function renderWebDashboardHtml(
           authToken = '';
           try { sessionStorage.removeItem('flare_auth_token'); } catch (_e) {}
           state = { authenticated: false, theme: state.theme || 'day', session: null };
+          authDraft.displayName = ''; authDraft.handle = ''; authDraft.password = ''; authDraft.campusEmail = ''; authDraft.bio = ''; authDraft.loginHandle = ''; authDraft.loginPassword = '';
           render();
         },
         toggleTheme: act(async () => {
+          collectAuthDraft();
           const r = await api('POST', '/api/theme/toggle', {});
           state.theme = r.theme;
           document.documentElement.setAttribute('data-theme', state.theme);
-          render();
+          const isDay = state.theme !== 'night';
+          document.querySelectorAll('.theme-toggle-btn').forEach((btn) => {
+            btn.innerHTML = (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>');
+          });
+          document.querySelectorAll('.theme-toggle-icon').forEach((btn) => {
+            btn.innerHTML = (isDay ? IC.sun : IC.moon);
+          });
         }),
         nav: act(async (surfaceId) => { stopStreams(); await api('POST', '/api/navigate', { surfaceId }); await sync(); }),
         setMode: (m) => { stopStreams(); composerMode = m; render(); },
