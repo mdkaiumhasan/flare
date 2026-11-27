@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
+import vm from 'node:vm';
 import { FlareWebRouter, createFlareWebServer, renderWebDashboardHtml } from './index.js';
 
 const TEST_KMS_KEY = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
@@ -123,6 +124,11 @@ test('11.1 apps/web: Zero-Mock Clean Slate, WCAG Day/Night parity, Lucide/Phosph
   router.toggleTheme();
   const dayHtml = renderWebDashboardHtml(router);
   assert.ok(dayHtml.includes('data-theme="day"'));
+
+  // Compile extracted inline <script> via V8 vm.Script to guarantee 0 browser JS SyntaxErrors
+  const scriptMatch = dayHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch && scriptMatch[1]);
+  assert.doesNotThrow(() => new vm.Script(scriptMatch[1]!));
 });
 
 test('11.2 apps/web live HTTP server: Real Two-User E2E Flow (Auth, Real Audio Voice Note, Anti-Paste, Pod Spark, Sync, Showdown, Vault & B2B)', async () => {

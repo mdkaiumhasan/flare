@@ -889,7 +889,7 @@ export function renderWebDashboardHtml(
             introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.globe + '</span><div>Speaks <strong>' + esc(p.languages) + '</strong></div></div>');
           }
           if (p.website) {
-            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.link + '</span><div><a href="' + esc(p.website) + '" target="_blank" rel="noopener noreferrer" style="color:var(--pink);font-weight:600;text-decoration:none;word-break:break-all;">' + esc(p.website.replace(/^https?:\/\//i, '')) + '</a></div></div>');
+            introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.link + '</span><div><a href="' + esc(p.website) + '" target="_blank" rel="noopener noreferrer" style="color:var(--pink);font-weight:600;text-decoration:none;word-break:break-all;">' + esc(p.website.replace('https://', '').replace('http://', '')) + '</a></div></div>');
           }
           if (p.phone) {
             introRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.phone + '</span><div>Contact: <strong>' + esc(p.phone) + '</strong></div></div>');
