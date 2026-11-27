@@ -124,38 +124,39 @@ export class WebPostgresPersistence {
     over18Confirmed: boolean;
   }): Promise<{ readonly token: string; readonly session: AuthenticatedSessionRecord }> {
     if (!this.pool || !(await this.ensureConnected())) {
-      throw new Error('DATABASE_UNAVAILABLE: PostgreSQL is not reachable');
+      throw new Error('Service is temporarily unavailable. Try again in a moment.');
     }
     const displayName = input.displayName.trim();
     const rawHandle = input.handle.trim();
     if (rawHandle.includes('@')) {
-      throw new Error('Enter your username without the @ symbol');
+      throw new Error('Enter your username without @.');
     }
     const handle = rawHandle.toLowerCase();
     if (displayName.length < 2 || displayName.length > 48) {
-      throw new Error('Full name must be 2 to 48 characters');
+      throw new Error('Enter your full name (2–48 characters).');
     }
     if (!/^[a-z0-9_]{3,24}$/.test(handle)) {
-      throw new Error('Username must be 3 to 24 lowercase letters, numbers, or underscores');
+      throw new Error('Use 3–24 letters, numbers, or underscores for your username.');
     }
     if (!input.password || input.password.length < 6) {
-      throw new Error('Password must be at least 6 characters');
+      throw new Error('Use 6 characters or more for your password.');
     }
     if (!input.over18Confirmed) {
-      throw new Error('Please confirm you are 18 or older');
+      throw new Error('Confirm that you are 18 or older to continue.');
     }
 
     let campusDomain: string | null = null;
     let campusEmailHash: string | null = null;
     if (input.campusEmail && input.campusEmail.trim().length > 0) {
       const emailLower = input.campusEmail.trim().toLowerCase();
-      const parts = emailLower.split('@');
-      const dom = parts[1] ?? '';
-      if (parts.length !== 2 || !dom || !(/\.(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/.test(dom))) {
-        throw new Error('CAMPUS_EMAIL_INVALID: Must be an accredited academic email (.edu, .edu.bd, .ac.uk, etc.)');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailLower)) {
+        throw new Error('Enter a valid email address.');
       }
-      campusDomain = dom;
-      campusEmailHash = sha256Hex(`campus-email:v1:${emailLower}`);
+      const dom = emailLower.split('@')[1] ?? '';
+      if (/\.(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/.test(dom)) {
+        campusDomain = dom;
+        campusEmailHash = sha256Hex(`campus-email:v1:${emailLower}`);
+      }
     }
 
     const lat = Number.isFinite(input.lat) ? Number(input.lat) : 23.8103;
@@ -178,7 +179,7 @@ export class WebPostgresPersistence {
       await client.query('BEGIN');
       const dup = await client.query(`SELECT handle FROM core.web_accounts WHERE handle = $1`, [handle]);
       if ((dup.rowCount ?? 0) > 0) {
-        throw new Error(`HANDLE_TAKEN: @${handle} is already registered`);
+        throw new Error('That username is already taken. Try another.');
       }
 
       await client.query(
@@ -225,7 +226,7 @@ export class WebPostgresPersistence {
     }
 
     const session = await this.resolveSession(rawToken);
-    if (!session) throw new Error('SESSION_CREATION_FAILED');
+    if (!session) throw new Error('Unable to start your session. Please sign in.');
     return { token: rawToken, session };
   }
 
@@ -234,11 +235,11 @@ export class WebPostgresPersistence {
     password: string;
   }): Promise<{ readonly token: string; readonly session: AuthenticatedSessionRecord }> {
     if (!this.pool || !(await this.ensureConnected())) {
-      throw new Error('DATABASE_UNAVAILABLE: PostgreSQL is not reachable');
+      throw new Error('Service is temporarily unavailable. Try again in a moment.');
     }
     const rawHandle = input.handle.trim();
     if (rawHandle.includes('@')) {
-      throw new Error('Enter your username without the @ symbol');
+      throw new Error('Enter your username without @.');
     }
     const handle = rawHandle.toLowerCase();
     const res = await this.pool.query(
@@ -250,13 +251,13 @@ export class WebPostgresPersistence {
     );
     const row = res.rows[0];
     if (!row || row.is_crypto_shredded) {
-      throw new Error('INVALID_CREDENTIALS: Account not found or password incorrect');
+      throw new Error('Incorrect username or password.');
     }
 
     const computed = scryptSync(input.password, String(row.password_salt), 64);
     const stored = Buffer.from(String(row.password_hash), 'hex');
     if (computed.length !== stored.length || !timingSafeEqual(computed, stored)) {
-      throw new Error('INVALID_CREDENTIALS: Account not found or password incorrect');
+      throw new Error('Incorrect username or password.');
     }
 
     const rawToken = `flr_${randomBytes(24).toString('hex')}`;
@@ -268,7 +269,7 @@ export class WebPostgresPersistence {
     );
 
     const session = await this.resolveSession(rawToken);
-    if (!session) throw new Error('SESSION_CREATION_FAILED');
+    if (!session) throw new Error('Unable to start your session. Please try again.');
     return { token: rawToken, session };
   }
 
@@ -373,40 +374,40 @@ export class WebPostgresPersistence {
       mediaDataUrl?: string | null;
     },
   ) {
-    if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
     if (input.pasteDetected) {
-      throw new Error('ZERO_SLOP_PASTE_BLOCKED: Copy-paste is strictly prohibited. Type your live thought.');
+      throw new Error("Pasting is turned off. Type what's on your mind instead.");
     }
     if (input.keystrokeSamples && input.keystrokeSamples.length >= 4) {
       const verdict = verifyKeystrokeKinematics(input.keystrokeSamples);
       if (!verdict.isAuthenticHuman) {
-        throw new Error(`ZERO_SLOP_KINEMATICS_REJECTED: ${verdict.reason}`);
+        throw new Error('Please type naturally instead of pasting automated text.');
       }
     }
 
     const cleanText = input.topicText.trim();
     if (input.modality === 'VOICE_WAVEFORM') {
       if (!input.audioDataUrl || !input.audioDataUrl.startsWith('data:audio/')) {
-        throw new Error('VOICE_RECORDING_REQUIRED: Click Record Voice to capture real microphone audio first.');
+        throw new Error('Record a short voice note before posting.');
       }
       if (input.audioDataUrl.length > 4_000_000) {
-        throw new Error('AUDIO_TOO_LARGE: Voice note must be 15 seconds or less');
+        throw new Error('Voice notes can be up to 15 seconds.');
       }
     } else if (input.modality === 'DUAL_LIVE_LENS') {
       if (!input.mediaDataUrl || !input.mediaDataUrl.startsWith('data:image/')) {
-        throw new Error('CAMERA_CAPTURE_REQUIRED: Capture a live camera photo first.');
+        throw new Error('Take a live photo before posting.');
       }
       if (input.mediaDataUrl.length > 4_000_000) {
-        throw new Error('IMAGE_TOO_LARGE: Camera frame exceeds limit');
+        throw new Error('Photo size is too large. Retake and try again.');
       }
     } else {
       if (cleanText.length < 4) {
-        throw new Error('ZERO_SLOP_REJECTED: Live thought must be at least 4 characters');
+        throw new Error('Write at least a few words before posting.');
       }
     }
 
     if (input.campusOnly && !sess.user.campusDomain) {
-      throw new Error('CAMPUS_VERIFICATION_REQUIRED: Only accounts with a verified academic (.edu) email can post to Campus Ring.');
+      throw new Error('Add a university email (.edu or .ac.bd) to post in Campus.');
     }
 
     const fuzzed = fuzzCoordinates(sess.user.lat ?? 23.8103, sess.user.lng ?? 90.4125, 120);
@@ -474,13 +475,13 @@ export class WebPostgresPersistence {
   // ── 3. SURFACE 2: MULTI-USER CAMPFIRE POD, QUORUM +15M, CHAT & DOUBLE-BLIND RESONATE ──
 
   public async joinPod(sess: AuthenticatedSessionRecord, podId: string) {
-    if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
     const podCheck = await this.pool.query(
       `SELECT pod_id, title FROM core.active_pod_rooms WHERE pod_id = $1 AND expires_at > NOW()`,
       [podId],
     );
     if (podCheck.rowCount === 0) {
-      throw new Error('POD_EXPIRED_OR_NOT_FOUND');
+      throw new Error('This pod has ended or is no longer available.');
     }
     const countCheck = await this.pool.query(
       `SELECT COUNT(*)::int AS cnt FROM core.pod_participants WHERE pod_id = $1`,
@@ -491,7 +492,7 @@ export class WebPostgresPersistence {
       [podId, sess.user.userId],
     );
     if (memberCheck.rowCount === 0 && Number(countCheck.rows[0]?.cnt ?? 0) >= 6) {
-      throw new Error('POD_FULL: Campfire pods are capped at 6 humans for intimate conversation');
+      throw new Error('This pod is full (6/6). Try another nearby pod.');
     }
 
     await this.pool.query(
@@ -534,7 +535,7 @@ export class WebPostgresPersistence {
        RETURNING EXTRACT(EPOCH FROM (expires_at - NOW()))::int AS rem_sec, quorum_locked`,
       [podId, wireHex],
     );
-    if (res.rowCount === 0) throw new Error('POD_NOT_ACTIVE');
+    if (res.rowCount === 0) throw new Error('This pod is no longer active.');
     return {
       locked: Boolean(res.rows[0].quorum_locked),
       remainingSeconds: Math.max(0, Number(res.rows[0].rem_sec)),
@@ -543,9 +544,9 @@ export class WebPostgresPersistence {
   }
 
   public async sendPodMessage(sess: AuthenticatedSessionRecord, podId: string, text: string) {
-    if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
     const clean = text.trim();
-    if (!clean) throw new Error('EMPTY_POD_MESSAGE');
+    if (!clean) throw new Error('Write a message before sending.');
     await this.pool.query(
       `INSERT INTO core.pod_participants (pod_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
       [podId, sess.user.userId],
@@ -565,9 +566,9 @@ export class WebPostgresPersistence {
     podId: string,
     targetUserId: string,
   ): Promise<{ readonly isMutualSpark: boolean }> {
-    if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
     if (sess.user.userId === targetUserId) {
-      throw new Error('SELF_RESONATE_FORBIDDEN');
+      throw new Error('Select another member in the pod to Spark.');
     }
     const client = await this.pool.connect();
     try {
@@ -624,7 +625,7 @@ export class WebPostgresPersistence {
     if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
     const cleanTitle = input.trackTitle.trim();
     const normIsrc = (input.isrc.trim() || cleanTitle).toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
-    if (!normIsrc) throw new Error('Track name or ISRC is required');
+    if (!normIsrc) throw new Error('Enter a song title to find nearby listeners.');
     const offsetSec = Math.max(0, Number(input.offsetSec || 0));
 
     await this.pool.query(`DELETE FROM core.soundtrack_sync_checks WHERE user_id = $1`, [
@@ -695,8 +696,8 @@ export class WebPostgresPersistence {
     const prompt = input.promptText.trim();
     const optA = input.choiceALabel.trim();
     const optB = input.choiceBLabel.trim();
-    if (prompt.length < 8 || optA.length < 2 || optB.length < 2) {
-      throw new Error('Showdown question and both options are required');
+    if (prompt.length < 4 || optA.length < 1 || optB.length < 1) {
+      throw new Error('Add a poll question and both options.');
     }
     const showdownId = `shd_${randomBytes(5).toString('hex')}`;
     await this.pool.query(`UPDATE core.city_showdown_sessions SET is_active = FALSE WHERE is_active = TRUE`);
@@ -718,14 +719,14 @@ export class WebPostgresPersistence {
         `SELECT showdown_id, votes_a, votes_b FROM core.city_showdown_sessions WHERE showdown_id = $1 AND is_active = TRUE FOR UPDATE`,
         [showdownId],
       );
-      if (sCheck.rowCount === 0) throw new Error('SHOWDOWN_NOT_FOUND');
+      if (sCheck.rowCount === 0) throw new Error('This poll is no longer active.');
 
       const existing = await client.query(
         `SELECT selected_choice FROM core.city_showdown_votes WHERE showdown_id = $1 AND user_id = $2`,
         [showdownId, sess.user.userId],
       );
       if ((existing.rowCount ?? 0) > 0) {
-        throw new Error(`ALREADY_VOTED: You already voted Option ${existing.rows[0].selected_choice}`);
+        throw new Error("You've already voted in this poll.");
       }
 
       const cell = latLngToHexCell(sess.user.lat ?? 23.8103, sess.user.lng ?? 90.4125, 7);
@@ -800,7 +801,7 @@ export class WebPostgresPersistence {
   public async redeemPodPass(sess: AuthenticatedSessionRecord, rawPassToken: string) {
     if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
     const clean = rawPassToken.trim();
-    if (!clean) throw new Error('Invite token is required');
+    if (!clean) throw new Error('Enter an invite code to join.');
     const tokenHash = sha256Hex(clean);
 
     const res = await this.pool.query(
@@ -852,7 +853,7 @@ export class WebPostgresPersistence {
     const note = input.reflectionsText.trim();
     const peerName = input.peerDisplayName.trim();
     if (!note || !peerName) {
-      throw new Error('Friend name and memory note are required');
+      throw new Error("Enter your friend's name and a note to save.");
     }
 
     let peerUuid = sess.user.userId;
@@ -906,9 +907,9 @@ export class WebPostgresPersistence {
       [memoryId, sess.user.userId],
     );
     const r = res.rows[0];
-    if (!r) throw new Error('MEMORY_NOT_FOUND');
+    if (!r) throw new Error('Memory not found.');
     if (r.is_crypto_shredded || !r.encrypted_payload_b64) {
-      throw new Error('CRYPTO_SHREDDED_UNRECOVERABLE: Master key & ciphertext permanently destroyed');
+      throw new Error('This memory was permanently deleted.');
     }
 
     const opened = openConstellationMemory(WEB_KMS_MASTER_KEY, String(r.wrapped_user_master_dek), {
@@ -961,7 +962,7 @@ export class WebPostgresPersistence {
     );
     const c = connRes.rows[0];
     if (!c) {
-      throw new Error('ORBIT_CONNECTION_NOT_FOUND: Connect mutually inside a Pod first');
+      throw new Error('Connect mutually inside a Live Pod first.');
     }
 
     const isUserA = String(c.user_a_id) === sess.user.userId;
@@ -976,7 +977,7 @@ export class WebPostgresPersistence {
         [sess.user.userId],
       );
       if (Number(innerCountRes.rows[0]?.cnt ?? 0) >= DUNBAR_INNER_ORBIT_MAX) {
-        throw new Error('DUNBAR_INNER_15_CAP_REACHED');
+        throw new Error('Your Close 15 circle is full (15/15).');
       }
       nextTier = 1; // Promoted to Inner 15 Close Friends!
     }
@@ -1012,7 +1013,7 @@ export class WebPostgresPersistence {
       [peerUserId],
     );
     const peer = peerRes.rows[0];
-    if (!peer) throw new Error('PEER_NOT_FOUND');
+    if (!peer) throw new Error('Connection not found.');
 
     const myLat = sess.user.lat ?? 23.8103;
     const myLng = sess.user.lng ?? 90.4125;
@@ -1140,12 +1141,12 @@ export class WebPostgresPersistence {
     const venueName = input.venueName.trim();
     const orgName = input.orgName.trim() || `${venueName} Group`;
     const billingEmail = input.billingEmail.trim() || `${sess.user.handle}@partner.local`;
-    if (venueName.length < 2) throw new Error('Cafe / Venue name is required');
+    if (venueName.length < 2) throw new Error('Enter a venue name.');
     if (input.cpaBidCents < 300 || input.cpaBidCents > 1000) {
-      throw new Error('CPA bid must be between 300 and 1000 cents ($3.00 - $10.00)');
+      throw new Error('Set a CPA bid between $3.00 and $10.00 (300–1000 cents).');
     }
     if (input.dailyBudgetCents < 300) {
-      throw new Error('Daily budget must be at least 300 cents ($3.00)');
+      throw new Error('Set a daily budget of at least $3.00 (300 cents).');
     }
 
     const lat = sess.user.lat ?? 23.8103;
@@ -1208,7 +1209,7 @@ export class WebPostgresPersistence {
   ) {
     if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
     if (bidCents < 300 || bidCents > 1000) {
-      throw new Error('CPA bid must be between 300 and 1000 cents ($3.00 - $10.00)');
+      throw new Error('Set a CPA bid between $3.00 and $10.00 (300–1000 cents).');
     }
     const vRes = await this.pool.query(
       `SELECT v.venue_id, o.owner_user_id
@@ -1218,9 +1219,11 @@ export class WebPostgresPersistence {
       [venueId],
     );
     const v = vRes.rows[0];
-    if (!v) throw new Error('VENUE_NOT_FOUND');
+    if (!v) throw new Error('Venue not found.');
     if (String(v.owner_user_id) !== sess.user.userId) {
-      throw new Error('FORBIDDEN_TENANT_ACCESS: Only the verified cafe owner can modify CPA bids');
+      const err = new Error('Only the venue owner can update this bid.') as Error & { code?: string };
+      err.code = 'FORBIDDEN_TENANT_ACCESS';
+      throw err;
     }
 
     await this.pool.query(
@@ -1242,7 +1245,7 @@ export class WebPostgresPersistence {
       [venueId],
     );
     const venue = vRes.rows[0];
-    if (!venue) throw new Error('VENUE_NOT_FOUND');
+    if (!venue) throw new Error('Venue not found.');
 
     const now = Date.now();
     const checkinId = `chk_${randomBytes(5).toString('hex')}`;

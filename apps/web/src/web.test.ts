@@ -168,9 +168,20 @@ test('11.2 apps/web live HTTP server: Real Two-User E2E Flow (Auth, Real Audio V
       over18Confirmed: true,
     });
     assert.equal(atHandleReject.status, 400);
-    assert.match(String(atHandleReject.data['error']), /without the @ symbol/i);
+    assert.match(String(atHandleReject.data['error']), /without.*@/i);
 
-    // 2. Register Two Real Users (User 1: Rifat, User 2: Nabila)
+    // Malformed email returns clean human copy (never SCREAMING_SNAKE_CASE)
+    const badEmailReject = await api('POST', '/api/auth/register', '', {
+      displayName: 'Rifat Hasan',
+      handle: 'rifat_bad_email',
+      password: 'password123',
+      campusEmail: 'not-an-email',
+      over18Confirmed: true,
+    });
+    assert.equal(badEmailReject.status, 400);
+    assert.equal(badEmailReject.data['error'], 'Enter a valid email address.');
+
+    // 2. Register Real Users (Academic .ac.bd + Personal @gmail.com)
     const reg1 = await api('POST', '/api/auth/register', '', {
       displayName: 'Rifat Hasan',
       handle: 'rifat',
@@ -180,6 +191,7 @@ test('11.2 apps/web live HTTP server: Real Two-User E2E Flow (Auth, Real Audio V
       over18Confirmed: true,
     });
     assert.equal(reg1.status, 200);
+    assert.equal((reg1.data['user'] as { campusDomain: string | null }).campusDomain, 'buet.ac.bd');
     const token1 = String(reg1.data['token']);
     const user1Id = String((reg1.data['user'] as { userId: string }).userId);
 
@@ -188,9 +200,11 @@ test('11.2 apps/web live HTTP server: Real Two-User E2E Flow (Auth, Real Audio V
       handle: 'nabila',
       password: 'password456',
       cityLabel: 'Dhaka',
+      campusEmail: 'mdkaiumhasan2005@gmail.com',
       over18Confirmed: true,
     });
     assert.equal(reg2.status, 200);
+    assert.equal((reg2.data['user'] as { campusDomain: string | null }).campusDomain, null);
     const token2 = String(reg2.data['token']);
     const user2Id = String((reg2.data['user'] as { userId: string }).userId);
 

@@ -169,12 +169,15 @@ export function renderWebDashboardHtml(
     .field-icon-r:hover { color: var(--txt-main); }
 
     .input, .select, .textarea { width: 100%; background: var(--bg-input); border: 1px solid var(--bdr-input); color: var(--txt-main); height: 41px; padding: 0 13px; border-radius: 12px; font-family: var(--font-sans); font-size: 13.5px; outline: none; transition: border-color 140ms ease, box-shadow 140ms ease; }
+    .input:-webkit-autofill, .input:-webkit-autofill:hover, .input:-webkit-autofill:focus { -webkit-box-shadow: 0 0 0 1000px var(--bg-input) inset !important; -webkit-text-fill-color: var(--txt-main) !important; caret-color: var(--txt-main); transition: background-color 9999s ease-out 0s; }
     .input::placeholder, .textarea::placeholder { color: var(--txt-muted); }
     .input.has-l, .select.has-l { padding-left: 39px; }
     .input.has-r { padding-right: 38px; }
     .select { appearance: none; padding-right: 34px; cursor: pointer; font-weight: 500; }
     .input:focus, .select:focus, .textarea:focus { border-color: var(--pink); box-shadow: 0 0 0 3px rgba(236, 41, 123, 0.10); }
     .textarea { height: auto; min-height: 64px; padding: 11px 13px; resize: none; line-height: 1.5; }
+    .form-alert { display: none; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: 11px; background: var(--danger-bg); border: 1px solid rgba(225, 29, 72, 0.22); color: var(--danger); font-size: 12.5px; font-weight: 500; line-height: 1.4; }
+    .form-alert.visible { display: flex; }
 
     .check-row { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--txt-label); user-select: none; margin: 2px 0; }
     .check-row input { position: absolute; opacity: 0; width: 0; height: 0; }
@@ -243,9 +246,10 @@ export function renderWebDashboardHtml(
     .poll-row { position: relative; display: flex; justify-content: space-between; font-weight: 600; font-size: 13.5px; }
 
     .side-heading { display: flex; align-items: center; gap: 7px; font-family: var(--font-display); font-size: 13px; font-weight: 700; margin: 0 0 10px; }
-    .toast { position: fixed; bottom: 20px; right: 20px; z-index: 300; background: var(--bg-card); color: var(--txt-main); border: 1px solid var(--bdr-input); padding: 11px 16px; border-radius: 14px; font-size: 13px; font-weight: 600; box-shadow: var(--shadow); display: none; max-width: 340px; }
-    .toast.visible { display: flex; }
-    .toast.error { background: var(--danger); color: #FFF; border-color: transparent; }
+    .toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 300; background: var(--bg-card); color: var(--txt-main); border: 1px solid var(--bdr-input); padding: 8px 15px 8px 10px; border-radius: 999px; font-size: 13px; font-weight: 500; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06); display: none; align-items: center; gap: 9px; max-width: calc(100vw - 28px); }
+    .toast.visible { display: inline-flex; }
+    .toast-badge { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--safe-bg); color: var(--safe); }
+    .toast.error .toast-badge { background: var(--danger-bg); color: var(--danger); }
 
     .mobile-topbar { display: none; position: sticky; top: 0; z-index: 90; background: var(--bg-card); border-bottom: 1px solid var(--bdr-input); padding: 10px 14px; align-items: center; justify-content: space-between; }
     .mobile-bottom-nav { display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 95; background: var(--bg-card); border-top: 1px solid var(--bdr-input); padding: 5px 8px calc(5px + env(safe-area-inset-bottom)); justify-content: space-around; }
@@ -259,7 +263,6 @@ export function renderWebDashboardHtml(
       .app-layout { grid-template-columns: 1fr; padding: 12px 12px 84px; }
       .auth-page { padding: 14px 12px 24px; }
       .auth-card { padding: 22px 18px 18px; }
-      .toast { left: 12px; right: 12px; bottom: 72px; max-width: none; }
     }
   </style>
 </head>
@@ -269,7 +272,7 @@ export function renderWebDashboardHtml(
     <div id="shellMount"></div>
     <div style="display:none;" aria-hidden="true">${navSsr}</div>
   </div>
-  <div id="flareToast" class="toast" role="status"><span id="flareToastMsg"></span></div>
+  <div id="flareToast" class="toast" role="status"><span id="flareToastIcon" class="toast-badge"></span><span id="flareToastMsg"></span></div>
 
   <script>
     window.__FLARE_INITIAL_STATE__ = ${initialJson};
@@ -323,6 +326,7 @@ export function renderWebDashboardHtml(
         pen: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>', 15),
         spark: svg('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>', 14, 2.1),
         phone: svg('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/>', 15),
+        alert: svg('<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12.5"/><line x1="12" y1="16" x2="12.01" y2="16"/>', 15, 2.1),
       };
 
       const field = (icon, id, ph, attrs = '') =>
@@ -330,7 +334,7 @@ export function renderWebDashboardHtml(
 
       const pwField = (id) =>
         '<div class="field-wrap"><span class="field-icon-l">' + IC.lock + '</span>' +
-        '<input id="' + id + '" type="' + (showPw ? 'text' : 'password') + '" class="input has-l has-r" placeholder="Password" required />' +
+        '<input id="' + id + '" type="' + (showPw ? 'text' : 'password') + '" class="input has-l has-r" placeholder="Password" oninput="window.flareApp.clearAuthErr()" required />' +
         '<button type="button" class="field-icon-r" onclick="window.flareApp.togglePw()" aria-label="Show password">' + (showPw ? IC.eyeOff : IC.eye) + '</button></div>';
 
       function avatar(seed, sm) {
@@ -342,13 +346,31 @@ export function renderWebDashboardHtml(
         return '<span class="avatar' + (sm ? ' sm' : '') + '"><svg viewBox="0 0 40 40" width="100%" height="100%"><defs><linearGradient id="g_' + (h % 997) + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="' + cols[0] + '"/><stop offset="100%" stop-color="' + cols[1] + '"/></linearGradient></defs><rect width="40" height="40" rx="20" fill="url(#g_' + (h % 997) + ')"/><text x="20" y="25" text-anchor="middle" fill="#FFF" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="13">' + esc(ini) + '</text></svg></span>';
       }
 
+      function humanize(raw) {
+        const m = String(raw || '').replace(/^[A-Z][A-Z0-9_]{2,}:\s*/, '').trim();
+        if (!m || /^[A-Z][A-Z0-9_]{2,}$/.test(m)) return 'Something went wrong. Please try again.';
+        if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Couldn\\'t connect. Check your internet connection and try again.';
+        if (/notallowederror|permission denied/i.test(m)) return 'Allow microphone or camera access in your browser settings.';
+        if (/notfounderror|requested device not found/i.test(m)) return 'No microphone or camera was found on this device.';
+        return m;
+      }
+
+      function setAuthErr(msg) {
+        const box = $('authAlert'), txt = $('authAlertMsg');
+        if (!box || !txt) { if (msg) toast(msg, true); return; }
+        if (!msg) { box.className = 'form-alert'; txt.textContent = ''; return; }
+        txt.textContent = humanize(msg);
+        box.className = 'form-alert visible';
+      }
+
       function toast(msg, err) {
-        const el = $('flareToast'), txt = $('flareToastMsg');
+        const el = $('flareToast'), txt = $('flareToastMsg'), ico = $('flareToastIcon');
         if (!el || !txt) return;
-        txt.textContent = msg;
+        txt.textContent = humanize(msg);
+        if (ico) ico.innerHTML = err ? IC.alert : IC.check;
         el.className = 'toast visible' + (err ? ' error' : '');
         if (toastT) clearTimeout(toastT);
-        toastT = setTimeout(() => { el.className = 'toast'; }, 3500);
+        toastT = setTimeout(() => { el.className = 'toast'; }, 3600);
       }
 
       async function api(method, path, body) {
@@ -356,7 +378,7 @@ export function renderWebDashboardHtml(
         if (authToken) headers['authorization'] = 'Bearer ' + authToken;
         const res = await fetch(path, { method, headers, body: method === 'POST' ? JSON.stringify(body || {}) : undefined });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || ('Error ' + res.status));
+        if (!res.ok) throw new Error(humanize(data.error || 'Something went wrong. Please try again.'));
         return data;
       }
 
@@ -423,21 +445,23 @@ export function renderWebDashboardHtml(
               '</div>' +
               (authTab === 'register'
                 ? '<form onsubmit="event.preventDefault();window.flareApp.register();" style="display:flex;flex-direction:column;gap:9px;">' +
-                    field(IC.user, 'regDisplayName', 'Full name', 'required') +
+                    field(IC.user, 'regDisplayName', 'Full name', 'required oninput="window.flareApp.clearAuthErr()"') +
                     field(IC.handle, 'regHandle', 'Username', 'required oninput="window.flareApp.guardHandle(this)"') +
                     pwField('regPassword') +
                     '<div style="display:flex;gap:8px;">' +
                       '<div class="field-wrap" style="flex:1;"><span class="field-icon-l">' + IC.globe + '</span><select id="regCity" class="select has-l">' + cities + '</select><span class="field-icon-r" style="pointer-events:none;">' + IC.chev + '</span></div>' +
                       '<button type="button" class="btn" style="height:41px;" onclick="window.flareApp.detectGps()">' + IC.pin + '<span>' + (geo ? 'GPS Set' : 'Use GPS') + '</span></button>' +
                     '</div>' +
-                    field(IC.mail, 'regCampusEmail', 'Academic email (optional)') +
-                    field(IC.pulse, 'regBio', 'Current vibe (optional)') +
-                    '<label class="check-row"><input id="regAgeCheck" type="checkbox" checked /><span class="check-box">' + IC.check + '</span><span>I am 18 or older</span></label>' +
+                    field(IC.mail, 'regCampusEmail', 'Email (optional)', 'type="email" oninput="window.flareApp.clearAuthErr()"') +
+                    field(IC.pulse, 'regBio', 'Current vibe (optional)', 'oninput="window.flareApp.clearAuthErr()"') +
+                    '<label class="check-row"><input id="regAgeCheck" type="checkbox" checked onchange="window.flareApp.clearAuthErr()" /><span class="check-box">' + IC.check + '</span><span>I am 18 or older</span></label>' +
+                    '<div id="authAlert" class="form-alert" role="alert"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
                     '<button type="submit" class="btn btn-primary" style="width:100%;height:43px;font-size:14px;margin-top:3px;">' + IC.userPlus + '<span>Create Account</span>' + IC.arrow + '</button>' +
                   '</form>'
                 : '<form onsubmit="event.preventDefault();window.flareApp.login();" style="display:flex;flex-direction:column;gap:10px;">' +
                     field(IC.handle, 'loginHandle', 'Username', 'required oninput="window.flareApp.guardHandle(this)"') +
                     pwField('loginPassword') +
+                    '<div id="authAlert" class="form-alert" role="alert"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
                     '<button type="submit" class="btn btn-primary" style="width:100%;height:43px;font-size:14px;margin-top:3px;">' + IC.login + '<span>Sign In</span>' + IC.arrow + '</button>' +
                   '</form>'
               ) +
@@ -708,45 +732,54 @@ export function renderWebDashboardHtml(
       window.flareApp = {
         setTab: (t) => { authTab = t; render(); },
         togglePw: () => { showPw = !showPw; render(); },
+        clearAuthErr: () => setAuthErr(''),
         guardHandle: (el) => {
           if (el.value.includes('@')) {
             el.value = el.value.replace(/@+/g, '');
-            toast('No @ needed — just enter your username.', true);
+            setAuthErr('Enter your username without @.');
+          } else {
+            setAuthErr('');
           }
         },
         detectGps: () => {
-          if (!navigator.geolocation) return toast('Geolocation unavailable', true);
+          if (!navigator.geolocation) return toast('Location isn\\'t supported on this browser.', true);
           navigator.geolocation.getCurrentPosition(
-            (p) => { geo = { lat: p.coords.latitude, lng: p.coords.longitude }; toast('GPS location set', false); render(); },
-            () => toast('Location permission denied', true)
+            (p) => { geo = { lat: p.coords.latitude, lng: p.coords.longitude }; toast('Location updated', false); render(); },
+            () => toast('Allow location access in your browser to use GPS.', true)
           );
         },
-        register: act(async () => {
-          const handleRaw = val('regHandle').trim();
-          if (handleRaw.includes('@')) throw new Error('Enter your username without @');
-          const r = await api('POST', '/api/auth/register', {
-            displayName: val('regDisplayName'),
-            handle: handleRaw,
-            password: val('regPassword'),
-            cityLabel: val('regCity', 'Dhaka'),
-            campusEmail: val('regCampusEmail'),
-            bioStatus: val('regBio'),
-            over18Confirmed: Boolean(($('regAgeCheck') || {}).checked),
-            lat: geo ? geo.lat : undefined,
-            lng: geo ? geo.lng : undefined,
-          });
-          authToken = r.token;
-          try { sessionStorage.setItem('flare_auth_token', authToken); } catch (_e) {}
-          await sync('Welcome, ' + r.user.displayName + '!');
-        }),
-        login: act(async () => {
-          const handleRaw = val('loginHandle').trim();
-          if (handleRaw.includes('@')) throw new Error('Enter your username without @');
-          const r = await api('POST', '/api/auth/login', { handle: handleRaw, password: val('loginPassword') });
-          authToken = r.token;
-          try { sessionStorage.setItem('flare_auth_token', authToken); } catch (_e) {}
-          await sync('Signed in as @' + r.user.handle);
-        }),
+        register: async () => {
+          try {
+            setAuthErr('');
+            const handleRaw = val('regHandle').trim();
+            if (handleRaw.includes('@')) return setAuthErr('Enter your username without @.');
+            const r = await api('POST', '/api/auth/register', {
+              displayName: val('regDisplayName'),
+              handle: handleRaw,
+              password: val('regPassword'),
+              cityLabel: val('regCity', 'Dhaka'),
+              campusEmail: val('regCampusEmail'),
+              bioStatus: val('regBio'),
+              over18Confirmed: Boolean(($('regAgeCheck') || {}).checked),
+              lat: geo ? geo.lat : undefined,
+              lng: geo ? geo.lng : undefined,
+            });
+            authToken = r.token;
+            try { sessionStorage.setItem('flare_auth_token', authToken); } catch (_e) {}
+            await sync('Welcome, ' + r.user.displayName + '!');
+          } catch (e) { setAuthErr(e.message); }
+        },
+        login: async () => {
+          try {
+            setAuthErr('');
+            const handleRaw = val('loginHandle').trim();
+            if (handleRaw.includes('@')) return setAuthErr('Enter your username without @.');
+            const r = await api('POST', '/api/auth/login', { handle: handleRaw, password: val('loginPassword') });
+            authToken = r.token;
+            try { sessionStorage.setItem('flare_auth_token', authToken); } catch (_e) {}
+            await sync('Signed in as @' + r.user.handle);
+          } catch (e) { setAuthErr(e.message); }
+        },
         logout: async () => {
           stopStreams();
           try { await api('POST', '/api/auth/logout', {}); } catch (_e) {}
@@ -914,7 +947,7 @@ function readJsonBody(req: IncomingMessage, maxBytes = 6 * 1024 * 1024): Promise
     let total = 0;
     req.on('data', (chunk: Buffer) => {
       total += chunk.length;
-      if (total > maxBytes) { reject(new Error('PAYLOAD_TOO_LARGE')); req.destroy(); return; }
+      if (total > maxBytes) { reject(new Error('This upload is too large. Please keep it under 6 MB.')); req.destroy(); return; }
       chunks.push(chunk);
     });
     req.on('end', () => {
@@ -982,18 +1015,21 @@ export function createFlareWebServer(
 
         const displayName = String(body['displayName'] ?? '').trim();
         const rawHandle = String(body['handle'] ?? '').trim();
-        if (rawHandle.includes('@')) return sendJson(res, 400, { error: 'Enter your username without the @ symbol' });
+        if (rawHandle.includes('@')) return sendJson(res, 400, { error: 'Enter your username without @.' });
         const handle = rawHandle.toLowerCase();
         const password = String(body['password'] ?? '');
-        if (displayName.length < 2 || !/^[a-z0-9_]{3,24}$/.test(handle) || password.length < 6) return sendJson(res, 400, { error: 'INVALID_REGISTRATION_FIELDS' });
-        if (!body['over18Confirmed']) return sendJson(res, 400, { error: 'Please confirm you are 18 or older' });
-        if (mem.usersByHandle.has(handle)) return sendJson(res, 409, { error: `Username ${handle} is already taken` });
+        if (displayName.length < 2 || displayName.length > 48) return sendJson(res, 400, { error: 'Enter your full name (2–48 characters).' });
+        if (!/^[a-z0-9_]{3,24}$/.test(handle)) return sendJson(res, 400, { error: 'Use 3–24 letters, numbers, or underscores for your username.' });
+        if (password.length < 6) return sendJson(res, 400, { error: 'Use at least 6 characters for your password.' });
+        if (!body['over18Confirmed']) return sendJson(res, 400, { error: 'Confirm that you are 18 or older to continue.' });
+        if (mem.usersByHandle.has(handle)) return sendJson(res, 409, { error: 'That username is already taken. Try another one.' });
 
         let campusDomain: string | null = null;
         if (body['campusEmail'] && String(body['campusEmail']).trim()) {
-          const dom = String(body['campusEmail']).trim().toLowerCase().split('@')[1] ?? '';
-          if (!/\.(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/.test(dom)) return sendJson(res, 400, { error: 'CAMPUS_EMAIL_INVALID' });
-          campusDomain = dom;
+          const em = String(body['campusEmail']).trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) return sendJson(res, 400, { error: 'Enter a valid email address.' });
+          const dom = em.split('@')[1] ?? '';
+          if (/\.(edu|ac\.[a-z]{2}|edu\.[a-z]{2})$/.test(dom)) campusDomain = dom;
         }
         const pwSalt = randomBytes(16).toString('hex');
         const user: MemUser = {
@@ -1020,11 +1056,11 @@ export function createFlareWebServer(
           return sendJson(res, 200, { token: out.token, user: out.session.user });
         }
         const rawHandle = String(body['handle'] ?? '').trim();
-        if (rawHandle.includes('@')) return sendJson(res, 400, { error: 'Enter your username without the @ symbol' });
+        if (rawHandle.includes('@')) return sendJson(res, 400, { error: 'Enter your username without @.' });
         const u = mem.usersByHandle.get(rawHandle.toLowerCase());
-        if (!u) return sendJson(res, 401, { error: 'Invalid username or password' });
+        if (!u) return sendJson(res, 401, { error: 'Incorrect username or password.' });
         const comp = scryptSync(String(body['password'] ?? ''), u.pwSalt, 64), stored = Buffer.from(u.pwHash, 'hex');
-        if (comp.length !== stored.length || !timingSafeEqual(comp, stored)) return sendJson(res, 401, { error: 'Invalid username or password' });
+        if (comp.length !== stored.length || !timingSafeEqual(comp, stored)) return sendJson(res, 401, { error: 'Incorrect username or password.' });
         const token = `flr_${randomBytes(20).toString('hex')}`;
         mem.sessions.set(token, { token, userId: u.userId, theme: router.getTheme(), activeSurface: 'radar', campusRingActive: false, curiosityUnlocked: false, activePodId: null });
         return sendJson(res, 200, { token, user: { userId: u.userId, handle: u.handle, displayName: u.displayName, cityLabel: u.cityLabel, isVerifiedAdult: true, campusDomain: u.campusDomain, trustAura: 85, token, tier: 'FREE' } });
@@ -1138,34 +1174,38 @@ export function createFlareWebServer(
         if (url === '/api/partner/register') return sendJson(res, 200, await db.registerPartnerCafe(sess, { orgName: String(body['orgName'] ?? ''), billingEmail: String(body['billingEmail'] ?? ''), venueName: String(body['venueName'] ?? ''), metroCode: String(body['metroCode'] ?? 'DAC'), addressLine: String(body['addressLine'] ?? ''), perkSummary: String(body['perkSummary'] ?? ''), cpaBidCents: Number(body['cpaBidCents'] ?? 500), dailyBudgetCents: Number(body['dailyBudgetCents'] ?? 10000) }));
         if (url === '/api/partner/bid') {
           try { return sendJson(res, 200, await db.updatePartnerBid(sess, String(body['venueId'] ?? ''), Number(body['bidCents'] ?? 500))); }
-          catch (err) { const msg = err instanceof Error ? err.message : 'BID_FAILED'; return sendJson(res, msg.includes('FORBIDDEN_TENANT_ACCESS') ? 403 : 400, { error: msg }); }
+          catch (err) {
+            const msg = err instanceof Error ? err.message : 'Unable to update this bid right now.';
+            const isForbidden = (err as { code?: string })?.code === 'FORBIDDEN_TENANT_ACCESS' || msg.includes('FORBIDDEN_TENANT_ACCESS');
+            return sendJson(res, isForbidden ? 403 : 400, { error: msg });
+          }
         }
         if (url === '/api/partner/checkin') return sendJson(res, 200, await db.checkinAtPartnerVenue(sess, String(body['venueId'] ?? ''), Number(body['timeDeltaMs'] ?? 1500)));
-        return sendJson(res, 404, { error: 'NOT_FOUND' });
+        return sendJson(res, 404, { error: 'Page or action not found.' });
       }
 
       // ── IN-MEMORY FALLBACK HANDLERS (Unit Tests) ──
       const ms = rawToken ? mem.sessions.get(rawToken) : undefined;
       const u = ms ? mem.usersById.get(ms.userId) : undefined;
-      if (!ms || !u) return sendJson(res, 401, { error: 'AUTH_REQUIRED' });
+      if (!ms || !u) return sendJson(res, 401, { error: 'Sign in to continue.' });
       const body = req.method === 'POST' ? await readJsonBody(req) : {};
 
       if (url === '/api/navigate') { ms.activeSurface = String(body['surfaceId'] ?? 'radar') as ConsumerSurfaceId; return sendJson(res, 200, { activeSurface: ms.activeSurface }); }
       if (url === '/api/radar/campus-ring') { ms.campusRingActive = !ms.campusRingActive; return sendJson(res, 200, { campusRingActive: ms.campusRingActive }); }
       if (url === '/api/radar/curiosity-gate') { ms.curiosityUnlocked = Boolean(body['unlocked'] ?? true); return sendJson(res, 200, { isCuriosityUnlocked: ms.curiosityUnlocked }); }
       if (url === '/api/radar/drop-flare') {
-        if (body['pasteDetected']) return sendJson(res, 400, { error: 'ZERO_SLOP_PASTE_BLOCKED' });
+        if (body['pasteDetected']) return sendJson(res, 400, { error: 'Copy-paste is disabled for live posts. Type your own thought.' });
         if (Array.isArray(body['keystrokeSamples']) && body['keystrokeSamples'].length >= 4) {
           const v = verifyKeystrokeKinematics(body['keystrokeSamples'].map((s: Record<string, unknown>) => ({ deltaMs: Number(s['deltaMs'] ?? 80), charsInserted: Number(s['charsInserted'] ?? 1) })));
-          if (!v.isAuthenticHuman) return sendJson(res, 400, { error: `ZERO_SLOP_KINEMATICS_REJECTED: ${v.reason}` });
+          if (!v.isAuthenticHuman) return sendJson(res, 400, { error: 'Unusual typing pattern detected. Type naturally without pasting.' });
         }
         const modality = body['modality'] === 'VOICE_WAVEFORM' ? 'VOICE_WAVEFORM' : body['modality'] === 'DUAL_LIVE_LENS' ? 'DUAL_LIVE_LENS' : 'LIVE_KEYSTROKE';
         const topicText = String(body['topicText'] ?? '').trim();
         const audioDataUrl = typeof body['audioDataUrl'] === 'string' ? body['audioDataUrl'] : null;
         const mediaDataUrl = typeof body['mediaDataUrl'] === 'string' ? body['mediaDataUrl'] : null;
-        if (modality === 'VOICE_WAVEFORM' && (!audioDataUrl || !audioDataUrl.startsWith('data:audio/'))) return sendJson(res, 400, { error: 'VOICE_RECORDING_REQUIRED' });
-        if (modality === 'DUAL_LIVE_LENS' && (!mediaDataUrl || !mediaDataUrl.startsWith('data:image/'))) return sendJson(res, 400, { error: 'CAMERA_CAPTURE_REQUIRED' });
-        if (modality === 'LIVE_KEYSTROKE' && topicText.length < 4) return sendJson(res, 400, { error: 'ZERO_SLOP_REJECTED' });
+        if (modality === 'VOICE_WAVEFORM' && (!audioDataUrl || !audioDataUrl.startsWith('data:audio/'))) return sendJson(res, 400, { error: 'Record a voice note before posting.' });
+        if (modality === 'DUAL_LIVE_LENS' && (!mediaDataUrl || !mediaDataUrl.startsWith('data:image/'))) return sendJson(res, 400, { error: 'Capture a live camera photo before posting.' });
+        if (modality === 'LIVE_KEYSTROKE' && topicText.length < 4) return sendJson(res, 400, { error: 'Write at least 4 characters before posting.' });
 
         const podId = `pod_${randomBytes(5).toString('hex')}`, capsuleId = `cap_${randomBytes(5).toString('hex')}`, cell = latLngToHexCell(u.lat, u.lng, 9);
         mem.pods.set(podId, { podId, title: topicText || `${u.displayName}'s Pod`, hostUserId: u.userId, quorumLocked: false, expiresAtMs: Date.now() + 2700_000, lastHex: '', members: [u.userId], messages: [], ballots: new Set() });
@@ -1175,14 +1215,14 @@ export function createFlareWebServer(
       }
       if (url === '/api/pod/join') {
         const podId = String(body['podId'] ?? ''), pod = mem.pods.get(podId);
-        if (!pod) return sendJson(res, 404, { error: 'POD_NOT_FOUND' });
+        if (!pod) return sendJson(res, 404, { error: 'This pod has ended or is no longer available.' });
         if (!pod.members.includes(u.userId)) pod.members.push(u.userId);
         ms.activePodId = podId; ms.activeSurface = 'pod-room';
         return sendJson(res, 200, { podId });
       }
       if (url === '/api/pod/quorum-hold') {
         const podId = String(body['podId'] || ms.activePodId || ''), pod = mem.pods.get(podId);
-        if (!pod) return sendJson(res, 404, { error: 'POD_NOT_ACTIVE' });
+        if (!pod) return sendJson(res, 404, { error: 'Join an active pod first.' });
         const out = router.triggerQuorumResonanceLock(podId);
         if (!pod.quorumLocked) { pod.quorumLocked = true; pod.expiresAtMs += 900_000; }
         pod.lastHex = out.wireHexPreview;
@@ -1190,14 +1230,14 @@ export function createFlareWebServer(
       }
       if (url === '/api/pod/message') {
         const pod = mem.pods.get(String(body['podId'] || ms.activePodId || ''));
-        if (!pod) return sendJson(res, 404, { error: 'POD_NOT_ACTIVE' });
+        if (!pod) return sendJson(res, 404, { error: 'Join an active pod before sending a message.' });
         const messageId = `msg_${randomBytes(4).toString('hex')}`;
         pod.messages.push({ messageId, senderUserId: u.userId, senderName: u.displayName, text: String(body['text'] ?? '').trim(), sentAtLabel: 'Now' });
         return sendJson(res, 200, { messageId });
       }
       if (url === '/api/pod/resonate') {
         const pod = mem.pods.get(String(body['podId'] || ms.activePodId || '')), targetId = String(body['targetUserId'] ?? '');
-        if (!pod || targetId === u.userId) return sendJson(res, 400, { error: 'INVALID_RESONATE' });
+        if (!pod || targetId === u.userId) return sendJson(res, 400, { error: 'Select another pod member to spark with.' });
         pod.ballots.add(`${u.userId}->${targetId}`);
         const isMutualSpark = pod.ballots.has(`${targetId}->${u.userId}`);
         if (isMutualSpark) {
@@ -1220,8 +1260,8 @@ export function createFlareWebServer(
         return sendJson(res, 200, { showdownId });
       }
       if (url === '/api/showdown/vote') {
-        if (!mem.showdown) return sendJson(res, 400, { error: 'NO_ACTIVE_SHOWDOWN' });
-        if (mem.showdown.votesByUser.has(u.userId)) return sendJson(res, 400, { error: 'ALREADY_VOTED' });
+        if (!mem.showdown) return sendJson(res, 400, { error: 'There is no active poll right now.' });
+        if (mem.showdown.votesByUser.has(u.userId)) return sendJson(res, 400, { error: 'You have already voted in this poll.' });
         const choice: 'A' | 'B' = body['choice'] === 'B' ? 'B' : 'A';
         mem.showdown.votesByUser.set(u.userId, choice);
         if (choice === 'A') mem.showdown.votesA += 1; else mem.showdown.votesB += 1;
@@ -1240,7 +1280,7 @@ export function createFlareWebServer(
       }
       if (url === '/api/showdown/pod-pass/redeem') {
         const tok = String(body['passToken'] ?? ''), stored = mem.passes.get(tok);
-        if (!stored) return sendJson(res, 200, { isValid: false, reason: 'Invalid code' });
+        if (!stored) return sendJson(res, 200, { isValid: false, reason: 'Invalid invite code.' });
         const check = verifyPodPassRedemption(tok, stored.passTokenHash, stored.expiresAtUnixMs, stored.redeemed, Date.now());
         if (check.isValid) { stored.redeemed = true; const pod = mem.pods.get(stored.targetPodId); if (pod && !pod.members.includes(u.userId)) pod.members.push(u.userId); ms.activePodId = stored.targetPodId; }
         return sendJson(res, 200, check);
@@ -1253,8 +1293,8 @@ export function createFlareWebServer(
       }
       if (url === '/api/vault/open') {
         const item = mem.vault.find((v) => v.memoryId === body['memoryId'] && v.userId === u.userId);
-        if (!item) return sendJson(res, 404, { error: 'MEMORY_NOT_FOUND' });
-        if (item.isShredded) return sendJson(res, 400, { error: 'CRYPTO_SHREDDED_UNRECOVERABLE' });
+        if (!item) return sendJson(res, 404, { error: 'Memory could not be found.' });
+        if (item.isShredded) return sendJson(res, 400, { error: 'This memory was permanently deleted.' });
         return sendJson(res, 200, { memoryId: item.memoryId, decryptedText: openConstellationMemory(WEB_KMS_MASTER_KEY, u.masterDek, item.sealed).reflectionsText ?? '' });
       }
       if (url === '/api/vault/shred') {
@@ -1265,7 +1305,7 @@ export function createFlareWebServer(
       }
       if (url === '/api/orbits/nominate') {
         const peerId = String(body['peerId'] ?? ''), edge = mem.orbits.get([u.userId, peerId].sort().join(':'));
-        if (!edge) return sendJson(res, 404, { error: 'ORBIT_NOT_FOUND' });
+        if (!edge) return sendJson(res, 404, { error: 'Connection not found in your Close Circle.' });
         if (edge.userAId === u.userId) edge.nomA = true; else edge.nomB = true;
         if (edge.nomA && edge.nomB) edge.tier = 'INNER';
         return sendJson(res, 200, { peerId, displayName: mem.usersById.get(peerId)?.displayName ?? 'Friend', tier: edge.tier });
@@ -1281,7 +1321,7 @@ export function createFlareWebServer(
       if (url === '/api/orbits/alibi') return sendJson(res, 200, router.triggerInteractiveAlibiCall(body['persona'] === 'MOM' || body['persona'] === 'TEAM_LEAD' ? body['persona'] : 'ROOMMATE'));
       if (url === '/api/partner/register') {
         const cpaBidCents = Number(body['cpaBidCents'] ?? 500);
-        if (cpaBidCents < 300 || cpaBidCents > 1000) return sendJson(res, 400, { error: 'INVALID_CPA_BID' });
+        if (cpaBidCents < 300 || cpaBidCents > 1000) return sendJson(res, 400, { error: 'Check-in bid must be between $3.00 and $10.00.' });
         const venueId = `ven_${randomBytes(4).toString('hex')}`;
         const created = { venueId, orgId: `org_${randomBytes(4).toString('hex')}`, ownerUserId: u.userId, venueName: String(body['venueName'] ?? ''), metroCode: String(body['metroCode'] ?? 'DAC').toUpperCase(), category: 'CAFE_LOUNGE', addressLine: String(body['addressLine'] ?? ''), perkSummary: String(body['perkSummary'] ?? '15% off'), spatialCellId: latLngToHexCell(u.lat, u.lng, 9).cellId, cpaBidCents, dailyBudgetCents: Number(body['dailyBudgetCents'] ?? 10000), dailySpentCents: 0, totalCheckins: 0, fraudBlockedCount: 0 };
         mem.venues.set(venueId, created);
@@ -1289,16 +1329,16 @@ export function createFlareWebServer(
       }
       if (url === '/api/partner/bid') {
         const venue = mem.venues.get(String(body['venueId'] ?? ''));
-        if (!venue) return sendJson(res, 404, { error: 'VENUE_NOT_FOUND' });
-        if (venue.ownerUserId !== u.userId) return sendJson(res, 403, { error: 'FORBIDDEN_TENANT_ACCESS' });
+        if (!venue) return sendJson(res, 404, { error: 'Venue could not be found.' });
+        if (venue.ownerUserId !== u.userId) return sendJson(res, 403, { error: 'Only the venue owner can update this bid.' });
         const bidCents = Number(body['bidCents'] ?? 500);
-        if (bidCents < 300 || bidCents > 1000) return sendJson(res, 400, { error: 'INVALID_CPA_BID' });
+        if (bidCents < 300 || bidCents > 1000) return sendJson(res, 400, { error: 'Check-in bid must be between $3.00 and $10.00.' });
         venue.cpaBidCents = bidCents;
         return sendJson(res, 200, { venueId: venue.venueId, cpaBidCents: bidCents });
       }
       if (url === '/api/partner/checkin') {
         const venue = mem.venues.get(String(body['venueId'] ?? ''));
-        if (!venue) return sendJson(res, 404, { error: 'VENUE_NOT_FOUND' });
+        if (!venue) return sendJson(res, 404, { error: 'Venue could not be found.' });
         const now = Date.now(), attest = validateDualAttestation({ checkinId: `chk_${randomBytes(4).toString('hex')}`, venueId: venue.venueId, userId: u.userId, userAttestedAtUnixMs: now, venueAttestedAtUnixMs: now + Number(body['timeDeltaMs'] ?? 1500), checkinMethod: 'QR', secretHex: WEB_BLIND_PAIR_KEY });
         if (!attest.isDualAttested) { venue.fraudBlockedCount += 1; return sendJson(res, 200, { isDualAttested: false, cpaChargedCents: 0, fraudFlags: attest.fraudFlags }); }
         const today = new Date().toISOString().slice(0, 10);
@@ -1307,9 +1347,9 @@ export function createFlareWebServer(
         venue.dailySpentCents += charged; venue.totalCheckins += 1;
         return sendJson(res, 200, { isDualAttested: true, cpaChargedCents: charged, fraudFlags: [] });
       }
-      return sendJson(res, 404, { error: 'NOT_FOUND' });
+      return sendJson(res, 404, { error: 'Page or action not found.' });
     } catch (err) {
-      return sendJson(res, 400, { error: err instanceof Error ? err.message : 'INTERNAL_ERROR' });
+      return sendJson(res, 400, { error: err instanceof Error ? err.message : 'Something went wrong. Please try again.' });
     }
   });
 

@@ -539,6 +539,11 @@ export function renderOverwatchConsoleHtml(
       outline: none;
       transition: border-color 140ms ease, box-shadow 140ms ease;
     }
+    .input:-webkit-autofill, .input:-webkit-autofill:hover, .input:-webkit-autofill:focus {
+      -webkit-box-shadow: 0 0 0 1000px var(--bg-input) inset !important;
+      -webkit-text-fill-color: var(--txt-primary) !important;
+      caret-color: var(--txt-primary);
+    }
     .input:focus, .select:focus {
       border-color: var(--acc-primary);
       box-shadow: 0 0 0 3px rgba(236, 41, 123, 0.10);
@@ -579,19 +584,20 @@ export function renderOverwatchConsoleHtml(
 
     .toast {
       margin-bottom: 14px;
-      padding: 12px 16px;
-      border-radius: 16px;
+      padding: 10px 16px;
+      border-radius: 14px;
       border: 1px solid var(--bdr-input);
       background: var(--bg-card);
       box-shadow: var(--shadow-card);
       font-size: 13px;
-      font-weight: 600;
+      font-weight: 500;
       display: none;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
     }
     .toast.visible { display: flex; }
-    .toast.error { border-color: rgba(225, 29, 72, 0.3); background: var(--st-danger-bg); color: var(--st-danger); }
+    .toast.error { border-color: rgba(225, 29, 72, 0.24); background: var(--st-danger-bg); color: var(--st-danger); }
 
     /* Ctrl+K Modal */
     .modal-backdrop {
@@ -783,11 +789,18 @@ export function renderOverwatchConsoleHtml(
           .replace(/"/g, '&quot;');
       }
 
+      function humanizeErr(raw) {
+        const m = String(raw || '').replace(/^[A-Z][A-Z0-9_]{2,}:\s*/, '').trim();
+        if (!m || /^[A-Z][A-Z0-9_]{2,}$/.test(m)) return 'Something went wrong. Please try again.';
+        if (/failed to fetch|networkerror/i.test(m)) return 'Couldn\\'t connect. Check your network and try again.';
+        return m;
+      }
+
       function showToast(msg, isErr) {
         const el = document.getElementById('overwatchToast');
         const txt = document.getElementById('overwatchToastText');
         if (!el || !txt) return;
-        txt.textContent = msg;
+        txt.textContent = humanizeErr(msg);
         el.className = 'toast visible' + (isErr ? ' error' : '');
       }
 
@@ -803,7 +816,7 @@ export function renderOverwatchConsoleHtml(
           body: JSON.stringify(body || {}),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || data.message || ('HTTP ' + res.status));
+        if (!res.ok) throw new Error(humanizeErr(data.error || data.message || 'Action could not be completed.'));
         return data;
       }
 
@@ -1564,7 +1577,7 @@ export function createOverwatchServer(
         const body = await readJsonBody(req);
         const session = shell.getStaffSession();
         if (!session || session.role === StaffRole.STAFF_ROLE_B2B_FINOPS) {
-          sendJson(res, 403, { error: 'INSUFFICIENT_PRIVILEGES_FOR_NUCLEAR_PROPOSAL' });
+          sendJson(res, 403, { error: "Your current role doesn't have permission to propose this action." });
           return;
         }
         const directive = {
@@ -1761,7 +1774,7 @@ export function createOverwatchServer(
         const body = await readJsonBody(req);
         const userId = String(body['userId'] ?? '').trim();
         if (!userId) {
-          sendJson(res, 400, { error: 'USER_IDENTIFIER_REQUIRED' });
+          sendJson(res, 400, { error: 'Enter a user ID or username first.' });
           return;
         }
         const jurisdiction: 'US_CCPA' | 'CA_PIPEDA' =
@@ -1806,9 +1819,9 @@ export function createOverwatchServer(
         return;
       }
 
-      sendJson(res, 404, { error: 'NOT_FOUND' });
+      sendJson(res, 404, { error: 'The requested endpoint could not be found.' });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'INTERNAL_ERROR';
+      const message = err instanceof Error ? err.message : 'Something went wrong. Please try again.';
       sendJson(res, 400, { error: message });
     }
   });
