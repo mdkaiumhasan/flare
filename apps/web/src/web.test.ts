@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import vm from 'node:vm';
-import { FlareWebRouter, createFlareWebServer, renderWebDashboardHtml } from './index.js';
+import { FlareWebRouter, createFlareWebServer, renderWebDashboardHtml, toHumanErrorMessage } from './index.js';
 
 const TEST_KMS_KEY = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
 const TEST_BLIND_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -531,6 +531,23 @@ test('11.3 Enterprise Security Headers, Anti-Reverse Engineering, ETag 304 Cachi
       body: JSON.stringify({}),
     });
     assert.ok(Number(rateHeaders.headers.get('x-ratelimit-remaining')) >= 0);
+
+    // 5. Developer / SQL / Stack Error Firewall: NEVER leak raw PG or JS errors to users
+    const pgColErr = Object.assign(new Error('column "updated_at" of relation "users" does not exist'), { code: '42703' });
+    assert.equal(toHumanErrorMessage(pgColErr), 'Could not save your changes right now. Please try again in a moment.');
+    assert.equal(toHumanErrorMessage(new Error('column "foo" of relation "bar" does not exist')), 'Could not save your changes right now. Please try again.');
+    assert.equal(toHumanErrorMessage(new SyntaxError('Unexpected token x in JSON at position 4')), 'We could not process that request. Please refresh and try again.');
+    assert.equal(toHumanErrorMessage(new Error('DATABASE_UNAVAILABLE')), 'Service is temporarily unavailable. Please try again in a moment.');
+
+    // Malformed JSON over HTTP returns clean human-readable message (zero developer jargon)
+    const badJsonRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{bad-json',
+    });
+    assert.equal(badJsonRes.status, 400);
+    const badJsonBody = (await badJsonRes.json()) as { error: string };
+    assert.equal(badJsonBody.error, 'We could not process that request. Please refresh and try again.');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

@@ -636,9 +636,14 @@ export function renderWebDashboardHtml(
       function humanize(raw) {
         const m = String(raw || '').replace(/^[A-Z][A-Z0-9_]{2,}:\s*/, '').trim();
         if (!m || /^[A-Z][A-Z0-9_]{2,}$/.test(m)) return 'Something went wrong. Please try again.';
-        if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Couldn\\'t connect. Check your internet connection and try again.';
+        if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Could not connect. Check your internet connection and try again.';
         if (/notallowederror|permission denied/i.test(m)) return 'Allow microphone or camera access in your browser settings.';
         if (/notfounderror|requested device not found/i.test(m)) return 'No microphone or camera was found on this device.';
+        if (/notreadableerror|could not start video|could not start audio/i.test(m)) return 'Your camera or microphone is currently in use by another app.';
+        if (/quotaexceeded/i.test(m)) return 'Browser storage is full. Clear some space and try again.';
+        if (/\b(relation|column|constraint|syntax error|violates|operator does not exist|null value in column|typeerror|referenceerror|rangeerror|cannot read propert|is not a function|unexpected token|at position \d+|econnrefused|etimedout|database_unavailable)\b/i.test(m)) {
+          return 'Could not save your changes right now. Please try again.';
+        }
         return m;
       }
 
@@ -668,7 +673,8 @@ export function renderWebDashboardHtml(
         };
         if (authToken) headers['authorization'] = 'Bearer ' + authToken;
         const res = await fetch(path, { method, headers, body: method === 'POST' ? JSON.stringify(body || {}) : undefined });
-        const data = await res.json();
+        let data = {};
+        try { data = await res.json(); } catch (_e) { data = {}; }
         if (!res.ok) throw new Error(humanize(data.error || 'Something went wrong. Please try again.'));
         return data;
       }
@@ -1941,6 +1947,56 @@ function extractBearerToken(req: IncomingMessage): string | null {
   return typeof xTok === 'string' && xTok.trim() ? xTok.trim() : null;
 }
 
+const INTERNAL_CODE_MAP: Readonly<Record<string, string>> = {
+  AUTH_REQUIRED: 'Please sign in to continue.',
+  DATABASE_UNAVAILABLE: 'Service is temporarily unavailable. Please try again in a moment.',
+  EMPTY_POD_MESSAGE: 'Write a message before sending.',
+  SELF_RESONATE_FORBIDDEN: 'Select another member in the pod to Spark.',
+  DUNBAR_ORBIT_CAP_EXCEEDED: 'Your Close Circle has reached its maximum limit.',
+  MEMORY_CAPSULE_NOT_FOUND: 'This memory could not be found.',
+  CRYPTO_SHREDDED_UNRECOVERABLE: 'This memory was permanently deleted.',
+  FORBIDDEN_TENANT_ACCESS: 'Only the venue owner can update this bid.',
+};
+
+export function toHumanErrorMessage(err: unknown): string {
+  if (!err) return 'Something went wrong. Please try again.';
+  if (err instanceof SyntaxError) {
+    return 'We could not process that request. Please refresh and try again.';
+  }
+  const pgCode = typeof (err as { code?: unknown })?.code === 'string' ? String((err as { code: string }).code) : '';
+  if (pgCode === '23505') return 'That username or item is already taken. Please try another.';
+  if (pgCode === '23503') return 'That item is no longer available. Please refresh and try again.';
+  if (pgCode === '23514') return 'Please check the details you entered and try again.';
+  if (pgCode === '22001') return 'One of your entries is too long. Please shorten it and try again.';
+  if (pgCode === '22P02') return 'Some of the information entered is not valid. Please check and try again.';
+  if (/^[0-9A-Z]{5}$/.test(pgCode)) {
+    return 'Could not save your changes right now. Please try again in a moment.';
+  }
+  if (pgCode === 'ECONNREFUSED' || pgCode === 'ETIMEDOUT' || pgCode === 'ECONNRESET' || pgCode === 'ENOTFOUND') {
+    return 'Service is temporarily unavailable. Please try again in a moment.';
+  }
+
+  const raw = err instanceof Error ? err.message : String(err);
+  const trimmed = raw.trim();
+  if (!trimmed) return 'Something went wrong. Please try again.';
+  if (INTERNAL_CODE_MAP[trimmed]) return INTERNAL_CODE_MAP[trimmed]!;
+
+  const stripped = trimmed.replace(/^[A-Z][A-Z0-9_]{2,}:\s*/, '').trim();
+  if (!stripped || /^[A-Z][A-Z0-9_]{2,}$/.test(stripped)) {
+    return INTERNAL_CODE_MAP[stripped] ?? 'Something went wrong. Please try again.';
+  }
+
+  if (
+    /\b(relation|column|constraint|syntax error|violates|operator does not exist|null value in column|duplicate key|foreign key|typeerror|referenceerror|rangeerror|cannot read propert|is not a function|unexpected token|at position \d+|econnrefused|etimedout|connection terminated|timeout expired|select |insert into|update |delete from)\b/i.test(
+      stripped,
+    )
+  ) {
+    return 'Could not save your changes right now. Please try again.';
+  }
+
+  return stripped;
+}
+
 export function createFlareWebServer(
   initialTheme: ThemeMode = 'day',
   options?: { databaseUrl?: string; disablePostgres?: boolean },
@@ -2458,9 +2514,9 @@ export function createFlareWebServer(
         if (url === '/api/partner/bid') {
           try { return sendJson(res, 200, await db.updatePartnerBid(sess, String(body['venueId'] ?? ''), Number(body['bidCents'] ?? 500))); }
           catch (err) {
-            const msg = err instanceof Error ? err.message : 'Unable to update this bid right now.';
-            const isForbidden = (err as { code?: string })?.code === 'FORBIDDEN_TENANT_ACCESS' || msg.includes('FORBIDDEN_TENANT_ACCESS');
-            return sendJson(res, isForbidden ? 403 : 400, { error: msg });
+            const rawMsg = err instanceof Error ? err.message : '';
+            const isForbidden = (err as { code?: string })?.code === 'FORBIDDEN_TENANT_ACCESS' || rawMsg.includes('FORBIDDEN_TENANT_ACCESS');
+            return sendJson(res, isForbidden ? 403 : 400, { error: toHumanErrorMessage(err) });
           }
         }
         if (url === '/api/partner/checkin') return sendJson(res, 200, await db.checkinAtPartnerVenue(sess, String(body['venueId'] ?? ''), Number(body['timeDeltaMs'] ?? 1500)));
@@ -2484,8 +2540,8 @@ export function createFlareWebServer(
           try {
             return sendJson(res, 200, await db.getUserProfileByHandle(sess, targetHandle));
           } catch (err) {
-            const msg = err instanceof Error ? err.message : 'User profile not found.';
-            return sendJson(res, msg.includes('not found') ? 404 : 400, { error: msg });
+            const rawMsg = err instanceof Error ? err.message : '';
+            return sendJson(res, rawMsg.includes('not found') ? 404 : 400, { error: toHumanErrorMessage(err) });
           }
         }
         if (req.method === 'GET' && url === '/api/profile/search') {
@@ -2924,7 +2980,7 @@ export function createFlareWebServer(
       }
       return sendJson(res, 404, { error: 'Page or action not found.' });
     } catch (err) {
-      return sendJson(res, 400, { error: err instanceof Error ? err.message : 'Something went wrong. Please try again.' });
+      return sendJson(res, 400, { error: toHumanErrorMessage(err) });
     }
   });
 

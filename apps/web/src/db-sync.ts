@@ -81,7 +81,7 @@ export function sanitizeWebsiteUrl(raw: string): string {
 export function validateProfileImageDataUrl(raw: string | null | undefined, label: string, maxLen: number): string | null | undefined {
   if (raw === undefined) return undefined;
   if (raw === null || raw === '') return null;
-  if (!/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(raw)) {
+  if (!/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(raw)) {
     throw new Error(`Choose a valid JPG, PNG, or WebP image for your ${label}.`);
   }
   if (raw.length > maxLen) {
@@ -1781,7 +1781,7 @@ export class WebPostgresPersistence {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(`UPDATE core.users SET display_name = $2, updated_at = NOW() WHERE user_id = $1`, [
+      await client.query(`UPDATE core.users SET display_name = $2 WHERE user_id = $1`, [
         sess.user.userId,
         nextDisplayName,
       ]);

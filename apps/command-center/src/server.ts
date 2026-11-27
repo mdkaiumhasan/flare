@@ -1927,7 +1927,13 @@ export function createOverwatchServer(
 
       sendJson(res, 404, { error: 'The requested endpoint could not be found.' });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Something went wrong. Please try again.';
+      let message = err instanceof SyntaxError
+        ? 'We could not process that request. Please refresh and try again.'
+        : err instanceof Error ? err.message : 'Something went wrong. Please try again.';
+      const pgCode = typeof (err as { code?: unknown })?.code === 'string' ? String((err as { code: string }).code) : '';
+      if (/^[0-9A-Z]{5}$/.test(pgCode) || /\b(relation|column|constraint|syntax error|violates|operator does not exist|typeerror|referenceerror|cannot read propert)\b/i.test(message)) {
+        message = 'Could not complete that action right now. Please try again.';
+      }
       sendJson(res, 400, { error: message });
     }
   });
