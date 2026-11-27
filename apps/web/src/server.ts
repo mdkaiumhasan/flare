@@ -229,9 +229,11 @@ export function renderWebDashboardHtml(
     .btn-danger { background: var(--danger-bg); border-color: rgba(225, 29, 72, 0.2); color: var(--danger); font-weight: 600; border-radius: 999px; }
     .btn-sm { height: 33px; padding: 0 12px; font-size: 12.5px; }
 
-    /* 3-Column App Shell + Collapsible Icon-Only Rail */
-    .app-layout { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 236px minmax(0, 590px) 292px; gap: 20px; padding: 18px 18px 88px; align-items: start; justify-content: center; transition: grid-template-columns 180ms ease; }
-    .app-layout.rail { grid-template-columns: 74px minmax(0, 616px) 292px; }
+    /* 3-Column App Shell + Collapsible Icon-Only Rail (Fluid Responsive Center) */
+    .app-layout { width: 100%; max-width: 1220px; margin: 0 auto; display: grid; grid-template-columns: 236px minmax(0, 1fr) 292px; gap: 20px; padding: 18px 20px 88px; align-items: start; transition: grid-template-columns 180ms ease; }
+    .app-layout.rail { grid-template-columns: 74px minmax(0, 1fr) 292px; }
+    .app-layout > main { width: 100%; min-width: 0; }
+    .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .left-sidebar { position: sticky; top: 18px; background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 22px; padding: 16px 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: space-between; min-height: calc(100vh - 36px); z-index: 45; transition: padding 160ms ease, width 160ms ease; }
     .left-sidebar.collapsed { padding: 14px 10px; align-items: center; overflow: visible; }
     .sb-top-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px; }
@@ -371,14 +373,14 @@ export function renderWebDashboardHtml(
     .mob-tab.active { color: var(--pink); font-weight: 700; }
 
     @media (max-width: 1100px) {
-      .app-layout { grid-template-columns: 224px minmax(0, 590px); }
-      .app-layout.rail { grid-template-columns: 74px minmax(0, 616px); }
+      .app-layout { grid-template-columns: 224px minmax(0, 1fr); max-width: 100%; }
+      .app-layout.rail { grid-template-columns: 74px minmax(0, 1fr); max-width: 100%; }
       .right-sidebar { display: none; }
     }
     @media (max-width: 760px) {
       .mobile-topbar, .mobile-bottom-nav { display: flex; }
       .left-sidebar { display: none; }
-      .app-layout, .app-layout.rail { grid-template-columns: 1fr; padding: 12px 12px 84px; }
+      .app-layout, .app-layout.rail { grid-template-columns: minmax(0, 1fr); padding: 12px 12px 84px; }
       .auth-page { padding: 14px 12px 24px; }
       .auth-card { padding: 22px 18px 18px; }
     }
@@ -386,6 +388,8 @@ export function renderWebDashboardHtml(
       .prof-split-card { grid-template-columns: 1fr; }
       .prof-sub-nav { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--bdr-input); padding: 10px; }
       .prof-sub-btn { width: auto; flex-shrink: 0; }
+      .form-grid-2 { grid-template-columns: 1fr; }
+      .prof-stats-bar { grid-template-columns: repeat(2, 1fr); row-gap: 12px; }
     }
   </style>
 </head>
@@ -1080,7 +1084,7 @@ export function renderWebDashboardHtml(
             if (profEditSec === 'basic') {
               paneTitle = 'Basic Profile';
               paneFields =
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                '<div class="form-grid-2">' +
                   '<div><label class="form-label">Full Name</label><input id="epDisplayName" class="input" value="' + esc(d.displayName) + '" required maxlength="48" /></div>' +
                   '<div><label class="form-label">Pronouns</label><input id="epPronouns" class="input" placeholder="he/him, she/her" value="' + esc(d.pronouns) + '" maxlength="32" /></div>' +
                 '</div>' +
@@ -1090,26 +1094,26 @@ export function renderWebDashboardHtml(
             } else if (profEditSec === 'work') {
               paneTitle = 'Work & Education';
               paneFields =
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                '<div class="form-grid-2">' +
                   '<div><label class="form-label">Job Title</label><input id="epJobTitle" class="input" placeholder="e.g. Lead Engineer" value="' + esc(d.jobTitle) + '" maxlength="100" /></div>' +
                   '<div><label class="form-label">Workplace</label><input id="epWorkplace" class="input" placeholder="e.g. Flare Labs" value="' + esc(d.workplace) + '" maxlength="100" /></div>' +
                 '</div>' +
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                '<div class="form-grid-2">' +
                   '<div><label class="form-label">University / College</label><input id="epEducation" class="input" placeholder="e.g. BUET — CSE" value="' + esc(d.education) + '" maxlength="120" /></div>' +
                   '<div><label class="form-label">High School</label><input id="epHighSchool" class="input" placeholder="e.g. Notre Dame College" value="' + esc(d.highSchool) + '" maxlength="120" /></div>' +
                 '</div>';
             } else if (profEditSec === 'personal') {
               paneTitle = 'Personal Info';
               paneFields =
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                '<div class="form-grid-2">' +
                   '<div><label class="form-label">Current City</label><input id="epCity" class="input" placeholder="e.g. Dhaka" value="' + esc(d.cityLabel) + '" maxlength="64" /></div>' +
                   '<div><label class="form-label">Hometown</label><input id="epHometown" class="input" placeholder="e.g. Sylhet" value="' + esc(d.hometown) + '" maxlength="80" /></div>' +
                 '</div>' +
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                '<div class="form-grid-2">' +
                   '<div><label class="form-label">Gender</label><select id="epGender" class="select">' + gOpts + '</select></div>' +
                   '<div><label class="form-label">Relationship</label><select id="epRelationship" class="select">' + rOpts + '</select></div>' +
                 '</div>' +
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                '<div class="form-grid-2">' +
                   '<div><label class="form-label">Birthday</label><input id="epBirthday" type="date" class="input" value="' + esc(d.birthday) + '" /></div>' +
                   '<div><label class="form-label">Languages</label><input id="epLanguages" class="input" placeholder="e.g. Bangla, English" value="' + esc(d.languages) + '" maxlength="140" /></div>' +
                 '</div>' +
@@ -1117,7 +1121,7 @@ export function renderWebDashboardHtml(
             } else {
               paneTitle = 'Privacy & Links';
               paneFields =
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                '<div class="form-grid-2">' +
                   '<div><label class="form-label">Website</label><input id="epWebsite" class="input" placeholder="https://yourwebsite.com" value="' + esc(d.website) + '" maxlength="200" /></div>' +
                   '<div><label class="form-label">Phone</label><input id="epPhone" class="input" placeholder="+880..." value="' + esc(d.phone) + '" maxlength="32" /></div>' +
                 '</div>' +
