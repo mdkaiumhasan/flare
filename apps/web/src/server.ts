@@ -420,7 +420,10 @@ export function renderWebDashboardHtml(
       .prof-sub-nav { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--bdr-input); padding: 10px; }
       .prof-sub-btn { width: auto; flex-shrink: 0; }
       .form-grid-2 { grid-template-columns: 1fr; }
-      .prof-stats-bar { grid-template-columns: repeat(2, 1fr); row-gap: 12px; }
+      .prof-head-body { padding: 0 14px 16px; }
+      .prof-stats-bar { grid-template-columns: repeat(4, 1fr); gap: 4px; }
+      .prof-stat-val { font-size: 15.5px; }
+      .prof-stat-lbl { font-size: 10px; letter-spacing: 0.01em; white-space: nowrap; }
     }
   </style>
 </head>
