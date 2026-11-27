@@ -483,6 +483,7 @@ export function renderWebDashboardHtml(
       let activeAudio = null, playingId = null, mintedPass = null, decrypted = {}, lastAlibi = null, geo = null, toastT = null;
       let viewedProfile = state.profile || null, profTab = 'timeline', profEditing = false, profEditSec = 'basic', profAboutSec = 'overview', profEditDraft = null, dirQuery = '', dirResults = null, editAvatarDraft = undefined, editCoverDraft = undefined;
       let notifFilter = 'all';
+      let topSearchOpen = false, topSearchQuery = '', topSearchResults = null;
       let sidebarExpanded = false;
       try { sidebarExpanded = localStorage.getItem('flare_sb_exp') === '1'; } catch (_e) {}
 
@@ -1493,8 +1494,36 @@ export function renderWebDashboardHtml(
               '<button type="button" class="sb-exit-btn has-tip" data-tip="Exit" onclick="window.flareApp.logout()">' + IC.logout + '<span class="sb-act-lbl">Exit</span></button>' +
             '</div>' +
           '</div>';
+        const topbarHtml = topSearchOpen
+          ? '<header class="mobile-topbar" style="gap:8px;">' +
+              '<form onsubmit="event.preventDefault();window.flareApp.executeTopSearch();" style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;">' +
+                '<div class="field-wrap" style="flex:1;margin:0;"><span class="field-icon-l">' + IC.search + '</span><input id="topSearchInput" class="input has-l" style="height:36px;font-size:13.5px;" placeholder="Search people (@handle, name, city...)" value="' + esc(topSearchQuery) + '" oninput="window.flareApp.onTopSearchInput(this.value)" autofocus /></div>' +
+                '<button type="submit" class="btn btn-primary btn-sm" style="height:36px;padding:0 12px;">Search</button>' +
+              '</form>' +
+              '<button type="button" class="btn btn-sm btn-pill" style="height:36px;" onclick="window.flareApp.closeTopSearch()">Cancel</button>' +
+            '</header>' +
+            (topSearchResults !== null
+              ? '<div id="topSearchDrop" style="position:fixed;top:54px;left:0;right:0;max-height:calc(100vh - 60px);overflow-y:auto;background:var(--bg-card);border-bottom:1px solid var(--bdr-input);box-shadow:var(--shadow-card);z-index:95;padding:12px 14px;display:flex;flex-direction:column;gap:8px;">' +
+                  (topSearchResults.length === 0
+                    ? '<div style="font-size:13px;color:var(--txt-sub);text-align:center;padding:12px 0;">No matching members found.</div>'
+                    : topSearchResults.map((u) =>
+                        '<div class="soft-box prof-link" onclick="window.flareApp.selectTopSearchResult(\\'' + esc(u.handle) + '\\')" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;">' +
+                          '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+                            avatar(u.handle, false, u.avatarDataUrl) +
+                            '<div style="min-width:0;">' +
+                              '<div style="font-weight:700;font-size:13.5px;">' + esc(u.displayName) + ' <span style="font-weight:500;color:var(--txt-sub);font-size:12px;">@' + esc(u.handle) + '</span>' + (u.campusDomain ? ' <span class="badge edu">' + esc(u.campusDomain) + '</span>' : '') + '</div>' +
+                              '<div style="font-size:12px;color:var(--txt-sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(u.headline || (u.jobTitle && u.workplace ? u.jobTitle + ' at ' + u.workplace : u.workplace || u.education || u.cityLabel)) + '</div>' +
+                            '</div>' +
+                          '</div>' +
+                          '<span class="btn btn-sm btn-pill">View</span>' +
+                        '</div>'
+                      ).join('')
+                  ) +
+                '</div>'
+              : '')
+          : '<header class="mobile-topbar"><div class="brand prof-link" onclick="window.flareApp.nav(\\'radar\\')"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;align-items:center;"><button type="button" class="btn btn-sm btn-pill" title="Search people" onclick="window.flareApp.openTopSearch()">' + IC.search + '</button><button type="button" class="btn btn-sm btn-pill" style="position:relative;" title="Notifications" onclick="window.flareApp.nav(\\'notifications\\')">' + IC.bell + (unreadCnt > 0 ? '<span class="nav-badge" style="position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;font-size:10px;padding:0 4px;">' + badgeLabel + '</span>' : '') + '</button></div></header>';
         mount.innerHTML =
-          '<header class="mobile-topbar"><div class="brand prof-link" onclick="window.flareApp.nav(\\'radar\\')"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;align-items:center;"><button type="button" class="btn btn-sm btn-pill" style="position:relative;" title="Notifications" onclick="window.flareApp.nav(\\'notifications\\')">' + IC.bell + (unreadCnt > 0 ? '<span class="nav-badge" style="position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;font-size:10px;padding:0 4px;">' + badgeLabel + '</span>' : '') + '</button></div></header>' +
+          topbarHtml +
           '<div id="flareAppLayout" class="app-layout ' + (sidebarExpanded ? '' : 'rail') + '">' +
             '<aside id="flareLeftSidebar" class="left-sidebar ' + (sidebarExpanded ? '' : 'collapsed') + '">' +
               '<div style="width:100%;">' +
@@ -1594,6 +1623,7 @@ export function renderWebDashboardHtml(
           } catch (_e) {}
           state = { authenticated: false, theme: state.theme || 'day', session: null, profile: null, notifications: { unreadCount: 0, items: [] } };
           viewedProfile = null; profEditing = false; profEditDraft = null; dirQuery = ''; dirResults = null; editAvatarDraft = undefined; editCoverDraft = undefined;
+          topSearchOpen = false; topSearchQuery = ''; topSearchResults = null;
           authDraft.displayName = ''; authDraft.handle = ''; authDraft.password = ''; authDraft.campusEmail = ''; authDraft.bio = ''; authDraft.loginHandle = ''; authDraft.loginPassword = '';
           render();
         },
@@ -1843,6 +1873,52 @@ export function renderWebDashboardHtml(
           render();
         }),
         clearSearch: () => { dirQuery = ''; dirResults = null; render(); },
+        toggleTopSearch: () => {
+          topSearchOpen = !topSearchOpen;
+          if (!topSearchOpen) { topSearchQuery = ''; topSearchResults = null; }
+          render();
+          if (topSearchOpen) setTimeout(() => { const el = $('topSearchInput'); if (el) el.focus(); }, 50);
+        },
+        openTopSearch: () => {
+          topSearchOpen = true;
+          render();
+          setTimeout(() => { const el = $('topSearchInput'); if (el) el.focus(); }, 50);
+        },
+        closeTopSearch: () => {
+          topSearchOpen = false;
+          topSearchQuery = '';
+          topSearchResults = null;
+          render();
+        },
+        onTopSearchInput: async (q) => {
+          topSearchQuery = q;
+          if (!q.trim()) {
+            topSearchResults = null;
+            render();
+            const el = $('topSearchInput'); if (el) { el.focus(); el.value = q; }
+            return;
+          }
+          try {
+            const r = await api('GET', '/api/profile/search?q=' + encodeURIComponent(q.trim()));
+            topSearchResults = r.results || [];
+            render();
+            const el = $('topSearchInput'); if (el) { el.focus(); el.value = q; }
+          } catch (_e) {}
+        },
+        executeTopSearch: act(async () => {
+          const el = $('topSearchInput');
+          const q = (el ? el.value : topSearchQuery).trim();
+          if (!q) return;
+          const r = await api('GET', '/api/profile/search?q=' + encodeURIComponent(q));
+          topSearchResults = r.results || [];
+          render();
+        }),
+        selectTopSearchResult: act(async (handle) => {
+          topSearchOpen = false;
+          topSearchQuery = '';
+          topSearchResults = null;
+          await window.flareApp.openProfile(handle);
+        }),
         setNotifFilter: (f) => { notifFilter = f; render(); },
         markNotifRead: act(async (notificationId) => {
           await api('POST', '/api/notifications/read', { notificationId });
