@@ -1811,6 +1811,10 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
     }
   });
 
+  server.on('close', () => {
+    void db.close();
+  });
+
   return { server, shell, controllers: bundle, db };
 }
 

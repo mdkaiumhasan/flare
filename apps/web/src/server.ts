@@ -767,8 +767,8 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
         </div>
         <div class="side-list">
           ${snapshot.partnerPortal.venues
-            .map(
-              (v) => `<div class="side-item">
+      .map(
+        (v) => `<div class="side-item">
                 <div style="min-width:0;">
                   <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(v.venueName)}</div>
                   <div style="font-size:11.5px;color:var(--text-sub);">${v.totalCheckins} people checked in</div>
@@ -1901,6 +1901,10 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
       const status = message.includes('FORBIDDEN_TENANT_ACCESS') ? 403 : 400;
       sendJson(res, status, { error: message });
     }
+  });
+
+  server.on('close', () => {
+    void db.close();
   });
 
   return { server, router, db };

@@ -216,6 +216,15 @@ export class WebPostgresPersistence {
     return this.isConnected && this.pool !== null;
   }
 
+  public async close(): Promise<void> {
+    if (this.pool) {
+      const p = this.pool;
+      this.pool = null;
+      this.isConnected = false;
+      await p.end().catch(() => {});
+    }
+  }
+
   public async recordUiPreference(patch: {
     themeMode?: string;
     activeSurface?: string;

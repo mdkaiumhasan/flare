@@ -131,6 +131,15 @@ export class OverwatchPostgresPersistence {
     return this.isConnected && this.pool !== null;
   }
 
+  public async close(): Promise<void> {
+    if (this.pool) {
+      const p = this.pool;
+      this.pool = null;
+      this.isConnected = false;
+      await p.end().catch(() => {});
+    }
+  }
+
   public async recordTwinSim(metroCode: string, sum: MonteCarloSimulationSummary): Promise<void> {
     if (!this.isReady() || !this.pool) return;
     await this.pool.query(
