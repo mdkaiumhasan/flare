@@ -42,11 +42,13 @@ import {
 import { FlareWebRouter, WEB_BLIND_PAIR_KEY, WEB_KMS_MASTER_KEY } from './router.js';
 import type {
   ConsumerSurfaceId,
+  NotificationKind,
   ProfileGender,
   ProfileRelationshipStatus,
   ProfileUpdateInput,
   ProfileVisibility,
   RadarCapsuleNode,
+  UserNotificationItem,
   UserProfileDetails,
   UserProfileView,
   WebSessionState,
@@ -90,6 +92,7 @@ export function renderWebDashboardHtml(
     activeSurface: router.getActiveSurface(),
     session: null,
     profile: null,
+    notifications: { unreadCount: 0, items: [] },
     nearbyUsers: [],
     openPods: [],
     radar: {
@@ -248,8 +251,15 @@ export function renderWebDashboardHtml(
     .left-sidebar.collapsed .sb-exp-btn svg rect:nth-child(2) { width: 3.5px; opacity: 0.72; }
 
     .nav-list { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; width: 100%; }
-    .nav-item { width: 100%; border: none; background: transparent; color: var(--txt-label); height: 42px; padding: 0 13px; border-radius: 999px; display: flex; align-items: center; gap: 0; font-family: var(--font-sans); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 220ms ease, border-radius 300ms cubic-bezier(0.22, 1, 0.36, 1); text-align: left; }
+    .nav-item { width: 100%; border: none; background: transparent; color: var(--txt-label); height: 42px; padding: 0 13px; border-radius: 999px; display: flex; align-items: center; gap: 0; font-family: var(--font-sans); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 220ms ease, border-radius 300ms cubic-bezier(0.22, 1, 0.36, 1); text-align: left; position: relative; }
     .left-sidebar.collapsed .nav-item { border-radius: 14px; }
+    .nav-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--pink); color: #FFF; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; line-height: 1; }
+    .nav-item.active .nav-badge { background: #FFF; color: var(--pink); }
+    .left-sidebar.collapsed .nav-badge { position: absolute; top: 3px; right: 3px; margin-left: 0; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10px; border: 2px solid var(--bg-card); background: var(--pink); color: #FFF; }
+    .notif-card { background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 18px; padding: 14px 16px; margin-bottom: 10px; box-shadow: var(--shadow); display: flex; gap: 12px; align-items: flex-start; transition: border-color 140ms ease, background 140ms ease; }
+    .notif-card.unread { border-left: 3.5px solid var(--pink); background: linear-gradient(90deg, rgba(236, 41, 123, 0.05) 0%, transparent 48%), var(--bg-card); }
+    .notif-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--pink); display: inline-block; flex-shrink: 0; }
+    .notif-ico-wrap { width: 38px; height: 38px; border-radius: 50%; background: var(--flare-soft); color: var(--pink); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .nav-ico { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
     .nav-item:hover .nav-ico { transform: scale(1.08); }
     .nav-lbl { display: inline-block; max-width: 150px; margin-left: 10px; opacity: 1; transform: translateX(0); overflow: hidden; white-space: nowrap; transition: max-width 320ms cubic-bezier(0.22, 1, 0.36, 1), margin-left 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 210ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1); transition-delay: calc(var(--i, 0) * 12ms); }
@@ -452,6 +462,7 @@ export function renderWebDashboardHtml(
       let camStream = null, camOpen = false, camImgUrl = null;
       let activeAudio = null, playingId = null, mintedPass = null, decrypted = {}, lastAlibi = null, geo = null, toastT = null;
       let viewedProfile = null, profTab = 'timeline', profEditing = false, profEditSec = 'basic', profAboutSec = 'overview', profEditDraft = null, dirQuery = '', dirResults = null, editAvatarDraft = undefined, editCoverDraft = undefined;
+      let notifFilter = 'all';
       let sidebarExpanded = false;
       try { sidebarExpanded = localStorage.getItem('flare_sb_exp') === '1'; } catch (_e) {}
 
@@ -502,6 +513,7 @@ export function renderWebDashboardHtml(
         link: svg('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>', 15),
         search: svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>', 15),
         trash: svg('<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>', 14),
+        bell: svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', 17),
         sidebar: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3.2"/><rect x="5.5" y="5.5" width="5" height="13" rx="1" fill="currentColor" stroke="none"/></svg>',
       };
 
@@ -873,6 +885,66 @@ export function renderWebDashboardHtml(
           return '<div class="page-header"><h1 class="page-title">Home</h1>' +
             '<div class="seg-track"><button type="button" class="seg-btn ' + (!r.campusRingActive ? 'active' : '') + '" style="height:31px;font-size:12px;padding:0 12px;" onclick="if(' + r.campusRingActive + ')window.flareApp.toggleCampus()">Everyone</button><button type="button" class="seg-btn ' + (r.campusRingActive ? 'active' : '') + '" style="height:31px;font-size:12px;padding:0 12px;" onclick="if(!' + r.campusRingActive + ')window.flareApp.toggleCampus()">Campus</button></div></div>' +
             stories + renderComposer() + feed;
+        }
+
+        if (surf === 'notifications') {
+          const nf = state.notifications || { unreadCount: 0, items: [] };
+          const allItems = nf.items || [];
+          const unreadCnt = Number(nf.unreadCount || 0);
+          const list = notifFilter === 'unread' ? allItems.filter((x) => !x.isRead) : allItems;
+          const hasRead = allItems.some((x) => x.isRead);
+          const kindIcon = (k) => {
+            if (k === 'mutual_spark') return IC.spark;
+            if (k === 'inner_circle' || k === 'open_door') return IC.orbit;
+            if (k === 'music_sync') return IC.music;
+            if (k === 'showdown_live') return IC.poll;
+            return IC.pod;
+          };
+
+          return '<div class="page-header">' +
+              '<div style="display:flex;align-items:center;gap:9px;"><h1 class="page-title">Notifications</h1>' + (unreadCnt > 0 ? '<span class="badge accent">' + unreadCnt + ' new</span>' : '') + '</div>' +
+              '<div class="seg-track">' +
+                '<button type="button" class="seg-btn ' + (notifFilter === 'all' ? 'active' : '') + '" style="height:31px;font-size:12px;padding:0 13px;" onclick="window.flareApp.setNotifFilter(\\'all\\')">All</button>' +
+                '<button type="button" class="seg-btn ' + (notifFilter === 'unread' ? 'active' : '') + '" style="height:31px;font-size:12px;padding:0 13px;" onclick="window.flareApp.setNotifFilter(\\'unread\\')">Unread' + (unreadCnt ? ' (' + unreadCnt + ')' : '') + '</button>' +
+              '</div>' +
+            '</div>' +
+            (allItems.length > 0
+              ? '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px;">' +
+                  (unreadCnt > 0 ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.markAllNotifsRead()">' + IC.check + '<span>Mark all read</span></button>' : '') +
+                  (hasRead ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.clearReadNotifs()">' + IC.trash + '<span>Clear read</span></button>' : '') +
+                '</div>'
+              : '') +
+            (list.length === 0
+              ? '<div class="card" style="text-align:center;padding:34px 20px;">' +
+                  '<div style="display:inline-flex;width:44px;height:44px;border-radius:50%;background:var(--bg-soft);color:var(--pink);align-items:center;justify-content:center;margin-bottom:10px;">' + IC.bell + '</div>' +
+                  '<div style="font-family:var(--font-display);font-size:16px;font-weight:700;margin-bottom:4px;">' + (notifFilter === 'unread' ? 'You are all caught up' : 'No notifications yet') + '</div>' +
+                  '<p style="margin:0;font-size:13.5px;color:var(--txt-sub);">Mutual Sparks, Live Pod joins, Meet Halfway invites, Music Sync matches, and 9:09 Polls appear here.</p>' +
+                '</div>'
+              : list.map((n) =>
+                  '<div class="notif-card ' + (n.isRead ? '' : 'unread') + '">' +
+                    (n.actorHandle
+                      ? '<div class="prof-link" onclick="window.flareApp.openNotif(\\'' + esc(n.notificationId) + '\\',\\'profile\\',\\'' + esc(n.actorHandle) + '\\')">' + avatar(n.actorHandle, false, n.actorAvatarDataUrl) + '</div>'
+                      : '<div class="notif-ico-wrap">' + kindIcon(n.kind) + '</div>'
+                    ) +
+                    '<div style="flex:1;min-width:0;">' +
+                      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+                        '<div style="font-weight:700;font-size:14px;color:var(--txt-main);">' + esc(n.title) + '</div>' +
+                        '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+                          '<span style="font-size:11.5px;color:var(--txt-muted);">' + esc(n.createdLabel || 'Now') + '</span>' +
+                          (!n.isRead ? '<span class="notif-dot" title="Unread"></span>' : '') +
+                        '</div>' +
+                      '</div>' +
+                      '<div style="font-size:13.5px;color:var(--txt-label);margin-top:3px;line-height:1.45;">' + esc(n.body) + '</div>' +
+                      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;">' +
+                        (n.targetPodId ? '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openNotif(\\'' + esc(n.notificationId) + '\\',\\'pod\\',\\'' + esc(n.targetPodId) + '\\')"><span>Join Pod</span>' + IC.arrow + '</button>' : '') +
+                        (n.actorHandle ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openNotif(\\'' + esc(n.notificationId) + '\\',\\'profile\\',\\'' + esc(n.actorHandle) + '\\')">View Profile</button>' : '') +
+                        (!n.targetPodId ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openNotif(\\'' + esc(n.notificationId) + '\\',\\'surface\\',\\'' + esc(n.targetSurface || 'radar') + '\\')">Open</button>' : '') +
+                        (!n.isRead ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.markNotifRead(\\'' + esc(n.notificationId) + '\\')">Mark read</button>' : '') +
+                      '</div>' +
+                    '</div>' +
+                  '</div>'
+                ).join('')
+            );
         }
 
         if (surf === 'pod-room') {
@@ -1302,17 +1374,20 @@ export function renderWebDashboardHtml(
         collectAuthDraft();
         if (!state.authenticated || !state.session) { mount.innerHTML = renderAuth(); return; }
         const s = state.session, surf = state.activeSurface, isDay = state.theme !== 'night';
+        const unreadCnt = Number((state.notifications && state.notifications.unreadCount) || 0);
+        const badgeLabel = unreadCnt > 99 ? '99+' : String(unreadCnt);
         const navs = [
-          { id: 'radar', label: 'Home', icon: IC.home },
-          { id: 'pod-room', label: 'Live Pod', icon: IC.pod },
-          { id: 'soundtrack-sync', label: 'Music Sync', icon: IC.music },
-          { id: 'showdown', label: '9:09 Poll', icon: IC.poll },
-          { id: 'constellation', label: 'Memories', icon: IC.vault },
-          { id: 'orbits', label: 'Close Circle', icon: IC.orbit },
-          { id: 'partner-portal', label: 'Partner Cafes', icon: IC.cafe },
-          { id: 'profile', label: 'Profile', icon: IC.user },
+          { id: 'radar', label: 'Home', icon: IC.home, badge: 0 },
+          { id: 'notifications', label: 'Notifications', icon: IC.bell, badge: unreadCnt },
+          { id: 'pod-room', label: 'Live Pod', icon: IC.pod, badge: 0 },
+          { id: 'soundtrack-sync', label: 'Music Sync', icon: IC.music, badge: 0 },
+          { id: 'showdown', label: '9:09 Poll', icon: IC.poll, badge: 0 },
+          { id: 'constellation', label: 'Memories', icon: IC.vault, badge: 0 },
+          { id: 'orbits', label: 'Close Circle', icon: IC.orbit, badge: 0 },
+          { id: 'partner-portal', label: 'Partner Cafes', icon: IC.cafe, badge: 0 },
+          { id: 'profile', label: 'Profile', icon: IC.user, badge: 0 },
         ];
-        const mobNavs = [navs[0], navs[1], navs[3], navs[5], navs[7]];
+        const mobNavs = [navs[0], navs[1], navs[2], navs[6], navs[8]];
         const sbFooter =
           '<div class="profile-footer">' +
             '<div class="sb-user-row prof-link has-tip" data-tip="' + esc(s.displayName) + ' (@' + esc(s.handle) + ')" onclick="window.flareApp.openMyProfile()">' +
@@ -1325,7 +1400,7 @@ export function renderWebDashboardHtml(
             '</div>' +
           '</div>';
         mount.innerHTML =
-          '<header class="mobile-topbar"><div class="brand"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill theme-toggle-icon" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun : IC.moon) + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '</button></div></header>' +
+          '<header class="mobile-topbar"><div class="brand"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill" style="position:relative;" onclick="window.flareApp.nav(\\'notifications\\')">' + IC.bell + (unreadCnt > 0 ? '<span class="nav-badge" style="position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;font-size:10px;padding:0 4px;">' + badgeLabel + '</span>' : '') + '</button><button type="button" class="btn btn-sm btn-pill theme-toggle-icon" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun : IC.moon) + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '</button></div></header>' +
           '<div id="flareAppLayout" class="app-layout ' + (sidebarExpanded ? '' : 'rail') + '">' +
             '<aside id="flareLeftSidebar" class="left-sidebar ' + (sidebarExpanded ? '' : 'collapsed') + '">' +
               '<div style="width:100%;">' +
@@ -1333,14 +1408,14 @@ export function renderWebDashboardHtml(
                   '<div id="flareSbBrand" class="brand prof-link has-tip" data-tip="Flare" onclick="window.flareApp.nav(\\'radar\\')"><div class="brand-logo">' + IC.mark + '</div><span class="brand-title sb-brand-txt">Flare</span></div>' +
                   '<button id="flareSbExpBtn" type="button" class="sb-exp-btn has-tip" data-tip="' + (sidebarExpanded ? 'Collapse' : 'Expand menu') + '" title="' + (sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar') + '" onclick="window.flareApp.toggleSidebar()">' + IC.sidebar + '</button>' +
                 '</div>' +
-                '<nav class="nav-list">' + navs.map((n, idx) => '<button type="button" style="--i:' + idx + ';" class="nav-item has-tip ' + (surf === n.id ? 'active' : '') + '" data-tip="' + esc(n.label) + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '"><span class="nav-ico">' + n.icon + '</span><span class="nav-lbl">' + n.label + '</span></button>').join('') + '</nav>' +
+                '<nav class="nav-list">' + navs.map((n, idx) => '<button type="button" style="--i:' + idx + ';" class="nav-item has-tip ' + (surf === n.id ? 'active' : '') + '" data-tip="' + esc(n.label + (n.badge > 0 ? ' (' + badgeLabel + ')' : '')) + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '"><span class="nav-ico">' + n.icon + '</span><span class="nav-lbl">' + n.label + '</span>' + (n.badge > 0 ? '<span class="nav-badge">' + badgeLabel + '</span>' : '') + '</button>').join('') + '</nav>' +
               '</div>' +
               sbFooter +
             '</aside>' +
             '<main>' + renderSurface() + '</main>' +
             renderRight() +
           '</div>' +
-          '<nav class="mobile-bottom-nav">' + mobNavs.map((n) => '<button type="button" class="mob-tab ' + (surf === n.id ? 'active' : '') + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '">' + n.icon + '<span>' + n.label.split(' ')[0] + '</span></button>').join('') + '</nav>';
+          '<nav class="mobile-bottom-nav">' + mobNavs.map((n) => '<button type="button" style="position:relative;" class="mob-tab ' + (surf === n.id ? 'active' : '') + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '">' + n.icon + (n.badge > 0 ? '<span class="nav-badge" style="position:absolute;top:0;right:4px;min-width:15px;height:15px;font-size:9px;padding:0 3px;">' + badgeLabel + '</span>' : '') + '<span>' + (n.id === 'notifications' ? 'Alerts' : n.label.split(' ')[0]) + '</span></button>').join('') + '</nav>';
 
         if (surf === 'radar') {
           bindAntiPaste();
@@ -1670,6 +1745,31 @@ export function renderWebDashboardHtml(
           render();
         }),
         clearSearch: () => { dirQuery = ''; dirResults = null; render(); },
+        setNotifFilter: (f) => { notifFilter = f; render(); },
+        markNotifRead: act(async (notificationId) => {
+          await api('POST', '/api/notifications/read', { notificationId });
+          await sync();
+        }),
+        markAllNotifsRead: act(async () => {
+          await api('POST', '/api/notifications/read', {});
+          await sync('All notifications marked read');
+        }),
+        clearReadNotifs: act(async () => {
+          await api('POST', '/api/notifications/clear', {});
+          await sync('Cleared read notifications');
+        }),
+        openNotif: act(async (notificationId, actionKind, targetVal) => {
+          await api('POST', '/api/notifications/read', { notificationId });
+          if (actionKind === 'pod' && targetVal) {
+            await api('POST', '/api/pod/join', { podId: targetVal });
+            await sync('Joined pod');
+          } else if (actionKind === 'profile' && targetVal) {
+            await window.flareApp.openProfile(targetVal);
+          } else {
+            await api('POST', '/api/navigate', { surfaceId: targetVal || 'radar' });
+            await sync();
+          }
+        }),
       };
 
       render();
@@ -1750,6 +1850,18 @@ class ZeroMockMemoryBackend {
   public orbits = new Map<string, { userAId: string; userBId: string; tier: 'INNER' | 'OUTER'; collisions: number; nomA: boolean; nomB: boolean }>();
   public beacons = new Map<string, Record<string, unknown>>();
   public venues = new Map<string, { venueId: string; orgId: string; ownerUserId: string; venueName: string; metroCode: string; category: string; addressLine: string; perkSummary: string; spatialCellId: string; cpaBidCents: number; dailyBudgetCents: number; dailySpentCents: number; totalCheckins: number; fraudBlockedCount: number }>();
+  public notifications: Array<{
+    notificationId: string;
+    recipientUserId: string;
+    actorUserId: string | null;
+    kind: NotificationKind;
+    title: string;
+    body: string;
+    targetSurface: ConsumerSurfaceId;
+    targetPodId: string | null;
+    isRead: boolean;
+    createdAtUnixMs: number;
+  }> = [];
 }
 
 function readJsonBody(req: IncomingMessage, maxBytes = 6 * 1024 * 1024): Promise<Record<string, unknown>> {
@@ -1837,6 +1949,63 @@ export function createFlareWebServer(
   const skipPg = options?.disablePostgres === true || (process.env['NODE_ENV'] === 'test' && !process.env['FORCE_PG_WEB_TEST']);
   const db = new WebPostgresPersistence(skipPg ? 'postgres://invalid:invalid@127.0.0.1:1/disabled' : options?.databaseUrl);
   const mem = new ZeroMockMemoryBackend();
+
+  function pushMemNotification(input: {
+    recipientUserId: string;
+    actorUserId: string | null;
+    kind: NotificationKind;
+    title: string;
+    body: string;
+    targetSurface: ConsumerSurfaceId;
+    targetPodId?: string | null;
+  }): void {
+    mem.notifications.unshift({
+      notificationId: `ntf_${randomBytes(5).toString('hex')}`,
+      recipientUserId: input.recipientUserId,
+      actorUserId: input.actorUserId,
+      kind: input.kind,
+      title: input.title.slice(0, 140),
+      body: input.body.slice(0, 320),
+      targetSurface: input.targetSurface,
+      targetPodId: input.targetPodId ?? null,
+      isRead: false,
+      createdAtUnixMs: Date.now(),
+    });
+  }
+
+  function buildMemNotificationsView(userId: string): {
+    readonly unreadCount: number;
+    readonly items: readonly UserNotificationItem[];
+  } {
+    const now = Date.now();
+    const userItems = mem.notifications.filter((n) => n.recipientUserId === userId);
+    const unreadCount = userItems.filter((n) => !n.isRead).length;
+    const items: UserNotificationItem[] = userItems.slice(0, 50).map((n) => {
+      const actor = n.actorUserId ? mem.usersById.get(n.actorUserId) : undefined;
+      const diffSec = Math.max(0, Math.floor((now - n.createdAtUnixMs) / 1000));
+      const createdLabel =
+        diffSec < 60
+          ? 'Just now'
+          : diffSec < 3600
+            ? `${Math.floor(diffSec / 60)}m ago`
+            : `${Math.floor(diffSec / 3600)}h ago`;
+      return {
+        notificationId: n.notificationId,
+        kind: n.kind,
+        title: n.title,
+        body: n.body,
+        actorHandle: actor?.handle ?? null,
+        actorDisplayName: actor?.displayName ?? null,
+        actorAvatarDataUrl: actor?.profile.avatarDataUrl ?? null,
+        targetSurface: n.targetSurface,
+        targetPodId: n.targetPodId,
+        isRead: n.isRead,
+        createdAtUnixMs: n.createdAtUnixMs,
+        createdLabel,
+      };
+    });
+    return { unreadCount, items };
+  }
 
   function buildMemProfileView(
     viewer: MemUser,
@@ -2051,9 +2220,9 @@ export function createFlareWebServer(
       const rawToken = extractBearerToken(req);
       const clientIp = (typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0]?.trim() : req.socket.remoteAddress) || '127.0.0.1';
 
-      // DDoS & Brute-force Rate Limit Defense
+      // DDoS & Brute-force Rate Limit Defense (Separate Auth vs General API Buckets)
       const isAuthRoute = url.startsWith('/api/auth/');
-      const rateLimit = checkWebRateLimit(clientIp, isAuthRoute ? 40 : 400, 60000);
+      const rateLimit = checkWebRateLimit(`${isAuthRoute ? 'auth' : 'api'}:${clientIp}`, isAuthRoute ? 40 : 400, 60000);
       res.setHeader('x-ratelimit-limit', isAuthRoute ? '40' : '400');
       res.setHeader('x-ratelimit-remaining', String(rateLimit.remaining));
       res.setHeader('x-ratelimit-reset', String(rateLimit.resetSec));
@@ -2211,6 +2380,7 @@ export function createFlareWebServer(
           authenticated: true, theme: ms.theme, activeSurface: ms.activeSurface,
           session: { userId: u.userId, handle: u.handle, displayName: u.displayName, avatarDataUrl: u.profile.avatarDataUrl, bioStatus: u.bioStatus, cityLabel: u.cityLabel, lat: u.lat, lng: u.lng, isVerifiedAdult: true, campusDomain: u.campusDomain, trustAura: 85, token: ms.token, tier: 'FREE' },
           profile: buildMemProfileView(u, u, ms.curiosityUnlocked),
+          notifications: buildMemNotificationsView(u.userId),
           nearbyUsers: Array.from(mem.usersById.values()).filter((p) => p.userId !== u.userId).map((p) => ({ userId: p.userId, handle: p.handle, displayName: p.displayName, avatarDataUrl: p.profile.avatarDataUrl, headline: p.profile.headline, workplace: p.profile.workplace, education: p.profile.education, bioStatus: p.bioStatus, cityLabel: p.cityLabel, campusDomain: p.campusDomain, distanceMiles: 0.2 })),
           openPods: Array.from(mem.pods.values()).map((p) => ({ podId: p.podId, title: p.title, quorumLocked: p.quorumLocked, remainingSeconds: Math.max(0, Math.round((p.expiresAtMs - Date.now()) / 1000)), memberCount: p.members.length })),
           radar: {
@@ -2294,6 +2464,16 @@ export function createFlareWebServer(
           }
         }
         if (url === '/api/partner/checkin') return sendJson(res, 200, await db.checkinAtPartnerVenue(sess, String(body['venueId'] ?? ''), Number(body['timeDeltaMs'] ?? 1500)));
+        if (req.method === 'GET' && url === '/api/notifications') {
+          return sendJson(res, 200, await db.listNotifications(sess));
+        }
+        if (req.method === 'POST' && url === '/api/notifications/read') {
+          const nid = typeof body['notificationId'] === 'string' ? body['notificationId'] : undefined;
+          return sendJson(res, 200, await db.markNotificationsRead(sess, nid));
+        }
+        if (req.method === 'POST' && url === '/api/notifications/clear') {
+          return sendJson(res, 200, await db.clearNotifications(sess, Boolean(body['all'])));
+        }
         if (req.method === 'GET' && url === '/api/profile/me') {
           return sendJson(res, 200, await db.getUserProfileByHandle(sess, sess.user.handle));
         }
@@ -2406,7 +2586,21 @@ export function createFlareWebServer(
       if (url === '/api/pod/join') {
         const podId = String(body['podId'] ?? ''), pod = mem.pods.get(podId);
         if (!pod) return sendJson(res, 404, { error: 'This pod has ended or is no longer available.' });
-        if (!pod.members.includes(u.userId)) pod.members.push(u.userId);
+        const wasMember = pod.members.includes(u.userId);
+        if (!wasMember) {
+          pod.members.push(u.userId);
+          if (pod.hostUserId && pod.hostUserId !== u.userId) {
+            pushMemNotification({
+              recipientUserId: pod.hostUserId,
+              actorUserId: u.userId,
+              kind: 'pod_join',
+              title: 'New member joined your pod',
+              body: `${u.displayName} (@${u.handle}) joined "${pod.title}".`,
+              targetSurface: 'pod-room',
+              targetPodId: podId,
+            });
+          }
+        }
         ms.activePodId = podId; ms.activeSurface = 'pod-room';
         return sendJson(res, 200, { podId });
       }
@@ -2416,13 +2610,41 @@ export function createFlareWebServer(
         const out = router.triggerQuorumResonanceLock(podId);
         if (!pod.quorumLocked) { pod.quorumLocked = true; pod.expiresAtMs += 900_000; }
         pod.lastHex = out.wireHexPreview;
+        for (const memberId of pod.members) {
+          if (memberId !== u.userId) {
+            pushMemNotification({
+              recipientUserId: memberId,
+              actorUserId: u.userId,
+              kind: 'pod_quorum',
+              title: 'Pod extended +15m',
+              body: `${u.displayName} activated a +15 minute extension for your live pod.`,
+              targetSurface: 'pod-room',
+              targetPodId: podId,
+            });
+          }
+        }
         return sendJson(res, 200, { locked: true, remainingSeconds: Math.round((pod.expiresAtMs - Date.now()) / 1000), wireHexPreview: out.wireHexPreview });
       }
       if (url === '/api/pod/message') {
-        const pod = mem.pods.get(String(body['podId'] || ms.activePodId || ''));
+        const podId = String(body['podId'] || ms.activePodId || '');
+        const pod = mem.pods.get(podId);
         if (!pod) return sendJson(res, 404, { error: 'Join an active pod before sending a message.' });
         const messageId = `msg_${randomBytes(4).toString('hex')}`;
-        pod.messages.push({ messageId, senderUserId: u.userId, senderName: u.displayName, text: String(body['text'] ?? '').trim(), sentAtLabel: 'Now' });
+        const cleanMsg = String(body['text'] ?? '').trim();
+        pod.messages.push({ messageId, senderUserId: u.userId, senderName: u.displayName, text: cleanMsg, sentAtLabel: 'Now' });
+        for (const memberId of pod.members) {
+          if (memberId !== u.userId) {
+            pushMemNotification({
+              recipientUserId: memberId,
+              actorUserId: u.userId,
+              kind: 'pod_message',
+              title: `Message from ${u.displayName}`,
+              body: cleanMsg.slice(0, 110),
+              targetSurface: 'pod-room',
+              targetPodId: podId,
+            });
+          }
+        }
         return sendJson(res, 200, { messageId });
       }
       if (url === '/api/pod/resonate') {
@@ -2433,6 +2655,23 @@ export function createFlareWebServer(
         if (isMutualSpark) {
           const [aId, bId] = [u.userId, targetId].sort() as [string, string];
           mem.orbits.set(`${aId}:${bId}`, { userAId: aId, userBId: bId, tier: 'OUTER', collisions: 1, nomA: false, nomB: false });
+          const targetUser = mem.usersById.get(targetId);
+          pushMemNotification({
+            recipientUserId: targetId,
+            actorUserId: u.userId,
+            kind: 'mutual_spark',
+            title: 'Mutual Spark Matched!',
+            body: `You and ${u.displayName} sparked mutually and joined each other's Close Circle.`,
+            targetSurface: 'orbits',
+          });
+          pushMemNotification({
+            recipientUserId: u.userId,
+            actorUserId: targetId,
+            kind: 'mutual_spark',
+            title: 'Mutual Spark Matched!',
+            body: `You and ${targetUser?.displayName ?? 'Member'} sparked mutually and joined each other's Close Circle.`,
+            targetSurface: 'orbits',
+          });
         }
         return sendJson(res, 200, { isMutualSpark });
       }
@@ -2442,11 +2681,43 @@ export function createFlareWebServer(
         const offsetSec = Number(body['myOffsetSec'] ?? 0);
         mem.musicChecks.set(u.userId, { userId: u.userId, displayName: u.displayName, trackTitle, isrc, offsetSec });
         const matchedListeners = Array.from(mem.musicChecks.values()).filter((m) => m.userId !== u.userId && m.isrc === isrc && Math.abs(m.offsetSec - offsetSec) <= 5.0).map((m) => ({ userId: m.userId, displayName: m.displayName, offsetSec: m.offsetSec, deltaSec: Math.abs(m.offsetSec - offsetSec) }));
+        if (matchedListeners.length > 0) {
+          const musicPodId = `pod_music_${isrc.toLowerCase().slice(0, 12)}`;
+          if (!mem.pods.has(musicPodId)) {
+            mem.pods.set(musicPodId, { podId: musicPodId, title: `Music Twin Pod: ${trackTitle || isrc}`, hostUserId: u.userId, quorumLocked: false, expiresAtMs: Date.now() + 2700_000, lastHex: '', members: [u.userId], messages: [], ballots: new Set() });
+          }
+          for (const m of matchedListeners) {
+            pushMemNotification({
+              recipientUserId: m.userId,
+              actorUserId: u.userId,
+              kind: 'music_sync',
+              title: 'Music Sync Match!',
+              body: `${u.displayName} is listening to "${trackTitle || isrc}" within 5 seconds of you.`,
+              targetSurface: 'pod-room',
+              targetPodId: musicPodId,
+            });
+          }
+        }
         return sendJson(res, 200, { isSynced: matchedListeners.length > 0, matchedListeners });
       }
       if (url === '/api/showdown/create') {
         const showdownId = `shd_${randomBytes(4).toString('hex')}`;
-        mem.showdown = { showdownId, metroCode: String(body['metroCode'] ?? 'DAC'), promptText: String(body['promptText'] ?? ''), choiceALabel: String(body['choiceALabel'] ?? ''), choiceBLabel: String(body['choiceBLabel'] ?? ''), votesA: 0, votesB: 0, votesByUser: new Map() };
+        const promptText = String(body['promptText'] ?? '');
+        const choiceALabel = String(body['choiceALabel'] ?? '');
+        const choiceBLabel = String(body['choiceBLabel'] ?? '');
+        mem.showdown = { showdownId, metroCode: String(body['metroCode'] ?? 'DAC'), promptText, choiceALabel, choiceBLabel, votesA: 0, votesB: 0, votesByUser: new Map() };
+        for (const targetU of mem.usersById.values()) {
+          if (targetU.userId !== u.userId) {
+            pushMemNotification({
+              recipientUserId: targetU.userId,
+              actorUserId: u.userId,
+              kind: 'showdown_live',
+              title: 'New 9:09 City Poll is live',
+              body: `${promptText} (${choiceALabel} vs ${choiceBLabel})`,
+              targetSurface: 'showdown',
+            });
+          }
+        }
         return sendJson(res, 200, { showdownId });
       }
       if (url === '/api/showdown/vote') {
@@ -2496,16 +2767,48 @@ export function createFlareWebServer(
       if (url === '/api/orbits/nominate') {
         const peerId = String(body['peerId'] ?? ''), edge = mem.orbits.get([u.userId, peerId].sort().join(':'));
         if (!edge) return sendJson(res, 404, { error: 'Connection not found in your Close Circle.' });
+        const prevTier = edge.tier;
         if (edge.userAId === u.userId) edge.nomA = true; else edge.nomB = true;
         if (edge.nomA && edge.nomB) edge.tier = 'INNER';
-        return sendJson(res, 200, { peerId, displayName: mem.usersById.get(peerId)?.displayName ?? 'Friend', tier: edge.tier });
+        const peerUser = mem.usersById.get(peerId);
+        if (edge.tier === 'INNER' && prevTier !== 'INNER') {
+          pushMemNotification({
+            recipientUserId: peerId,
+            actorUserId: u.userId,
+            kind: 'inner_circle',
+            title: 'Welcome to Close 15!',
+            body: `You and ${u.displayName} mutually promoted each other to Close 15.`,
+            targetSurface: 'orbits',
+          });
+          pushMemNotification({
+            recipientUserId: u.userId,
+            actorUserId: peerId,
+            kind: 'inner_circle',
+            title: 'Welcome to Close 15!',
+            body: `You and ${peerUser?.displayName ?? 'Friend'} mutually promoted each other to Close 15.`,
+            targetSurface: 'orbits',
+          });
+        }
+        return sendJson(res, 200, { peerId, displayName: peerUser?.displayName ?? 'Friend', tier: edge.tier });
       }
       if (url === '/api/orbits/open-door') {
         const peerId = String(body['peerId'] ?? ''), pu = mem.usersById.get(peerId), epochSlot = deriveEpochSlot(Date.now(), 900);
         const blindTokenHex = computeBlindPairToken(WEB_BLIND_PAIR_KEY, epochSlot, u.userId, peerId, 'fh3:r8:0:0', 'OPEN_DOOR');
         const fv = Array.from(mem.venues.values())[0];
-        const beacon = { peerName: pu?.displayName ?? 'Friend', intent: String(body['intent'] ?? 'Coffee'), epochSlot, blindTokenHex, midpointVenueName: fv?.venueName ?? 'Halfway Meetup Point', midpointAddress: fv?.addressLine ?? u.cityLabel, midpointPerk: fv?.perkSummary ?? '15% off', myTravelMinutes: 6 };
+        const intentLabel = String(body['intent'] ?? 'Coffee');
+        const midVenue = fv?.venueName ?? 'Halfway Meetup Point';
+        const beacon = { peerName: pu?.displayName ?? 'Friend', intent: intentLabel, epochSlot, blindTokenHex, midpointVenueName: midVenue, midpointAddress: fv?.addressLine ?? u.cityLabel, midpointPerk: fv?.perkSummary ?? '15% off', myTravelMinutes: 6 };
         mem.beacons.set(u.userId, beacon);
+        if (pu) {
+          pushMemNotification({
+            recipientUserId: peerId,
+            actorUserId: u.userId,
+            kind: 'open_door',
+            title: 'Meet Halfway Invite',
+            body: `${u.displayName} suggested meeting halfway at ${midVenue} (${intentLabel}).`,
+            targetSurface: 'orbits',
+          });
+        }
         return sendJson(res, 200, beacon);
       }
       if (url === '/api/orbits/alibi') return sendJson(res, 200, router.triggerInteractiveAlibiCall(body['persona'] === 'MOM' || body['persona'] === 'TEAM_LEAD' ? body['persona'] : 'ROOMMATE'));
@@ -2599,6 +2902,25 @@ export function createFlareWebServer(
             tier: 'FREE',
           },
         });
+      }
+      if (req.method === 'GET' && url === '/api/notifications') {
+        return sendJson(res, 200, buildMemNotificationsView(u.userId));
+      }
+      if (req.method === 'POST' && url === '/api/notifications/read') {
+        const targetNid = typeof body['notificationId'] === 'string' ? body['notificationId'].trim() : '';
+        for (const item of mem.notifications) {
+          if (item.recipientUserId === u.userId && (!targetNid || item.notificationId === targetNid)) {
+            item.isRead = true;
+          }
+        }
+        return sendJson(res, 200, { unreadCount: buildMemNotificationsView(u.userId).unreadCount });
+      }
+      if (req.method === 'POST' && url === '/api/notifications/clear') {
+        const clearAll = Boolean(body['all']);
+        mem.notifications = mem.notifications.filter(
+          (item) => item.recipientUserId !== u.userId || (!clearAll && !item.isRead),
+        );
+        return sendJson(res, 200, { unreadCount: buildMemNotificationsView(u.userId).unreadCount });
       }
       return sendJson(res, 404, { error: 'Page or action not found.' });
     } catch (err) {

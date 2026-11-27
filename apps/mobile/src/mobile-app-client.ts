@@ -118,11 +118,21 @@ export interface MobileCapsule {
   readonly createdAtUnixMs: number;
 }
 
+export interface MobileNotificationItem {
+  readonly notificationId: string;
+  readonly recipientUserId: string;
+  readonly kind: 'mutual_spark' | 'pod_join' | 'open_door' | 'inner_circle' | 'music_sync';
+  readonly title: string;
+  readonly body: string;
+  readonly isRead: boolean;
+  readonly createdAtUnixMs: number;
+}
+
 export class MobileAppClientEngine {
   private themeMode: ThemeMode;
   private currentUser: MobileUserAccount | null = null;
   private authToken: string | null = null;
-  private currentSurface: 'radar' | 'pod' | 'sync' | 'showdown' | 'vault' | 'orbits' | 'cafes' | 'profile' = 'radar';
+  private currentSurface: 'radar' | 'notifications' | 'pod' | 'sync' | 'showdown' | 'vault' | 'orbits' | 'cafes' | 'profile' = 'radar';
   private curiosityUnlocked = false;
   private campusFilterActive = false;
 
@@ -142,6 +152,7 @@ export class MobileAppClientEngine {
   private capsules: MobileCapsule[] = [];
   private podMembers = new Map<string, string[]>();
   private resonateBallots = new Set<string>();
+  private notifications: MobileNotificationItem[] = [];
 
   // Integrated native controllers
   public readonly radarController: MobileSkiaRadarController;
@@ -503,7 +514,49 @@ export class MobileAppClientEngine {
     if (targetUserId === this.currentUser.userId) throw new Error('Select another pod member to spark with.');
     this.resonateBallots.add(`${this.currentUser.userId}->${targetUserId}`);
     const isMutual = this.resonateBallots.has(`${targetUserId}->${this.currentUser.userId}`);
+    if (isMutual) {
+      const now = Date.now();
+      this.notifications.unshift(
+        {
+          notificationId: `ntf_${randomBytes(5).toString('hex')}`,
+          recipientUserId: targetUserId,
+          kind: 'mutual_spark',
+          title: 'Mutual Spark Matched!',
+          body: `You and ${this.currentUser.displayName} sparked mutually.`,
+          isRead: false,
+          createdAtUnixMs: now,
+        },
+        {
+          notificationId: `ntf_${randomBytes(5).toString('hex')}`,
+          recipientUserId: this.currentUser.userId,
+          kind: 'mutual_spark',
+          title: 'Mutual Spark Matched!',
+          body: 'New Mutual Spark added to your Close Circle.',
+          isRead: false,
+          createdAtUnixMs: now,
+        },
+      );
+    }
     return { isMutualSpark: isMutual };
+  }
+
+  public getNotifications(): { unreadCount: number; items: readonly MobileNotificationItem[] } {
+    if (!this.currentUser) return { unreadCount: 0, items: [] };
+    const items = this.notifications.filter((n) => n.recipientUserId === this.currentUser!.userId);
+    return {
+      unreadCount: items.filter((n) => !n.isRead).length,
+      items,
+    };
+  }
+
+  public markNotificationsRead(notificationId?: string): { unreadCount: number } {
+    if (!this.currentUser) return { unreadCount: 0 };
+    this.notifications = this.notifications.map((n) =>
+      n.recipientUserId === this.currentUser!.userId && (!notificationId || n.notificationId === notificationId)
+        ? { ...n, isRead: true }
+        : n,
+    );
+    return { unreadCount: this.getNotifications().unreadCount };
   }
 
   // ── DYNAMIC ISLAND & APP CLIP INTEGRATION ──

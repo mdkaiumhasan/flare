@@ -271,4 +271,5 @@ test('11.4 apps/mobile: Unified Client Engine (Flame Logo, Day-First Theme, Gmai
   assert.equal(myView.isOwnProfile, true);
   assert.equal(myView.phone, '+8801711111111');
   assert.equal(myView.postCount, 1);
+  assert.equal(app.getNotifications().unreadCount, 0);
 });

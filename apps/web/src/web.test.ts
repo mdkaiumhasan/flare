@@ -33,15 +33,18 @@ test('11.1 apps/web: Zero-Mock Clean Slate, WCAG Day/Night parity, Lucide/Phosph
   router.toggleTheme();
   assert.equal(router.getTheme(), 'night');
 
-  // Strict canonical @flare/ui-tokens SVG icon binding across all 8 routes (0 emojis)
+  // Strict canonical @flare/ui-tokens SVG icon binding across all 9 routes (0 emojis)
   const navItems = router.getResolvedNavigation();
-  assert.equal(navItems.length, 8);
+  assert.equal(navItems.length, 9);
   const activeRadarNav = navItems.find((n) => n.id === 'radar');
   assert.ok(activeRadarNav);
   assert.equal(activeRadarNav.iconPlan.library, 'phosphor');
   const inactivePodNav = navItems.find((n) => n.id === 'pod-room');
   assert.ok(inactivePodNav);
   assert.equal(inactivePodNav.iconPlan.library, 'lucide');
+  const notifNav = navItems.find((n) => n.id === 'notifications');
+  assert.ok(notifNav);
+  assert.equal(notifNav.iconName, 'cosmic-glitch');
   const profileNav = navItems.find((n) => n.id === 'profile');
   assert.ok(profileNav);
   assert.equal(profileNav.iconName, 'human-attested-shield');
@@ -271,8 +274,20 @@ test('11.2 apps/web live HTTP server: Real Two-User E2E Flow (Auth, Real Audio V
     // Double-Blind Resonate: User 1 votes first (no unilateral leak!), User 2 votes back -> Mutual Spark!
     const res1 = await api('POST', '/api/pod/resonate', token1, { podId, targetUserId: user2Id });
     assert.equal(res1.data['isMutualSpark'], false);
+    // Verify ZERO unilateral Spark notification leaked to User 2 before mutual match!
+    const notifBeforeMatch = await api('GET', '/api/notifications', token2);
+    const itemsBefore = notifBeforeMatch.data['items'] as Array<Record<string, unknown>>;
+    assert.equal(itemsBefore.some((n) => n['kind'] === 'mutual_spark'), false);
+
     const res2 = await api('POST', '/api/pod/resonate', token2, { podId, targetUserId: user1Id });
     assert.equal(res2.data['isMutualSpark'], true);
+    // Now BOTH users have Mutual Spark notifications!
+    const notifAfterMatch2 = await api('GET', '/api/notifications', token2);
+    assert.ok(Number(notifAfterMatch2.data['unreadCount']) >= 1);
+    assert.equal(
+      (notifAfterMatch2.data['items'] as Array<Record<string, unknown>>).some((n) => n['kind'] === 'mutual_spark'),
+      true,
+    );
 
     // 5. Real Two-User Music Sync within +-5.0s
     const sync1 = await api('POST', '/api/sync/evaluate', token1, {
@@ -455,6 +470,20 @@ test('11.2 apps/web live HTTP server: Real Two-User E2E Flow (Auth, Real Audio V
     const foundList = searchRes.data['results'] as Array<Record<string, unknown>>;
     assert.equal(foundList.length, 1);
     assert.equal(foundList[0]?.['handle'], 'rifat');
+
+    // 11. Notification Center: Unread Badges, Open Door / Pod Alerts, Mark All Read & Clear Read
+    const notifsUser1 = await api('GET', '/api/notifications', token1);
+    assert.equal(notifsUser1.status, 200);
+    assert.ok(Number(notifsUser1.data['unreadCount']) >= 3); // pod_join, pod_message, mutual_spark, music_sync, inner_circle!
+
+    const markAll = await api('POST', '/api/notifications/read', token1, {});
+    assert.equal(markAll.status, 200);
+    assert.equal(markAll.data['unreadCount'], 0);
+
+    const clearRead = await api('POST', '/api/notifications/clear', token1, {});
+    assert.equal(clearRead.status, 200);
+    const afterClear = await api('GET', '/api/notifications', token1);
+    assert.equal((afterClear.data['items'] as unknown[]).length, 0);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

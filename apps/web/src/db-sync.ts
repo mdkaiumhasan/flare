@@ -40,10 +40,12 @@ import {
 import { WEB_BLIND_PAIR_KEY, WEB_KMS_MASTER_KEY } from './router.js';
 import type {
   ConsumerSurfaceId,
+  NotificationKind,
   ProfileGender,
   ProfileRelationshipStatus,
   ProfileUpdateInput,
   ProfileVisibility,
+  UserNotificationItem,
   UserProfileView,
   WebSessionState,
 } from './types.js';
@@ -161,6 +163,20 @@ export class WebPostgresPersistence {
           show_contact_info     BOOLEAN NOT NULL DEFAULT FALSE,
           updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        CREATE TABLE IF NOT EXISTS core.user_notifications (
+          notification_id   TEXT PRIMARY KEY,
+          recipient_user_id UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          actor_user_id     UUID REFERENCES core.users(user_id) ON DELETE SET NULL,
+          kind              TEXT NOT NULL,
+          title             TEXT NOT NULL,
+          body              TEXT NOT NULL,
+          target_surface    TEXT NOT NULL DEFAULT 'radar',
+          target_pod_id     TEXT,
+          is_read           BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_notifications_recipient_unread
+          ON core.user_notifications (recipient_user_id, is_read, created_at DESC);
       `);
       this.isConnected = true;
       return true;
@@ -558,12 +574,14 @@ export class WebPostgresPersistence {
   public async joinPod(sess: AuthenticatedSessionRecord, podId: string) {
     if (!this.pool) throw new Error('Service is temporarily unavailable.');
     const podCheck = await this.pool.query(
-      `SELECT pod_id, title FROM core.active_pod_rooms WHERE pod_id = $1 AND expires_at > NOW()`,
+      `SELECT pod_id, title, host_user_id FROM core.active_pod_rooms WHERE pod_id = $1 AND expires_at > NOW()`,
       [podId],
     );
     if (podCheck.rowCount === 0) {
       throw new Error('This pod has ended or is no longer available.');
     }
+    const podTitle = String(podCheck.rows[0]?.title ?? 'Live Pod');
+    const hostUserId = podCheck.rows[0]?.host_user_id ? String(podCheck.rows[0].host_user_id) : null;
     const countCheck = await this.pool.query(
       `SELECT COUNT(*)::int AS cnt FROM core.pod_participants WHERE pod_id = $1`,
       [podId],
@@ -572,7 +590,8 @@ export class WebPostgresPersistence {
       `SELECT 1 FROM core.pod_participants WHERE pod_id = $1 AND user_id = $2`,
       [podId, sess.user.userId],
     );
-    if (memberCheck.rowCount === 0 && Number(countCheck.rows[0]?.cnt ?? 0) >= 6) {
+    const wasAlreadyMember = (memberCheck.rowCount ?? 0) > 0;
+    if (!wasAlreadyMember && Number(countCheck.rows[0]?.cnt ?? 0) >= 6) {
       throw new Error('This pod is full (6/6). Try another nearby pod.');
     }
 
@@ -586,6 +605,17 @@ export class WebPostgresPersistence {
        WHERE pod_id = $1`,
       [podId],
     );
+    if (!wasAlreadyMember && hostUserId && hostUserId !== sess.user.userId) {
+      await this.emitNotification({
+        recipientUserId: hostUserId,
+        actorUserId: sess.user.userId,
+        kind: 'pod_join',
+        title: 'New member joined your pod',
+        body: `${sess.user.displayName} (@${sess.user.handle}) joined "${podTitle}".`,
+        targetSurface: 'pod-room',
+        targetPodId: podId,
+      });
+    }
     await this.updateSessionPrefs(sess.user.token, {
       activePodId: podId,
       activeSurface: 'pod-room',
@@ -617,6 +647,21 @@ export class WebPostgresPersistence {
       [podId, wireHex],
     );
     if (res.rowCount === 0) throw new Error('This pod is no longer active.');
+    const peersRes = await this.pool.query(
+      `SELECT user_id FROM core.pod_participants WHERE pod_id = $1 AND user_id <> $2`,
+      [podId, sess.user.userId],
+    );
+    for (const pr of peersRes.rows) {
+      await this.emitNotification({
+        recipientUserId: String(pr.user_id),
+        actorUserId: sess.user.userId,
+        kind: 'pod_quorum',
+        title: 'Pod extended +15m',
+        body: `${sess.user.displayName} activated a +15 minute extension for your live pod.`,
+        targetSurface: 'pod-room',
+        targetPodId: podId,
+      });
+    }
     return {
       locked: Boolean(res.rows[0].quorum_locked),
       remainingSeconds: Math.max(0, Number(res.rows[0].rem_sec)),
@@ -639,6 +684,21 @@ export class WebPostgresPersistence {
        VALUES ($1,$2,$3,$4,'Member',$5,TRUE)`,
       [messageId, podId, sess.user.userId, sess.user.displayName, clean],
     );
+    const peersRes = await this.pool.query(
+      `SELECT user_id FROM core.pod_participants WHERE pod_id = $1 AND user_id <> $2`,
+      [podId, sess.user.userId],
+    );
+    for (const pr of peersRes.rows) {
+      await this.emitNotification({
+        recipientUserId: String(pr.user_id),
+        actorUserId: sess.user.userId,
+        kind: 'pod_message',
+        title: `Message from ${sess.user.displayName}`,
+        body: clean.slice(0, 110),
+        targetSurface: 'pod-room',
+        targetPodId: podId,
+      });
+    }
     return { messageId };
   }
 
@@ -688,6 +748,29 @@ export class WebPostgresPersistence {
         }
       }
       await client.query('COMMIT');
+      if (isMutualSpark) {
+        const peerNameRes = await this.pool.query(
+          `SELECT display_name FROM core.users WHERE user_id = $1`,
+          [targetUserId],
+        );
+        const peerName = String(peerNameRes.rows[0]?.display_name ?? 'Member');
+        await this.emitNotification({
+          recipientUserId: targetUserId,
+          actorUserId: sess.user.userId,
+          kind: 'mutual_spark',
+          title: 'Mutual Spark Matched!',
+          body: `You and ${sess.user.displayName} sparked mutually and joined each other's Close Circle.`,
+          targetSurface: 'orbits',
+        });
+        await this.emitNotification({
+          recipientUserId: sess.user.userId,
+          actorUserId: targetUserId,
+          kind: 'mutual_spark',
+          title: 'Mutual Spark Matched!',
+          body: `You and ${peerName} sparked mutually and joined each other's Close Circle.`,
+          targetSurface: 'orbits',
+        });
+      }
       return { isMutualSpark };
     } catch (err) {
       await client.query('ROLLBACK');
@@ -748,6 +831,17 @@ export class WebPostgresPersistence {
          ON CONFLICT (pod_id) DO UPDATE SET expires_at = GREATEST(core.active_pod_rooms.expires_at, NOW() + INTERVAL '30 minutes')`,
         [sharedMusicPodId, `Music Twin Pod: ${cleanTitle || normIsrc}`, cell.cellId, sess.user.userId],
       );
+      for (const m of matchesRes.rows) {
+        await this.emitNotification({
+          recipientUserId: String(m.user_id),
+          actorUserId: sess.user.userId,
+          kind: 'music_sync',
+          title: 'Music Sync Match!',
+          body: `${sess.user.displayName} is listening to "${cleanTitle || normIsrc}" within 5 seconds of you.`,
+          targetSurface: 'pod-room',
+          targetPodId: sharedMusicPodId,
+        });
+      }
     }
 
     return {
@@ -788,6 +882,19 @@ export class WebPostgresPersistence {
        VALUES ($1,$2,$3,$4,$5,0,0,1.0,TRUE,NOW(),NOW() + INTERVAL '12 hours')`,
       [showdownId, input.metroCode.trim().toUpperCase() || 'ATX', prompt, optA, optB],
     );
+    const allUsersRes = await this.pool.query(
+      `SELECT user_id FROM core.users WHERE is_crypto_shredded = FALSE LIMIT 100`,
+    );
+    for (const u of allUsersRes.rows) {
+      await this.emitNotification({
+        recipientUserId: String(u.user_id),
+        actorUserId: null,
+        kind: 'showdown_live',
+        title: 'New 9:09 City Poll is live',
+        body: `${prompt} (${optA} vs ${optB})`,
+        targetSurface: 'showdown',
+      });
+    }
     return { showdownId };
   }
 
@@ -1077,9 +1184,28 @@ export class WebPostgresPersistence {
       `SELECT display_name FROM core.users WHERE user_id = $1`,
       [peerUserId],
     );
+    const peerDisplayName = String(peerUser.rows[0]?.display_name ?? 'Friend');
+    if (nextTier === 1 && Number(c.orbit_tier) !== 1) {
+      await this.emitNotification({
+        recipientUserId: peerUserId,
+        actorUserId: sess.user.userId,
+        kind: 'inner_circle',
+        title: 'Welcome to Close 15!',
+        body: `You and ${sess.user.displayName} mutually promoted each other to Close 15.`,
+        targetSurface: 'orbits',
+      });
+      await this.emitNotification({
+        recipientUserId: sess.user.userId,
+        actorUserId: peerUserId,
+        kind: 'inner_circle',
+        title: 'Welcome to Close 15!',
+        body: `You and ${peerDisplayName} mutually promoted each other to Close 15.`,
+        targetSurface: 'orbits',
+      });
+    }
     return {
       peerId: peerUserId,
-      displayName: String(peerUser.rows[0]?.display_name ?? 'Friend'),
+      displayName: peerDisplayName,
       tier: nextTier === 1 ? 'INNER' : 'OUTER',
     };
   }
@@ -1156,6 +1282,15 @@ export class WebPostgresPersistence {
         myTravelMinutes,
       ],
     );
+
+    await this.emitNotification({
+      recipientUserId: peerUserId,
+      actorUserId: sess.user.userId,
+      kind: 'open_door',
+      title: 'Meet Halfway Invite',
+      body: `${sess.user.displayName} suggested meeting halfway at ${venueName} (${intent.trim() || 'Coffee / Walk'}).`,
+      targetSurface: 'orbits',
+    });
 
     return {
       peerName: String(peer.display_name),
@@ -1767,6 +1902,134 @@ export class WebPostgresPersistence {
     }));
   }
 
+  // ── 8C. SURFACE 9: REAL-TIME PRIVACY-SAFE NOTIFICATION ENGINE ──
+
+  public async emitNotification(input: {
+    recipientUserId: string;
+    actorUserId: string | null;
+    kind: NotificationKind;
+    title: string;
+    body: string;
+    targetSurface: ConsumerSurfaceId;
+    targetPodId?: string | null;
+  }): Promise<void> {
+    if (!this.pool) return;
+    const notificationId = `ntf_${randomBytes(6).toString('hex')}`;
+    await this.pool.query(
+      `INSERT INTO core.user_notifications
+       (notification_id, recipient_user_id, actor_user_id, kind, title, body, target_surface, target_pod_id, is_read)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,FALSE)`,
+      [
+        notificationId,
+        input.recipientUserId,
+        input.actorUserId,
+        input.kind,
+        input.title.slice(0, 140),
+        input.body.slice(0, 320),
+        input.targetSurface,
+        input.targetPodId ?? null,
+      ],
+    );
+  }
+
+  public async listNotifications(sess: AuthenticatedSessionRecord): Promise<{
+    readonly unreadCount: number;
+    readonly items: readonly UserNotificationItem[];
+  }> {
+    if (!this.pool) return { unreadCount: 0, items: [] };
+    const res = await this.pool.query(
+      `SELECT n.notification_id, n.kind, n.title, n.body, n.target_surface, n.target_pod_id,
+              n.is_read, EXTRACT(EPOCH FROM n.created_at)*1000 AS crt_ms,
+              u.display_name AS actor_name, a.handle AS actor_handle, pr.avatar_data_url AS actor_avatar
+       FROM core.user_notifications n
+       LEFT JOIN core.users u ON u.user_id = n.actor_user_id
+       LEFT JOIN core.web_accounts a ON a.user_id = n.actor_user_id
+       LEFT JOIN core.user_profiles pr ON pr.user_id = n.actor_user_id
+       WHERE n.recipient_user_id = $1
+       ORDER BY n.created_at DESC
+       LIMIT 50`,
+      [sess.user.userId],
+    );
+    const unreadRes = await this.pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM core.user_notifications WHERE recipient_user_id = $1 AND is_read = FALSE`,
+      [sess.user.userId],
+    );
+    const unreadCount = Number(unreadRes.rows[0]?.cnt ?? 0);
+    const now = Date.now();
+    const items: UserNotificationItem[] = res.rows.map((r) => {
+      const crtMs = Math.round(Number(r.crt_ms));
+      const diffSec = Math.max(0, Math.floor((now - crtMs) / 1000));
+      const createdLabel =
+        diffSec < 60
+          ? 'Just now'
+          : diffSec < 3600
+            ? `${Math.floor(diffSec / 60)}m ago`
+            : diffSec < 86400
+              ? `${Math.floor(diffSec / 3600)}h ago`
+              : `${Math.floor(diffSec / 86400)}d ago`;
+      return {
+        notificationId: String(r.notification_id),
+        kind: String(r.kind) as NotificationKind,
+        title: String(r.title),
+        body: String(r.body),
+        actorHandle: r.actor_handle ? String(r.actor_handle) : null,
+        actorDisplayName: r.actor_name ? String(r.actor_name) : null,
+        actorAvatarDataUrl: r.actor_avatar ? String(r.actor_avatar) : null,
+        targetSurface: String(r.target_surface) as ConsumerSurfaceId,
+        targetPodId: r.target_pod_id ? String(r.target_pod_id) : null,
+        isRead: Boolean(r.is_read),
+        createdAtUnixMs: crtMs,
+        createdLabel,
+      };
+    });
+    return { unreadCount, items };
+  }
+
+  public async markNotificationsRead(
+    sess: AuthenticatedSessionRecord,
+    notificationId?: string,
+  ): Promise<{ readonly unreadCount: number }> {
+    if (!this.pool) return { unreadCount: 0 };
+    if (notificationId && notificationId.trim()) {
+      await this.pool.query(
+        `UPDATE core.user_notifications SET is_read = TRUE WHERE recipient_user_id = $1 AND notification_id = $2`,
+        [sess.user.userId, notificationId.trim()],
+      );
+    } else {
+      await this.pool.query(
+        `UPDATE core.user_notifications SET is_read = TRUE WHERE recipient_user_id = $1 AND is_read = FALSE`,
+        [sess.user.userId],
+      );
+    }
+    const unreadRes = await this.pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM core.user_notifications WHERE recipient_user_id = $1 AND is_read = FALSE`,
+      [sess.user.userId],
+    );
+    return { unreadCount: Number(unreadRes.rows[0]?.cnt ?? 0) };
+  }
+
+  public async clearNotifications(
+    sess: AuthenticatedSessionRecord,
+    clearAll = false,
+  ): Promise<{ readonly unreadCount: number }> {
+    if (!this.pool) return { unreadCount: 0 };
+    if (clearAll) {
+      await this.pool.query(`DELETE FROM core.user_notifications WHERE recipient_user_id = $1`, [
+        sess.user.userId,
+      ]);
+    } else {
+      await this.pool.query(
+        `DELETE FROM core.user_notifications WHERE recipient_user_id = $1 AND is_read = TRUE`,
+        [sess.user.userId],
+      );
+    }
+    const unreadRes = await this.pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM core.user_notifications WHERE recipient_user_id = $1 AND is_read = FALSE`,
+      [sess.user.userId],
+    );
+    return { unreadCount: Number(unreadRes.rows[0]?.cnt ?? 0) };
+  }
+
   // ── 9. FULL REAL-TIME DATABASE SNAPSHOT FOR LOGGED-IN USER ──
 
   public async buildUserSnapshot(sess: AuthenticatedSessionRecord) {
@@ -2099,6 +2362,7 @@ export class WebPostgresPersistence {
     );
 
     const myProfile = await this.getUserProfileByHandle(sess, sess.user.handle);
+    const myNotifications = await this.listNotifications(sess);
 
     return {
       authenticated: true,
@@ -2106,6 +2370,7 @@ export class WebPostgresPersistence {
       activeSurface: sess.activeSurface,
       session: sess.user,
       profile: myProfile,
+      notifications: myNotifications,
       nearbyUsers,
       openPods: openPodsRes.rows.map((p) => ({
         podId: String(p.pod_id),

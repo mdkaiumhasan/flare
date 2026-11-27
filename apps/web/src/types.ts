@@ -11,13 +11,39 @@ import type {
 
 export type ConsumerSurfaceId =
   | 'radar'              // Surface 1: Spatial Radar, Live Feed & Mutual Curiosity Gate
-  | 'pod-room'           // Surface 2: 45m Ephemeral Campfire Pod, Binary Quorum Orb & Double-Blind Resonate
-  | 'soundtrack-sync'    // Surface 3: +-5s Soundtrack Synchronicity & Music Twin Pods
-  | 'showdown'           // Surface 4: 9:09 PM Cultural Showdown, Golden-Split & 60s App Clip Pass
-  | 'constellation'      // Surface 5: AES-256-GCM Constellation Memory Vault & 1-Click Crypto-Shred
-  | 'orbits'             // Surface 6: Concentric Orbits (15/150), Blind Open Door, Safe-Haven Midpoint & Alibi Call
-  | 'partner-portal'     // Surface 7: B2B Third-Place Partner Venue Exchange & Dual-Attestation Terminal
-  | 'profile';           // Surface 8: Sovereign Rich User Profile, Bio, Cover/Avatar, Work, Education & Public Directory
+  | 'notifications'      // Surface 2: Real-Time Privacy-Safe Notification Center & Unread Alerts
+  | 'pod-room'           // Surface 3: 45m Ephemeral Campfire Pod, Binary Quorum Orb & Double-Blind Resonate
+  | 'soundtrack-sync'    // Surface 4: +-5s Soundtrack Synchronicity & Music Twin Pods
+  | 'showdown'           // Surface 5: 9:09 PM Cultural Showdown, Golden-Split & 60s App Clip Pass
+  | 'constellation'      // Surface 6: AES-256-GCM Constellation Memory Vault & 1-Click Crypto-Shred
+  | 'orbits'             // Surface 7: Concentric Orbits (15/150), Blind Open Door, Safe-Haven Midpoint & Alibi Call
+  | 'partner-portal'     // Surface 8: B2B Third-Place Partner Venue Exchange & Dual-Attestation Terminal
+  | 'profile';           // Surface 9: Sovereign Rich User Profile, Bio, Cover/Avatar, Work, Education & Public Directory
+
+export type NotificationKind =
+  | 'mutual_spark'
+  | 'pod_join'
+  | 'pod_quorum'
+  | 'pod_message'
+  | 'open_door'
+  | 'inner_circle'
+  | 'music_sync'
+  | 'showdown_live';
+
+export interface UserNotificationItem {
+  readonly notificationId: string;
+  readonly kind: NotificationKind;
+  readonly title: string;
+  readonly body: string;
+  readonly actorHandle?: string | null;
+  readonly actorDisplayName?: string | null;
+  readonly actorAvatarDataUrl?: string | null;
+  readonly targetSurface: ConsumerSurfaceId;
+  readonly targetPodId?: string | null;
+  readonly isRead: boolean;
+  readonly createdAtUnixMs: number;
+  readonly createdLabel: string;
+}
 
 export type ProfileGender =
   | 'male'

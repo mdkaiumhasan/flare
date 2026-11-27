@@ -162,13 +162,14 @@ export class FlareWebRouter {
   public getRoutes(): readonly WebNavRoute[] {
     return [
       { id: 'radar', path: '/radar', shortCode: '01', label: 'Home Feed', iconName: 'radar-hex' },
-      { id: 'pod-room', path: '/pod', shortCode: '02', label: 'Live Pod', iconName: 'pod-campfire' },
-      { id: 'soundtrack-sync', path: '/sync', shortCode: '03', label: 'Music Sync', iconName: 'music-twin' },
-      { id: 'showdown', path: '/showdown', shortCode: '04', label: '9:09 Poll', iconName: 'showdown-pulse' },
-      { id: 'constellation', path: '/vault', shortCode: '05', label: 'Memories', iconName: 'constellation-vault' },
-      { id: 'orbits', path: '/orbits', shortCode: '06', label: 'Close Circle', iconName: 'orbit-concentric' },
-      { id: 'partner-portal', path: '/partner', shortCode: '07', label: 'Partner Cafes', iconName: 'safe-haven-pin' },
-      { id: 'profile', path: '/profile', shortCode: '08', label: 'Profile', iconName: 'human-attested-shield' },
+      { id: 'notifications', path: '/notifications', shortCode: '02', label: 'Notifications', iconName: 'cosmic-glitch' },
+      { id: 'pod-room', path: '/pod', shortCode: '03', label: 'Live Pod', iconName: 'pod-campfire' },
+      { id: 'soundtrack-sync', path: '/sync', shortCode: '04', label: 'Music Sync', iconName: 'music-twin' },
+      { id: 'showdown', path: '/showdown', shortCode: '05', label: '9:09 Poll', iconName: 'showdown-pulse' },
+      { id: 'constellation', path: '/vault', shortCode: '06', label: 'Memories', iconName: 'constellation-vault' },
+      { id: 'orbits', path: '/orbits', shortCode: '07', label: 'Close Circle', iconName: 'orbit-concentric' },
+      { id: 'partner-portal', path: '/partner', shortCode: '08', label: 'Partner Cafes', iconName: 'safe-haven-pin' },
+      { id: 'profile', path: '/profile', shortCode: '09', label: 'Profile', iconName: 'human-attested-shield' },
     ];
   }
 
