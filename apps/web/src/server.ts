@@ -229,14 +229,60 @@ export function renderWebDashboardHtml(
     .btn-danger { background: var(--danger-bg); border-color: rgba(225, 29, 72, 0.2); color: var(--danger); font-weight: 600; border-radius: 999px; }
     .btn-sm { height: 33px; padding: 0 12px; font-size: 12.5px; }
 
-    /* 3-Column App Shell */
-    .app-layout { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 236px minmax(0, 590px) 292px; gap: 20px; padding: 18px 18px 88px; align-items: start; justify-content: center; }
-    .left-sidebar { position: sticky; top: 18px; background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 22px; padding: 16px 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: space-between; min-height: calc(100vh - 36px); }
-    .nav-list { display: flex; flex-direction: column; gap: 3px; margin-top: 14px; }
-    .nav-item { width: 100%; border: none; background: transparent; color: var(--txt-label); height: 40px; padding: 0 13px; border-radius: 999px; display: flex; align-items: center; gap: 10px; font-family: var(--font-sans); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: all 140ms ease; text-align: left; }
+    /* 3-Column App Shell + Collapsible Icon-Only Rail */
+    .app-layout { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 236px minmax(0, 590px) 292px; gap: 20px; padding: 18px 18px 88px; align-items: start; justify-content: center; transition: grid-template-columns 180ms ease; }
+    .app-layout.rail { grid-template-columns: 74px minmax(0, 616px) 292px; }
+    .left-sidebar { position: sticky; top: 18px; background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 22px; padding: 16px 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: space-between; min-height: calc(100vh - 36px); z-index: 45; transition: padding 160ms ease, width 160ms ease; }
+    .left-sidebar.collapsed { padding: 14px 10px; align-items: center; overflow: visible; }
+    .sb-top-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px; }
+    .left-sidebar.collapsed .sb-top-row { flex-direction: column; justify-content: center; padding: 0; gap: 10px; }
+    .sb-exp-btn { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--bdr-input); background: var(--bg-soft); color: var(--txt-label); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 140ms ease; flex-shrink: 0; padding: 0; }
+    .sb-exp-btn:hover { background: var(--txt-main); color: var(--bg-card); border-color: var(--txt-main); }
+    .nav-list { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; }
+    .left-sidebar.collapsed .nav-list { align-items: center; width: 100%; }
+    .nav-item { width: 100%; border: none; background: transparent; color: var(--txt-label); height: 40px; padding: 0 13px; border-radius: 999px; display: flex; align-items: center; gap: 10px; font-family: var(--font-sans); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: all 140ms ease; text-align: left; position: relative; }
+    .left-sidebar.collapsed .nav-item { width: 44px; height: 44px; padding: 0; border-radius: 14px; justify-content: center; }
+    .left-sidebar.collapsed .nav-lbl { display: none; }
     .nav-item:hover { background: var(--bg-soft); color: var(--txt-main); }
     .nav-item.active { background: var(--flare-gradient); color: #FFF; font-weight: 700; box-shadow: 0 6px 16px rgba(240, 46, 122, 0.22); }
-    .profile-footer { border-top: 1px solid var(--bdr-input); padding-top: 12px; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .profile-footer { border-top: 1px solid var(--bdr-input); padding-top: 12px; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; width: 100%; }
+    .left-sidebar.collapsed .profile-footer { align-items: center; gap: 8px; }
+    .sb-icon-btn { width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--bdr-input); background: var(--bg-input); color: var(--txt-label); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 140ms ease; padding: 0; }
+    .sb-icon-btn:hover { background: var(--bg-soft); border-color: var(--bdr-strong); color: var(--txt-main); }
+
+    /* Hover Tooltip for Collapsed Icon Rail */
+    .has-tip { position: relative; }
+    .left-sidebar.collapsed .has-tip::after {
+      content: attr(data-tip);
+      position: absolute;
+      left: calc(100% + 12px);
+      top: 50%;
+      transform: translateY(-50%) translateX(-4px);
+      background: #0F172A;
+      color: #FFFFFF;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 9px;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 130ms ease, transform 130ms ease;
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.22);
+      z-index: 150;
+    }
+    html[data-theme="night"] .left-sidebar.collapsed .has-tip::after {
+      background: #F8FAFC;
+      color: #0F172A;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+    }
+    .left-sidebar.collapsed .has-tip:hover::after {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(-50%) translateX(0);
+    }
 
     .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 10px; }
     .page-title { margin: 0; font-family: var(--font-display); font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
@@ -280,7 +326,12 @@ export function renderWebDashboardHtml(
     .prof-link { cursor: pointer; transition: opacity 130ms ease, color 130ms ease; }
     .prof-link:hover { color: var(--pink); }
     .form-label { display: block; font-size: 12px; font-weight: 600; color: var(--txt-label); margin-bottom: 5px; }
-    .edit-sec-title { font-family: var(--font-display); font-size: 14px; font-weight: 700; color: var(--txt-main); margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--bdr-input); }
+    .prof-split-card { background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 20px; box-shadow: var(--shadow); display: grid; grid-template-columns: 164px minmax(0, 1fr); overflow: hidden; margin-bottom: 14px; }
+    .prof-sub-nav { background: var(--bg-soft); border-right: 1px solid var(--bdr-input); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; }
+    .prof-sub-btn { width: 100%; border: 1px solid transparent; background: transparent; color: var(--txt-label); height: 38px; padding: 0 11px; border-radius: 11px; font-family: var(--font-sans); font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px; text-align: left; transition: all 130ms ease; white-space: nowrap; }
+    .prof-sub-btn:hover { background: var(--bg-card); color: var(--txt-main); }
+    .prof-sub-btn.active { background: var(--bg-card); border-color: var(--bdr-input); color: var(--pink); font-weight: 700; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05); }
+    .prof-sub-pane { padding: 18px 20px; min-width: 0; }
 
     .badge { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--bg-soft); color: var(--txt-label); }
     .badge.live { background: var(--safe-bg); color: var(--safe); }
@@ -319,13 +370,22 @@ export function renderWebDashboardHtml(
     .mob-tab { border: none; background: transparent; color: var(--txt-sub); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 600; padding: 4px 6px; cursor: pointer; }
     .mob-tab.active { color: var(--pink); font-weight: 700; }
 
-    @media (max-width: 1100px) { .app-layout { grid-template-columns: 224px minmax(0, 590px); } .right-sidebar { display: none; } }
+    @media (max-width: 1100px) {
+      .app-layout { grid-template-columns: 224px minmax(0, 590px); }
+      .app-layout.rail { grid-template-columns: 74px minmax(0, 616px); }
+      .right-sidebar { display: none; }
+    }
     @media (max-width: 760px) {
       .mobile-topbar, .mobile-bottom-nav { display: flex; }
       .left-sidebar { display: none; }
-      .app-layout { grid-template-columns: 1fr; padding: 12px 12px 84px; }
+      .app-layout, .app-layout.rail { grid-template-columns: 1fr; padding: 12px 12px 84px; }
       .auth-page { padding: 14px 12px 24px; }
       .auth-card { padding: 22px 18px 18px; }
+    }
+    @media (max-width: 620px) {
+      .prof-split-card { grid-template-columns: 1fr; }
+      .prof-sub-nav { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--bdr-input); padding: 10px; }
+      .prof-sub-btn { width: auto; flex-shrink: 0; }
     }
   </style>
 </head>
@@ -366,7 +426,9 @@ export function renderWebDashboardHtml(
       let mediaRecorder = null, micStream = null, isRec = false, recSec = 0, recTimer = null, recAudioUrl = null, recAudioDur = 0;
       let camStream = null, camOpen = false, camImgUrl = null;
       let activeAudio = null, playingId = null, mintedPass = null, decrypted = {}, lastAlibi = null, geo = null, toastT = null;
-      let viewedProfile = null, profTab = 'timeline', profEditing = false, dirQuery = '', dirResults = null, editAvatarDraft = undefined, editCoverDraft = undefined;
+      let viewedProfile = null, profTab = 'timeline', profEditing = false, profEditSec = 'basic', profAboutSec = 'overview', profEditDraft = null, dirQuery = '', dirResults = null, editAvatarDraft = undefined, editCoverDraft = undefined;
+      let sidebarExpanded = false;
+      try { sidebarExpanded = localStorage.getItem('flare_sb_exp') === '1'; } catch (_e) {}
 
       const $ = (id) => document.getElementById(id);
       const val = (id, fb = '') => ($(id) ? $(id).value : fb);
@@ -415,7 +477,52 @@ export function renderWebDashboardHtml(
         link: svg('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>', 15),
         search: svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>', 15),
         trash: svg('<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>', 14),
+        sidebar: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3.2"/><rect x="5.5" y="5.5" width="5" height="13" rx="1" fill="currentColor" stroke="none"/></svg>',
       };
+
+      function initProfEditDraft(p) {
+        profEditDraft = {
+          displayName: p.displayName || '',
+          pronouns: p.pronouns || '',
+          headline: p.headline || '',
+          bioStatus: p.bioStatus || '',
+          bio: p.bio || '',
+          jobTitle: p.jobTitle || '',
+          workplace: p.workplace || '',
+          education: p.education || '',
+          highSchool: p.highSchool || '',
+          cityLabel: p.cityLabel || 'Dhaka',
+          hometown: p.hometown || '',
+          gender: p.gender || '',
+          relationshipStatus: p.relationshipStatus || '',
+          birthday: p.birthday || '',
+          languages: p.languages || '',
+          interests: p.interests || '',
+          website: p.website || '',
+          phone: p.phone || '',
+          profileVisibility: p.profileVisibility || 'public',
+          showContactInfo: Boolean(p.showContactInfo),
+        };
+      }
+
+      function syncProfEditDraft() {
+        if (!profEditDraft) return;
+        const map = [
+          ['epDisplayName', 'displayName'], ['epPronouns', 'pronouns'], ['epHeadline', 'headline'],
+          ['epBioStatus', 'bioStatus'], ['epBio', 'bio'], ['epJobTitle', 'jobTitle'],
+          ['epWorkplace', 'workplace'], ['epEducation', 'education'], ['epHighSchool', 'highSchool'],
+          ['epCity', 'cityLabel'], ['epHometown', 'hometown'], ['epGender', 'gender'],
+          ['epRelationship', 'relationshipStatus'], ['epBirthday', 'birthday'],
+          ['epLanguages', 'languages'], ['epInterests', 'interests'],
+          ['epWebsite', 'website'], ['epPhone', 'phone'], ['epVisibility', 'profileVisibility'],
+        ];
+        for (let i = 0; i < map.length; i++) {
+          const el = $(map[i][0]);
+          if (el) profEditDraft[map[i][1]] = el.value;
+        }
+        const chk = $('epShowContact');
+        if (chk) profEditDraft.showContactInfo = Boolean(chk.checked);
+      }
 
       const authDraft = {
         displayName: '', handle: '', password: '', city: 'Dhaka', campusEmail: '', bio: '', over18: true,
@@ -947,74 +1054,96 @@ export function renderWebDashboardHtml(
               '<div class="seg-track">' +
                 '<button type="button" class="seg-btn ' + (!profEditing && profTab === 'timeline' ? 'active' : '') + '" onclick="window.flareApp.setProfTab(\\'timeline\\')">Timeline</button>' +
                 '<button type="button" class="seg-btn ' + (!profEditing && profTab === 'about' ? 'active' : '') + '" onclick="window.flareApp.setProfTab(\\'about\\')">About</button>' +
-                (isMe ? '<button type="button" class="seg-btn ' + (profEditing ? 'active' : '') + '" onclick="window.flareApp.toggleEditProfile()">Edit Details</button>' : '') +
+                (isMe ? '<button type="button" class="seg-btn ' + (profEditing ? 'active' : '') + '" onclick="window.flareApp.toggleEditProfile()">Edit Profile</button>' : '') +
               '</div>' +
             '</div>' +
           '</div>';
 
           if (isMe && profEditing) {
-            const cities = ['Dhaka', 'Chittagong', 'Sylhet', 'Rajshahi', 'Khulna', 'Austin', 'New York', 'Toronto', 'London'];
-            if (p.cityLabel && !cities.includes(p.cityLabel)) cities.unshift(p.cityLabel);
+            if (!profEditDraft) initProfEditDraft(p);
+            const d = profEditDraft;
             const gOpts = [['', 'Select gender'], ['male', 'Male'], ['female', 'Female'], ['non-binary', 'Non-binary'], ['other', 'Custom'], ['prefer-not-to-say', 'Prefer not to say']]
-              .map(([v, l]) => '<option value="' + v + '"' + ((p.gender || '') === v ? ' selected' : '') + '>' + l + '</option>').join('');
-            const rOpts = [['', 'Select relationship status'], ['single', 'Single'], ['in-a-relationship', 'In a relationship'], ['engaged', 'Engaged'], ['married', 'Married'], ['complicated', 'It is complicated'], ['prefer-not-to-say', 'Prefer not to say']]
-              .map(([v, l]) => '<option value="' + v + '"' + ((p.relationshipStatus || '') === v ? ' selected' : '') + '>' + l + '</option>').join('');
+              .map(([v, l]) => '<option value="' + v + '"' + ((d.gender || '') === v ? ' selected' : '') + '>' + l + '</option>').join('');
+            const rOpts = [['', 'Select status'], ['single', 'Single'], ['in-a-relationship', 'In a relationship'], ['engaged', 'Engaged'], ['married', 'Married'], ['complicated', 'It is complicated'], ['prefer-not-to-say', 'Prefer not to say']]
+              .map(([v, l]) => '<option value="' + v + '"' + ((d.relationshipStatus || '') === v ? ' selected' : '') + '>' + l + '</option>').join('');
 
-            const editCard = '<div class="card">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
-                '<h3 style="margin:0;font-family:var(--font-display);font-size:17px;font-weight:800;">Edit Your Profile</h3>' +
-                (previewAvatar ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.removeProfileImg(\\'avatar\\')">' + IC.trash + '<span>Reset Avatar</span></button>' : '') +
-              '</div>' +
-              '<form onsubmit="event.preventDefault();window.flareApp.saveProfile();" style="display:flex;flex-direction:column;gap:10px;">' +
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-                  '<div><label class="form-label">Full Name</label><input id="epDisplayName" class="input" value="' + esc(p.displayName) + '" required maxlength="48" /></div>' +
-                  '<div><label class="form-label">Pronouns</label><input id="epPronouns" class="input" placeholder="e.g. he/him, she/her" value="' + esc(p.pronouns || '') + '" maxlength="32" /></div>' +
-                '</div>' +
-                '<div><label class="form-label">Headline</label><input id="epHeadline" class="input" placeholder="e.g. Software Architect | Coffee & Systems" value="' + esc(p.headline || '') + '" maxlength="120" /></div>' +
-                '<div><label class="form-label">Current Vibe Status</label><input id="epBioStatus" class="input" placeholder="Short status shown on nearby radar" value="' + esc(p.bioStatus || '') + '" maxlength="100" /></div>' +
-                '<div><label class="form-label">About Bio</label><textarea id="epBio" class="textarea" placeholder="Tell people about yourself, your passions, and what you are building..." maxlength="600">' + esc(p.bio || '') + '</textarea></div>' +
+            const editNavItems = [
+              { id: 'basic', label: 'Profile', icon: IC.user },
+              { id: 'work', label: 'Work & Edu', icon: IC.briefcase },
+              { id: 'personal', label: 'Personal', icon: IC.heart },
+              { id: 'privacy', label: 'Privacy', icon: IC.shield },
+            ];
 
-                '<div class="edit-sec-title">Work &amp; Education</div>' +
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-                  '<div><label class="form-label">Job Title / Role</label><input id="epJobTitle" class="input" placeholder="e.g. Lead Engineer" value="' + esc(p.jobTitle || '') + '" maxlength="100" /></div>' +
-                  '<div><label class="form-label">Workplace / Organization</label><input id="epWorkplace" class="input" placeholder="e.g. Flare Labs" value="' + esc(p.workplace || '') + '" maxlength="100" /></div>' +
-                '</div>' +
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-                  '<div><label class="form-label">University / College</label><input id="epEducation" class="input" placeholder="e.g. BUET — CSE" value="' + esc(p.education || '') + '" maxlength="120" /></div>' +
-                  '<div><label class="form-label">High School / College</label><input id="epHighSchool" class="input" placeholder="e.g. Notre Dame College" value="' + esc(p.highSchool || '') + '" maxlength="120" /></div>' +
-                '</div>' +
+            let paneTitle = 'Basic Profile';
+            let paneFields = '';
 
-                '<div class="edit-sec-title">Places, Personal Details &amp; Interests</div>' +
+            if (profEditSec === 'basic') {
+              paneTitle = 'Basic Profile';
+              paneFields =
                 '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-                  '<div><label class="form-label">Current City</label><input id="epCity" class="input" placeholder="e.g. Dhaka" value="' + esc(p.cityLabel || '') + '" maxlength="64" /></div>' +
-                  '<div><label class="form-label">Hometown</label><input id="epHometown" class="input" placeholder="e.g. Sylhet" value="' + esc(p.hometown || '') + '" maxlength="80" /></div>' +
+                  '<div><label class="form-label">Full Name</label><input id="epDisplayName" class="input" value="' + esc(d.displayName) + '" required maxlength="48" /></div>' +
+                  '<div><label class="form-label">Pronouns</label><input id="epPronouns" class="input" placeholder="he/him, she/her" value="' + esc(d.pronouns) + '" maxlength="32" /></div>' +
+                '</div>' +
+                '<div><label class="form-label">Headline</label><input id="epHeadline" class="input" placeholder="e.g. Software Architect | Coffee & Systems" value="' + esc(d.headline) + '" maxlength="120" /></div>' +
+                '<div><label class="form-label">Vibe Status</label><input id="epBioStatus" class="input" placeholder="Short status on nearby radar" value="' + esc(d.bioStatus) + '" maxlength="100" /></div>' +
+                '<div><label class="form-label">Bio</label><textarea id="epBio" class="textarea" placeholder="Write a short bio about yourself..." maxlength="600">' + esc(d.bio) + '</textarea></div>';
+            } else if (profEditSec === 'work') {
+              paneTitle = 'Work & Education';
+              paneFields =
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">Job Title</label><input id="epJobTitle" class="input" placeholder="e.g. Lead Engineer" value="' + esc(d.jobTitle) + '" maxlength="100" /></div>' +
+                  '<div><label class="form-label">Workplace</label><input id="epWorkplace" class="input" placeholder="e.g. Flare Labs" value="' + esc(d.workplace) + '" maxlength="100" /></div>' +
+                '</div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">University / College</label><input id="epEducation" class="input" placeholder="e.g. BUET — CSE" value="' + esc(d.education) + '" maxlength="120" /></div>' +
+                  '<div><label class="form-label">High School</label><input id="epHighSchool" class="input" placeholder="e.g. Notre Dame College" value="' + esc(d.highSchool) + '" maxlength="120" /></div>' +
+                '</div>';
+            } else if (profEditSec === 'personal') {
+              paneTitle = 'Personal Info';
+              paneFields =
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">Current City</label><input id="epCity" class="input" placeholder="e.g. Dhaka" value="' + esc(d.cityLabel) + '" maxlength="64" /></div>' +
+                  '<div><label class="form-label">Hometown</label><input id="epHometown" class="input" placeholder="e.g. Sylhet" value="' + esc(d.hometown) + '" maxlength="80" /></div>' +
                 '</div>' +
                 '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
                   '<div><label class="form-label">Gender</label><select id="epGender" class="select">' + gOpts + '</select></div>' +
-                  '<div><label class="form-label">Relationship Status</label><select id="epRelationship" class="select">' + rOpts + '</select></div>' +
+                  '<div><label class="form-label">Relationship</label><select id="epRelationship" class="select">' + rOpts + '</select></div>' +
                 '</div>' +
                 '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-                  '<div><label class="form-label">Birthday</label><input id="epBirthday" type="date" class="input" value="' + esc(p.birthday || '') + '" /></div>' +
-                  '<div><label class="form-label">Languages</label><input id="epLanguages" class="input" placeholder="e.g. Bangla, English" value="' + esc(p.languages || '') + '" maxlength="140" /></div>' +
+                  '<div><label class="form-label">Birthday</label><input id="epBirthday" type="date" class="input" value="' + esc(d.birthday) + '" /></div>' +
+                  '<div><label class="form-label">Languages</label><input id="epLanguages" class="input" placeholder="e.g. Bangla, English" value="' + esc(d.languages) + '" maxlength="140" /></div>' +
                 '</div>' +
-                '<div><label class="form-label">Interests &amp; Hobbies (comma separated)</label><input id="epInterests" class="input" placeholder="e.g. Distributed Systems, Specialty Coffee, Live Acoustic, Photography" value="' + esc(p.interests || '') + '" maxlength="240" /></div>' +
+                '<div><label class="form-label">Hobbies &amp; Interests</label><input id="epInterests" class="input" placeholder="Systems, Coffee, Music, Photography" value="' + esc(d.interests) + '" maxlength="240" /></div>';
+            } else {
+              paneTitle = 'Privacy & Links';
+              paneFields =
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div><label class="form-label">Website</label><input id="epWebsite" class="input" placeholder="https://yourwebsite.com" value="' + esc(d.website) + '" maxlength="200" /></div>' +
+                  '<div><label class="form-label">Phone</label><input id="epPhone" class="input" placeholder="+880..." value="' + esc(d.phone) + '" maxlength="32" /></div>' +
+                '</div>' +
+                '<div><label class="form-label">Profile Visibility</label><select id="epVisibility" class="select"><option value="public"' + (d.profileVisibility !== 'connections-only' ? ' selected' : '') + '>Public (Anyone on Flare)</option><option value="connections-only"' + (d.profileVisibility === 'connections-only' ? ' selected' : '') + '>Close Circle Only (Connections)</option></select></div>' +
+                '<label class="check-row" style="margin-top:4px;"><input id="epShowContact" type="checkbox" ' + (d.showContactInfo ? 'checked' : '') + ' /><span class="check-box">' + IC.check + '</span><span>Show birthday &amp; phone on profile</span></label>';
+            }
 
-                '<div class="edit-sec-title">Contact &amp; Privacy Controls</div>' +
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-                  '<div><label class="form-label">Website / Portfolio</label><input id="epWebsite" class="input" placeholder="https://yourwebsite.com" value="' + esc(p.website || '') + '" maxlength="200" /></div>' +
-                  '<div><label class="form-label">Phone (Protected by privacy toggle)</label><input id="epPhone" class="input" placeholder="+880..." value="' + esc(p.phone || '') + '" maxlength="32" /></div>' +
+            const editSplitCard = '<div class="prof-split-card">' +
+              '<div class="prof-sub-nav">' +
+                editNavItems.map((it) => '<button type="button" class="prof-sub-btn ' + (profEditSec === it.id ? 'active' : '') + '" onclick="window.flareApp.setEditSec(\\'' + it.id + '\\')">' + it.icon + '<span>' + it.label + '</span></button>').join('') +
+              '</div>' +
+              '<div class="prof-sub-pane">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
+                  '<h3 style="margin:0;font-family:var(--font-display);font-size:16px;font-weight:800;">' + esc(paneTitle) + '</h3>' +
+                  (profEditSec === 'basic' && previewAvatar ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.removeProfileImg(\\'avatar\\')">' + IC.trash + '<span>Reset Photo</span></button>' : '') +
                 '</div>' +
-                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;">' +
-                  '<div><label class="form-label">Profile Visibility</label><select id="epVisibility" class="select"><option value="public"' + (p.profileVisibility !== 'connections-only' ? ' selected' : '') + '>Public (Anyone on Flare)</option><option value="connections-only"' + (p.profileVisibility === 'connections-only' ? ' selected' : '') + '>Close Circle Only (Connections)</option></select></div>' +
-                  '<label class="check-row" style="height:41px;"><input id="epShowContact" type="checkbox" ' + (p.showContactInfo ? 'checked' : '') + ' /><span class="check-box">' + IC.check + '</span><span>Show birthday &amp; phone on profile</span></label>' +
-                '</div>' +
-                '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">' +
-                  '<button type="button" class="btn btn-pill" onclick="window.flareApp.toggleEditProfile()">Cancel</button>' +
-                  '<button type="submit" class="btn btn-primary" style="padding:0 22px;">' + IC.check + '<span>Save Profile</span></button>' +
-                '</div>' +
-              '</form>' +
+                '<form onsubmit="event.preventDefault();window.flareApp.saveProfile();" style="display:flex;flex-direction:column;gap:10px;">' +
+                  paneFields +
+                  '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;padding-top:12px;border-top:1px solid var(--bdr-input);">' +
+                    '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">Cancel</button>' +
+                    '<button type="submit" class="btn btn-primary btn-sm" style="padding:0 18px;">' + IC.check + '<span>Save</span></button>' +
+                  '</div>' +
+                '</form>' +
+              '</div>' +
             '</div>';
-            return searchBar + heroCard + editCard;
+            return searchBar + heroCard + editSplitCard;
           }
 
           if (p.isRestrictedByPrivacy) {
@@ -1026,22 +1155,69 @@ export function renderWebDashboardHtml(
               '</div>';
           }
 
+          if (profTab === 'about') {
+            const aboutTabs = [
+              { id: 'overview', label: 'Overview', icon: IC.user },
+              { id: 'work', label: 'Work & Edu', icon: IC.briefcase },
+              { id: 'personal', label: 'Personal', icon: IC.heart },
+              { id: 'privacy', label: 'Links & Info', icon: IC.link },
+            ];
+            let abRows = [];
+            let abTitle = 'Overview';
+            if (profAboutSec === 'overview') {
+              abRows = introRows.slice(0, 6);
+            } else if (profAboutSec === 'work') {
+              abTitle = 'Work & Education';
+              if (p.jobTitle || p.workplace) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.briefcase + '</span><div>' + (p.jobTitle && p.workplace ? '<strong>' + esc(p.jobTitle) + '</strong> at <strong>' + esc(p.workplace) + '</strong>' : p.jobTitle ? 'Works as <strong>' + esc(p.jobTitle) + '</strong>' : 'Works at <strong>' + esc(p.workplace) + '</strong>') + '</div></div>');
+              if (p.education) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.grad + '</span><div>Studied at <strong>' + esc(p.education) + '</strong></div></div>');
+              if (p.highSchool) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.grad + '</span><div>Went to <strong>' + esc(p.highSchool) + '</strong></div></div>');
+            } else if (profAboutSec === 'personal') {
+              abTitle = 'Personal Info';
+              if (p.cityLabel) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.pin + '</span><div>Lives in <strong>' + esc(p.cityLabel) + '</strong></div></div>');
+              if (p.hometown) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.globe + '</span><div>From <strong>' + esc(p.hometown) + '</strong></div></div>');
+              if (p.relationshipStatus && REL_LABELS[p.relationshipStatus]) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.heart + '</span><div><strong>' + esc(REL_LABELS[p.relationshipStatus]) + '</strong></div></div>');
+              if (p.gender && GENDER_LABELS[p.gender]) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.user + '</span><div>Gender: <strong>' + esc(GENDER_LABELS[p.gender]) + '</strong>' + (p.pronouns ? ' (' + esc(p.pronouns) + ')' : '') + '</div></div>');
+              if (p.birthday) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.calendar + '</span><div>Born on <strong>' + esc(p.birthday) + '</strong></div></div>');
+              if (p.languages) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.globe + '</span><div>Speaks <strong>' + esc(p.languages) + '</strong></div></div>');
+            } else {
+              abTitle = 'Links & Contact';
+              if (p.website) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.link + '</span><div><a href="' + esc(p.website) + '" target="_blank" rel="noopener noreferrer" style="color:var(--pink);font-weight:600;text-decoration:none;word-break:break-all;">' + esc(p.website.replace('https://', '').replace('http://', '')) + '</a></div></div>');
+              if (p.phone) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.phone + '</span><div>Contact: <strong>' + esc(p.phone) + '</strong></div></div>');
+              if (p.campusDomain) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.shield + '</span><div>Campus verified: <strong>' + esc(p.campusDomain) + '</strong></div></div>');
+            }
+
+            const aboutSplitCard = '<div class="prof-split-card">' +
+              '<div class="prof-sub-nav">' +
+                aboutTabs.map((it) => '<button type="button" class="prof-sub-btn ' + (profAboutSec === it.id ? 'active' : '') + '" onclick="window.flareApp.setAboutSec(\\'' + it.id + '\\')">' + it.icon + '<span>' + it.label + '</span></button>').join('') +
+              '</div>' +
+              '<div class="prof-sub-pane">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
+                  '<div style="font-family:var(--font-display);font-size:16px;font-weight:800;">' + esc(abTitle) + '</div>' +
+                  (isMe ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openEditSec(\\'' + (profAboutSec === 'overview' ? 'basic' : profAboutSec) + '\\')">' + IC.pen + '<span>Edit</span></button>' : '') +
+                '</div>' +
+                (abRows.length === 0
+                  ? '<div style="font-size:13.5px;color:var(--txt-sub);">No details added in this section yet.</div>'
+                  : '<div class="prof-detail-list">' + abRows.join('') + '</div>') +
+                ((profAboutSec === 'overview' || profAboutSec === 'personal') && interestTags.length
+                  ? '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bdr-input);"><div style="font-size:12px;font-weight:700;color:var(--txt-sub);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.03em;">Hobbies</div><div style="display:flex;gap:6px;flex-wrap:wrap;">' + interestTags.map((t) => '<span class="prof-chip">' + esc(t) + '</span>').join('') + '</div></div>'
+                  : '') +
+              '</div>' +
+            '</div>';
+            return searchBar + heroCard + aboutSplitCard;
+          }
+
           const introCard = '<div class="card">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
-              '<div style="font-family:var(--font-display);font-size:16px;font-weight:800;">Intro &amp; Details</div>' +
-              (isMe ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">' + IC.pen + '<span>Update Info</span></button>' : '') +
+              '<div style="font-family:var(--font-display);font-size:16px;font-weight:800;">Intro</div>' +
+              (isMe ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">' + IC.pen + '<span>Edit</span></button>' : '') +
             '</div>' +
             (introRows.length === 0
-              ? '<div style="font-size:13.5px;color:var(--txt-sub);">' + (isMe ? 'Add your work, university, hometown, relationship status, and links so people can get to know you.' : 'No additional details shared yet.') + '</div>'
-              : '<div class="prof-detail-list">' + introRows.join('') + '</div>') +
+              ? '<div style="font-size:13.5px;color:var(--txt-sub);">' + (isMe ? 'Add your work, study, city, and hobbies so people can get to know you.' : 'No intro details shared yet.') + '</div>'
+              : '<div class="prof-detail-list">' + introRows.slice(0, 5).join('') + '</div>') +
             (interestTags.length
-              ? '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bdr-input);"><div style="font-size:12px;font-weight:700;color:var(--txt-sub);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.03em;">Interests &amp; Hobbies</div><div style="display:flex;gap:6px;flex-wrap:wrap;">' + interestTags.map((t) => '<span class="prof-chip">' + esc(t) + '</span>').join('') + '</div></div>'
+              ? '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bdr-input);"><div style="display:flex;gap:6px;flex-wrap:wrap;">' + interestTags.map((t) => '<span class="prof-chip">' + esc(t) + '</span>').join('') + '</div></div>'
               : '') +
           '</div>';
-
-          if (profTab === 'about') {
-            return searchBar + heroCard + introCard;
-          }
 
           const posts = p.recentPosts || [];
           const postsHtml = posts.length === 0
@@ -1112,11 +1288,25 @@ export function renderWebDashboardHtml(
           { id: 'profile', label: 'Profile', icon: IC.user },
         ];
         const mobNavs = [navs[0], navs[1], navs[3], navs[5], navs[7]];
+        const sbFooter = sidebarExpanded
+          ? '<div class="profile-footer"><div class="prof-link" onclick="window.flareApp.openMyProfile()" style="display:flex;align-items:center;gap:9px;padding:0 4px;">' + avatar(s.handle, true, s.avatarDataUrl) + '<div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(s.handle) + '</div></div></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill theme-toggle-btn" style="flex:1;" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>') + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '<span>Exit</span></button></div></div>'
+          : '<div class="profile-footer">' +
+              '<div class="prof-link has-tip" data-tip="' + esc(s.displayName) + ' (@' + esc(s.handle) + ')" onclick="window.flareApp.openMyProfile()" style="display:inline-flex;">' + avatar(s.handle, false, s.avatarDataUrl) + '</div>' +
+              '<button type="button" class="sb-icon-btn has-tip theme-toggle-icon" data-tip="' + (isDay ? 'Light Mode' : 'Dark Mode') + '" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun : IC.moon) + '</button>' +
+              '<button type="button" class="sb-icon-btn has-tip" data-tip="Exit" onclick="window.flareApp.logout()">' + IC.logout + '</button>' +
+            '</div>';
         mount.innerHTML =
           '<header class="mobile-topbar"><div class="brand"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill theme-toggle-icon" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun : IC.moon) + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '</button></div></header>' +
-          '<div class="app-layout">' +
-            '<aside class="left-sidebar"><div><div style="padding:2px 6px;"><div class="brand"><div class="brand-logo">' + IC.mark + '</div><span class="brand-title">Flare</span></div></div><nav class="nav-list">' + navs.map((n) => '<button type="button" class="nav-item ' + (surf === n.id ? 'active' : '') + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '">' + n.icon + '<span>' + n.label + '</span></button>').join('') + '</nav></div>' +
-              '<div class="profile-footer"><div class="prof-link" onclick="window.flareApp.openMyProfile()" style="display:flex;align-items:center;gap:9px;padding:0 4px;">' + avatar(s.handle, true, s.avatarDataUrl) + '<div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(s.handle) + '</div></div></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill theme-toggle-btn" style="flex:1;" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>') + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '<span>Exit</span></button></div></div>' +
+          '<div class="app-layout ' + (sidebarExpanded ? '' : 'rail') + '">' +
+            '<aside class="left-sidebar ' + (sidebarExpanded ? '' : 'collapsed') + '">' +
+              '<div style="width:100%;">' +
+                '<div class="sb-top-row">' +
+                  '<div class="brand prof-link ' + (sidebarExpanded ? '' : 'has-tip') + '" data-tip="Flare" onclick="window.flareApp.nav(\\'radar\\')"><div class="brand-logo">' + IC.mark + '</div>' + (sidebarExpanded ? '<span class="brand-title">Flare</span>' : '') + '</div>' +
+                  '<button type="button" class="sb-exp-btn has-tip" data-tip="' + (sidebarExpanded ? 'Collapse' : 'Expand menu') + '" title="' + (sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar') + '" onclick="window.flareApp.toggleSidebar()">' + IC.sidebar + '</button>' +
+                '</div>' +
+                '<nav class="nav-list">' + navs.map((n) => '<button type="button" class="nav-item has-tip ' + (surf === n.id ? 'active' : '') + '" data-tip="' + esc(n.label) + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '">' + n.icon + '<span class="nav-lbl">' + n.label + '</span></button>').join('') + '</nav>' +
+              '</div>' +
+              sbFooter +
             '</aside>' +
             '<main>' + renderSurface() + '</main>' +
             renderRight() +
@@ -1322,7 +1512,7 @@ export function renderWebDashboardHtml(
         checkin: act(async (venueId, timeDeltaMs) => { const r = await api('POST', '/api/partner/checkin', { venueId, timeDeltaMs }); await sync(r.isDualAttested ? 'Checked in ($' + (r.cpaChargedCents / 100).toFixed(2) + ')' : 'Bot attempt blocked'); }),
         openMyProfile: act(async () => {
           stopStreams();
-          profEditing = false; editAvatarDraft = undefined; editCoverDraft = undefined;
+          profEditing = false; profEditDraft = null; editAvatarDraft = undefined; editCoverDraft = undefined;
           await api('POST', '/api/navigate', { surfaceId: 'profile' });
           viewedProfile = await api('GET', '/api/profile/me');
           await sync();
@@ -1331,16 +1521,42 @@ export function renderWebDashboardHtml(
           stopStreams();
           const clean = String(handle || '').trim().replace(/^@+/, '');
           if (!clean) return;
-          profEditing = false; profTab = 'timeline'; editAvatarDraft = undefined; editCoverDraft = undefined; dirResults = null;
+          profEditing = false; profEditDraft = null; profTab = 'timeline'; editAvatarDraft = undefined; editCoverDraft = undefined; dirResults = null;
           await api('POST', '/api/navigate', { surfaceId: 'profile' });
           viewedProfile = await api('GET', '/api/profile/view?handle=' + encodeURIComponent(clean));
           state.activeSurface = 'profile';
           render();
         }),
-        setProfTab: (t) => { profEditing = false; profTab = t; render(); },
+        toggleSidebar: () => {
+          syncProfEditDraft();
+          sidebarExpanded = !sidebarExpanded;
+          try { localStorage.setItem('flare_sb_exp', sidebarExpanded ? '1' : '0'); } catch (_e) {}
+          render();
+        },
+        setProfTab: (t) => { profEditing = false; profEditDraft = null; profTab = t; render(); },
+        setAboutSec: (sec) => { profAboutSec = sec; render(); },
+        openEditSec: (sec) => {
+          const curP = viewedProfile || state.profile || {};
+          initProfEditDraft(curP);
+          profEditSec = sec || 'basic';
+          profEditing = true;
+          render();
+        },
+        setEditSec: (sec) => {
+          syncProfEditDraft();
+          profEditSec = sec;
+          render();
+        },
         toggleEditProfile: () => {
           profEditing = !profEditing;
-          if (!profEditing) { editAvatarDraft = undefined; editCoverDraft = undefined; }
+          if (profEditing) {
+            initProfEditDraft(viewedProfile || state.profile || {});
+            profEditSec = 'basic';
+          } else {
+            profEditDraft = null;
+            editAvatarDraft = undefined;
+            editCoverDraft = undefined;
+          }
           render();
         },
         pickProfileImg: act(async (kind, inputEl) => {
@@ -1350,10 +1566,11 @@ export function renderWebDashboardHtml(
             ? await resizeImageFile(file, 1200, 420, 0.84)
             : await resizeImageFile(file, 360, 360, 0.86);
           if (profEditing) {
+            syncProfEditDraft();
             if (kind === 'cover') editCoverDraft = dataUrl;
             else editAvatarDraft = dataUrl;
             render();
-            toast((kind === 'cover' ? 'Cover' : 'Profile') + ' photo ready — click Save Profile', false);
+            toast((kind === 'cover' ? 'Cover' : 'Profile') + ' photo ready — click Save', false);
           } else {
             const payload = kind === 'cover' ? { coverPhotoDataUrl: dataUrl } : { avatarDataUrl: dataUrl };
             const r = await api('POST', '/api/profile/update', payload);
@@ -1363,6 +1580,7 @@ export function renderWebDashboardHtml(
         }),
         removeProfileImg: act(async (kind) => {
           if (profEditing) {
+            syncProfEditDraft();
             if (kind === 'cover') editCoverDraft = null;
             else editAvatarDraft = null;
             render();
@@ -1374,32 +1592,34 @@ export function renderWebDashboardHtml(
           await sync((kind === 'cover' ? 'Cover' : 'Profile') + ' photo removed');
         }),
         saveProfile: act(async () => {
+          syncProfEditDraft();
+          const d = profEditDraft || {};
           const payload = {
-            displayName: val('epDisplayName'),
-            pronouns: val('epPronouns'),
-            headline: val('epHeadline'),
-            bioStatus: val('epBioStatus'),
-            bio: val('epBio'),
-            jobTitle: val('epJobTitle'),
-            workplace: val('epWorkplace'),
-            education: val('epEducation'),
-            highSchool: val('epHighSchool'),
-            cityLabel: val('epCity'),
-            hometown: val('epHometown'),
-            gender: val('epGender') || null,
-            relationshipStatus: val('epRelationship') || null,
-            birthday: val('epBirthday') || null,
-            languages: val('epLanguages'),
-            interests: val('epInterests'),
-            website: val('epWebsite'),
-            phone: val('epPhone'),
-            profileVisibility: val('epVisibility', 'public'),
-            showContactInfo: Boolean(($('epShowContact') || {}).checked),
+            displayName: d.displayName,
+            pronouns: d.pronouns,
+            headline: d.headline,
+            bioStatus: d.bioStatus,
+            bio: d.bio,
+            jobTitle: d.jobTitle,
+            workplace: d.workplace,
+            education: d.education,
+            highSchool: d.highSchool,
+            cityLabel: d.cityLabel,
+            hometown: d.hometown,
+            gender: d.gender || null,
+            relationshipStatus: d.relationshipStatus || null,
+            birthday: d.birthday || null,
+            languages: d.languages,
+            interests: d.interests,
+            website: d.website,
+            phone: d.phone,
+            profileVisibility: d.profileVisibility || 'public',
+            showContactInfo: Boolean(d.showContactInfo),
           };
           if (editAvatarDraft !== undefined) payload.avatarDataUrl = editAvatarDraft;
           if (editCoverDraft !== undefined) payload.coverPhotoDataUrl = editCoverDraft;
           const r = await api('POST', '/api/profile/update', payload);
-          profEditing = false; editAvatarDraft = undefined; editCoverDraft = undefined;
+          profEditing = false; profEditDraft = null; editAvatarDraft = undefined; editCoverDraft = undefined;
           viewedProfile = r.profile;
           await sync('Profile saved');
         }),
