@@ -18,7 +18,7 @@ import { createOverwatchServer } from '../apps/command-center/dist/index.js';
 
 const PG_URL =
   process.env.DATABASE_URL ??
-  'postgres://flare_admin:flare_local_dev_password_change_me@127.0.0.1:5435/flare_enterprise';
+  'postgres://flare_admin:225387@127.0.0.1:5435/flare_enterprise';
 
 async function postJson(baseUrl, path, body = {}) {
   const res = await fetch(`${baseUrl}${path}`, {

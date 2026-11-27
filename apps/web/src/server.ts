@@ -804,6 +804,10 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
       let lastPartnerSimResult = null;
       let partnerCallerMode = 'usr_patron_01';
       let showRadarMap = false;
+      let composerKeystrokeSamples = [];
+      let lastKeystrokeTs = 0;
+      let lastTextLength = 0;
+      let composerPasteFlag = false;
 
       // High-craft illustrated SVG portrait avatars (looks like real profile portraits, never ugly "ML" or "Y(" letters)
       const PORTRAITS = {
@@ -1066,7 +1070,7 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
             '<div style="display:flex;gap:12px;">' +
               '<div class="avatar">' + PORTRAITS.patron + '</div>' +
               '<div style="flex:1;">' +
-                '<textarea id="flareDropTopic" class="textarea" placeholder="What are you up to right now? Share a spontaneous thought or coffee invite..."></textarea>' +
+                '<textarea id="flareDropTopic" class="textarea" placeholder="What are you up to right now? Type a live thought (Copy-paste is blocked)..." onpaste="return window.flareApp.handlePasteAttempt(event)" oninput="window.flareApp.recordKeystroke(event)"></textarea>' +
                 '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:10px;flex-wrap:wrap;">' +
                   '<div style="display:flex;gap:8px;">' +
                     '<select id="flareDropModality" class="select" style="width:auto;padding:6px 10px;font-size:12.5px;">' +
@@ -1438,6 +1442,38 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
             await refreshState('Nearby posts unlocked');
           } catch (e) { showToast(e.message); }
         },
+        handlePasteAttempt: function(ev) {
+          if (ev && ev.preventDefault) ev.preventDefault();
+          composerPasteFlag = true;
+          showToast('ZERO-SLOP SHIELD: Copy-paste is blocked! Please type your live thought directly.');
+          return false;
+        },
+        recordKeystroke: function(ev) {
+          const el = ev && ev.target ? ev.target : document.getElementById('flareDropTopic');
+          if (!el) return;
+          const now = performance.now();
+          const curLen = el.value.length;
+          const diffChars = curLen - lastTextLength;
+          if (curLen === 0) {
+            composerKeystrokeSamples = [];
+            lastKeystrokeTs = 0;
+            lastTextLength = 0;
+            composerPasteFlag = false;
+            return;
+          }
+          if (diffChars > 2) {
+            // Sudden multi-character insertion without paste event (e.g., drag-and-drop or mobile clipboard)
+            el.value = el.value.slice(0, lastTextLength);
+            showToast('ZERO-SLOP SHIELD: Multi-character paste blocked! Type live character by character.');
+            return;
+          }
+          if (diffChars > 0) {
+            const deltaMs = lastKeystrokeTs > 0 ? Math.max(20, Math.round(now - lastKeystrokeTs)) : 95;
+            composerKeystrokeSamples.push({ deltaMs: deltaMs, charsInserted: diffChars });
+            lastKeystrokeTs = now;
+          }
+          lastTextLength = el.value.length;
+        },
         submitFlareDrop: async function() {
           try {
             const topicEl = document.getElementById('flareDropTopic');
@@ -1447,7 +1483,13 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
               topicText: topicEl ? topicEl.value : '',
               modality: modEl ? modEl.value : 'VOICE_WAVEFORM',
               campusOnly: scopeEl ? scopeEl.value === 'campus' : false,
+              pasteDetected: false,
+              keystrokeSamples: composerKeystrokeSamples.length >= 4 ? composerKeystrokeSamples : undefined,
             });
+            composerKeystrokeSamples = [];
+            lastKeystrokeTs = 0;
+            lastTextLength = 0;
+            composerPasteFlag = false;
             await refreshState('Posted to nearby feed');
           } catch (e) { showToast(e.message); }
         },
@@ -1709,7 +1751,17 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
             ? modalityRaw
             : 'VOICE_WAVEFORM';
         const campusOnly = Boolean(body['campusOnly']);
-        const capsule = router.emitLiveFlareDrop({ topicText, modality, campusOnly });
+        const pasteDetected = Boolean(body['pasteDetected']);
+        const keystrokeSamples = Array.isArray(body['keystrokeSamples'])
+          ? (body['keystrokeSamples'] as Array<{ deltaMs: number; charsInserted: number }>)
+          : undefined;
+        const capsule = router.emitLiveFlareDrop({
+          topicText,
+          modality,
+          campusOnly,
+          pasteDetected,
+          keystrokeSamples,
+        });
         await db.insertFlareCapsule(capsule);
         sendJson(res, 200, { capsule, isCuriosityUnlocked: true });
         return;

@@ -9,7 +9,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-flare_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flare_local_dev_password_change_me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-225387}
       POSTGRES_DB: ${POSTGRES_DB:-flare_enterprise}
     ports:
       - "5435:5432"

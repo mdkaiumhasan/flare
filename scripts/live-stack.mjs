@@ -36,7 +36,7 @@ function isDockerDaemonRunning() {
     execSync('docker info --format "{{.ServerVersion}}"', {
       cwd: ROOT_DIR,
       stdio: 'ignore',
-      timeout: 15000,
+      timeout: 5000,
     });
     return true;
   } catch {
@@ -59,7 +59,7 @@ async function ensureDockerAndRealtimeGo() {
       } catch {
         // Ignore
       }
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 25; i++) {
         await sleep(2000);
         if (isDockerDaemonRunning()) {
           console.log('[FLARE-LIVE] Docker Desktop daemon is ONLINE.');
@@ -70,8 +70,7 @@ async function ensureDockerAndRealtimeGo() {
   }
 
   if (!isDockerDaemonRunning()) {
-    console.warn('[FLARE-LIVE] Docker CLI probe timed out; assuming existing containers or fallback mode.');
-    return;
+    throw new Error('Docker Desktop daemon is not reachable. Please ensure Docker Desktop is running.');
   }
 
   console.log('[FLARE-LIVE] Starting Docker containers: postgres (:5432), valkey (:6379), nats (:4222), realtime-go (:4100)...');
@@ -153,7 +152,7 @@ async function main() {
       ? {
           DATABASE_URL:
             process.env.DATABASE_URL ??
-            'postgres://flare_admin:flare_local_dev_password_change_me@127.0.0.1:5435/flare_enterprise',
+            'postgres://flare_admin:225387@127.0.0.1:5435/flare_enterprise',
         }
       : {}),
     VALKEY_URL: process.env.VALKEY_URL ?? 'redis://127.0.0.1:6379',
@@ -232,16 +231,13 @@ async function main() {
     process.exit(0);
   });
 
-  // Wait for all services to pass HTTP health probes
+  // Wait for all 5 services (4 Node + 1 Dockerized Go Gateway) to pass HTTP health probes
   await Promise.all([
     waitForHttpHealth('Consumer Web (:3000)', 'http://127.0.0.1:3000/healthz'),
     waitForHttpHealth('Sovereign Overwatch (:3001)', 'http://127.0.0.1:3001/healthz'),
     waitForHttpHealth('Core API (:4000)', 'http://127.0.0.1:4000/healthz'),
+    waitForHttpHealth('Realtime Go Gateway [Docker] (:4100)', 'http://127.0.0.1:4100/healthz'),
     waitForHttpHealth('AI Worker (:4200)', 'http://127.0.0.1:4200/healthz'),
-    waitForHttpHealth('Realtime Go Gateway [Docker] (:4100)', 'http://127.0.0.1:4100/healthz').catch(() => {
-      console.warn('[FLARE-LIVE] Note: Realtime-Go (:4100) container still warming up.');
-      return true;
-    }),
   ]);
 
   logBanner('ALL 5 FLARE SERVICES & DOCKER INFRASTRUCTURE ARE LIVE & HEALTHY');

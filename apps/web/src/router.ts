@@ -50,11 +50,13 @@ import {
   calculateBudgetPacing,
   calculatePodUnitEconomics,
   estimatePodComputeCost,
+  verifyKeystrokeKinematics,
   DUNBAR_INNER_ORBIT_MAX,
   DUNBAR_OUTER_ORBIT_MAX,
   type ConstellationMemoryPayload,
   type SealedConstellationMemory,
   type EphemeralPodPassData,
+  type KeystrokeSample,
 } from '@flare/shared';
 import type {
   ConsumerSurfaceId,
@@ -250,8 +252,19 @@ export class FlareWebRouter {
     topicText: string;
     modality: 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_KEYSTROKE';
     campusOnly?: boolean;
+    pasteDetected?: boolean;
+    keystrokeSamples?: readonly KeystrokeSample[];
   }): RadarCapsuleNode {
     const cleanText = input.topicText.trim();
+    if (input.pasteDetected) {
+      throw new Error('ZERO_SLOP_PASTE_BLOCKED: Copy-paste is strictly prohibited. Please type your live thought.');
+    }
+    if (input.keystrokeSamples && input.keystrokeSamples.length > 0) {
+      const verdict = verifyKeystrokeKinematics(input.keystrokeSamples);
+      if (!verdict.isAuthenticHuman) {
+        throw new Error(`ZERO_SLOP_KINEMATICS_REJECTED: ${verdict.reason}`);
+      }
+    }
     if (cleanText.length < 4) {
       throw new Error('ZERO_SLOP_REJECTED: Live thought must be at least 4 characters');
     }

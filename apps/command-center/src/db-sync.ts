@@ -22,7 +22,7 @@ import type { HsgeOmegaWeights, MonteCarloSimulationSummary } from '@flare/proto
 import type { OverwatchControllersBundle } from './server.js';
 
 const DEFAULT_PG_URL =
-  'postgres://flare_admin:flare_local_dev_password_change_me@127.0.0.1:5435/flare_enterprise';
+  'postgres://flare_admin:225387@127.0.0.1:5435/flare_enterprise';
 
 export class OverwatchPostgresPersistence {
   private pool: Pool | null = null;
