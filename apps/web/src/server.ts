@@ -232,6 +232,15 @@ export function renderWebDashboardHtml(
     .btn-danger { background: var(--danger-bg); border-color: rgba(225, 29, 72, 0.2); color: var(--danger); font-weight: 600; border-radius: 999px; }
     .btn-sm { height: 33px; padding: 0 12px; font-size: 12.5px; }
 
+    .composer-card { padding: 14px 16px; }
+    .composer-body { display: flex; gap: 11px; align-items: flex-start; }
+    .composer-input { min-height: 52px; padding: 10px 12px; font-size: 13.5px; resize: none; line-height: 1.45; }
+    .composer-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 9px; gap: 6px; flex-wrap: nowrap; }
+    .composer-modes { display: flex; gap: 5px; align-items: center; flex-wrap: nowrap; min-width: 0; }
+    .composer-btn { height: 32px; padding: 0 11px; font-size: 12.5px; gap: 4px; flex-shrink: 0; }
+    .composer-post-btn { height: 32px; padding: 0 16px; font-size: 13px; flex-shrink: 0; gap: 5px; }
+    .composer-aud-select { width: auto; height: 32px; padding: 0 24px 0 10px; border-radius: 999px; font-size: 11.5px; flex-shrink: 0; }
+
     /* 3-Column Flexbox Shell + Silky 60fps Spring Motion Collapsible Rail (Zero Overlap) */
     .app-layout { width: 100%; max-width: 1220px; margin: 0 auto; display: flex; align-items: flex-start; gap: 20px; padding: 18px 20px 88px; }
     .app-layout > main { flex: 1 1 0%; width: 100%; min-width: 0; }
@@ -424,6 +433,23 @@ export function renderWebDashboardHtml(
       .prof-stats-bar { grid-template-columns: repeat(4, 1fr); gap: 4px; }
       .prof-stat-val { font-size: 15.5px; }
       .prof-stat-lbl { font-size: 10px; letter-spacing: 0.01em; white-space: nowrap; }
+      .composer-card { padding: 10px 12px; }
+      .composer-body { gap: 8px; }
+      .composer-body > .avatar { width: 34px; height: 34px; }
+      .composer-input { min-height: 42px; height: 42px; padding: 7px 11px; font-size: 13px; border-radius: 10px; line-height: 1.4; }
+      .composer-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: nowrap; gap: 3px; margin-top: 7px; width: 100%; }
+      .composer-modes { display: flex; gap: 3px; align-items: center; flex-wrap: nowrap; min-width: 0; }
+      .composer-btn { height: 28px; padding: 0 7px; font-size: 11px; gap: 3px; flex-shrink: 0; }
+      .composer-btn span { font-size: 11px; }
+      .composer-btn svg { width: 12.5px; height: 12.5px; }
+      .composer-post-btn { height: 28px; padding: 0 10px; font-size: 11.5px; gap: 3px; flex-shrink: 0; }
+      .composer-post-btn svg { width: 12.5px; height: 12.5px; }
+      .composer-aud-select { height: 28px; padding: 0 18px 0 7px; font-size: 10.5px; }
+    }
+    @media (max-width: 375px) {
+      .composer-btn { padding: 0 5px; font-size: 10px; }
+      .composer-btn span { font-size: 10px; }
+      .composer-post-btn { padding: 0 7px; font-size: 10.5px; }
     }
   </style>
 </head>
@@ -863,20 +889,20 @@ export function renderWebDashboardHtml(
           '</div>';
         }
 
-        return '<div class="card">' +
-          '<div style="display:flex;gap:11px;align-items:flex-start;">' +
-            avatar(s.handle || s.displayName) +
+        return '<div class="card composer-card">' +
+          '<div class="composer-body">' +
+            avatar(s.handle || s.displayName, false, s.avatarDataUrl) +
             '<div style="flex:1;min-width:0;">' +
-              '<textarea id="flareTopicInput" class="textarea" placeholder="What\\'s happening nearby?"></textarea>' +
+              '<textarea id="flareTopicInput" class="textarea composer-input" placeholder="What\\'s happening nearby?"></textarea>' +
               media +
-              '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:8px;flex-wrap:wrap;">' +
-                '<div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">' +
-                  '<button type="button" class="btn btn-sm btn-pill ' + (composerMode === 'LIVE_KEYSTROKE' ? 'btn-primary' : '') + '" onclick="window.flareApp.setMode(\\'LIVE_KEYSTROKE\\')">' + IC.pen + '<span>Text</span></button>' +
-                  '<button type="button" class="btn btn-sm btn-pill ' + (composerMode === 'VOICE_WAVEFORM' ? 'btn-primary' : '') + '" onclick="window.flareApp.setMode(\\'VOICE_WAVEFORM\\')">' + IC.mic + '<span>Voice</span></button>' +
-                  '<button type="button" class="btn btn-sm btn-pill ' + (composerMode === 'DUAL_LIVE_LENS' ? 'btn-primary' : '') + '" onclick="window.flareApp.setMode(\\'DUAL_LIVE_LENS\\')">' + IC.cam + '<span>Camera</span></button>' +
-                  (s.campusDomain ? '<select class="select" style="width:auto;height:33px;padding:0 28px 0 12px;border-radius:999px;font-size:12px;" onchange="window.flareApp.setAud(this.value)"><option value="everyone" ' + (composerAudience === 'everyone' ? 'selected' : '') + '>Everyone</option><option value="campus" ' + (composerAudience === 'campus' ? 'selected' : '') + '>' + esc(s.campusDomain) + '</option></select>' : '') +
+              '<div class="composer-actions">' +
+                '<div class="composer-modes">' +
+                  '<button type="button" class="btn btn-sm btn-pill composer-btn ' + (composerMode === 'LIVE_KEYSTROKE' ? 'btn-primary' : '') + '" onclick="window.flareApp.setMode(\\'LIVE_KEYSTROKE\\')">' + IC.pen + '<span>Text</span></button>' +
+                  '<button type="button" class="btn btn-sm btn-pill composer-btn ' + (composerMode === 'VOICE_WAVEFORM' ? 'btn-primary' : '') + '" onclick="window.flareApp.setMode(\\'VOICE_WAVEFORM\\')">' + IC.mic + '<span>Voice</span></button>' +
+                  '<button type="button" class="btn btn-sm btn-pill composer-btn ' + (composerMode === 'DUAL_LIVE_LENS' ? 'btn-primary' : '') + '" onclick="window.flareApp.setMode(\\'DUAL_LIVE_LENS\\')">' + IC.cam + '<span>Camera</span></button>' +
+                  (s.campusDomain ? '<select class="select composer-aud-select" onchange="window.flareApp.setAud(this.value)"><option value="everyone" ' + (composerAudience === 'everyone' ? 'selected' : '') + '>Everyone</option><option value="campus" ' + (composerAudience === 'campus' ? 'selected' : '') + '>' + esc(s.campusDomain) + '</option></select>' : '') +
                 '</div>' +
-                '<button type="button" class="btn btn-primary btn-sm" style="padding:0 16px;height:35px;" onclick="window.flareApp.dropFlare()"><span>Post</span>' + IC.arrow + '</button>' +
+                '<button type="button" class="btn btn-primary btn-sm composer-post-btn" onclick="window.flareApp.dropFlare()"><span>Post</span>' + IC.arrow + '</button>' +
               '</div>' +
             '</div>' +
           '</div>' +
