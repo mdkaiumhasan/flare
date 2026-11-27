@@ -455,13 +455,30 @@ export function renderWebDashboardHtml(
 
       let state = window.__FLARE_INITIAL_STATE__;
       let authTab = 'register', showPw = false, authToken = '';
-      try { authToken = sessionStorage.getItem('flare_auth_token') || ''; } catch (_e) {}
+      try {
+        const savedTheme = localStorage.getItem('flare_theme');
+        if (savedTheme === 'day' || savedTheme === 'night') {
+          state.theme = savedTheme;
+          document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+        authToken = sessionStorage.getItem('flare_auth_token') || '';
+        if (authToken) {
+          const cachedRaw = sessionStorage.getItem('flare_cached_state');
+          if (cachedRaw) {
+            const parsed = JSON.parse(cachedRaw);
+            if (parsed && parsed.authenticated && parsed.session) {
+              state = parsed;
+              document.documentElement.setAttribute('data-theme', state.theme || 'day');
+            }
+          }
+        }
+      } catch (_e) {}
 
       let composerMode = 'LIVE_KEYSTROKE', composerAudience = 'everyone', composerDraft = '', pasteFlag = false, keystrokes = [], lastKeyMs = 0;
       let mediaRecorder = null, micStream = null, isRec = false, recSec = 0, recTimer = null, recAudioUrl = null, recAudioDur = 0;
       let camStream = null, camOpen = false, camImgUrl = null;
       let activeAudio = null, playingId = null, mintedPass = null, decrypted = {}, lastAlibi = null, geo = null, toastT = null;
-      let viewedProfile = null, profTab = 'timeline', profEditing = false, profEditSec = 'basic', profAboutSec = 'overview', profEditDraft = null, dirQuery = '', dirResults = null, editAvatarDraft = undefined, editCoverDraft = undefined;
+      let viewedProfile = state.profile || null, profTab = 'timeline', profEditing = false, profEditSec = 'basic', profAboutSec = 'overview', profEditDraft = null, dirQuery = '', dirResults = null, editAvatarDraft = undefined, editCoverDraft = undefined;
       let notifFilter = 'all';
       let sidebarExpanded = false;
       try { sidebarExpanded = localStorage.getItem('flare_sb_exp') === '1'; } catch (_e) {}
@@ -679,9 +696,49 @@ export function renderWebDashboardHtml(
         return data;
       }
 
+      function persistCachedState(snap) {
+        try {
+          if (snap && snap.theme) localStorage.setItem('flare_theme', snap.theme);
+          if (!snap || !snap.authenticated || !snap.session) {
+            sessionStorage.removeItem('flare_cached_state');
+            return;
+          }
+          try {
+            sessionStorage.setItem('flare_cached_state', JSON.stringify(snap));
+          } catch (_quotaErr) {
+            const slim = {
+              authenticated: true,
+              theme: snap.theme,
+              activeSurface: snap.activeSurface,
+              session: snap.session,
+              profile: snap.profile ? { ...snap.profile, recentPosts: [] } : null,
+              notifications: snap.notifications || { unreadCount: 0, items: [] },
+              nearbyUsers: snap.nearbyUsers || [],
+              openPods: snap.openPods || [],
+              radar: snap.radar ? { ...snap.radar, capsules: [] } : { capsules: [] },
+              pod: snap.pod || { podId: null, participants: [], messages: [] },
+              musicSync: snap.musicSync || { activeTrack: null, matchedListeners: [] },
+              showdown: snap.showdown || { hasActiveShowdown: false, votesA: 0, votesB: 0 },
+              vault: snap.vault || { capsules: [] },
+              orbits: snap.orbits || { innerMax: 15, outerMax: 150, peers: [] },
+              partnerPortal: snap.partnerPortal || { venues: [] },
+            };
+            sessionStorage.setItem('flare_cached_state', JSON.stringify(slim));
+          }
+        } catch (_e) {}
+      }
+
       async function sync(msg, redraw = true) {
         const snap = await api('GET', '/api/state');
+        if (!snap || !snap.authenticated) {
+          authToken = '';
+          try {
+            sessionStorage.removeItem('flare_auth_token');
+            sessionStorage.removeItem('flare_cached_state');
+          } catch (_e) {}
+        }
         state = snap;
+        persistCachedState(snap);
         if (state.profile && (!viewedProfile || viewedProfile.isOwnProfile)) {
           viewedProfile = state.profile;
         }
@@ -1500,9 +1557,12 @@ export function renderWebDashboardHtml(
           stopStreams();
           try { await api('POST', '/api/auth/logout', {}); } catch (_e) {}
           authToken = '';
-          try { sessionStorage.removeItem('flare_auth_token'); } catch (_e) {}
-          state = { authenticated: false, theme: state.theme || 'day', session: null, profile: null };
-          viewedProfile = null; profEditing = false; dirQuery = ''; dirResults = null; editAvatarDraft = undefined; editCoverDraft = undefined;
+          try {
+            sessionStorage.removeItem('flare_auth_token');
+            sessionStorage.removeItem('flare_cached_state');
+          } catch (_e) {}
+          state = { authenticated: false, theme: state.theme || 'day', session: null, profile: null, notifications: { unreadCount: 0, items: [] } };
+          viewedProfile = null; profEditing = false; profEditDraft = null; dirQuery = ''; dirResults = null; editAvatarDraft = undefined; editCoverDraft = undefined;
           authDraft.displayName = ''; authDraft.handle = ''; authDraft.password = ''; authDraft.campusEmail = ''; authDraft.bio = ''; authDraft.loginHandle = ''; authDraft.loginPassword = '';
           render();
         },
@@ -1511,6 +1571,7 @@ export function renderWebDashboardHtml(
           const r = await api('POST', '/api/theme/toggle', {});
           state.theme = r.theme;
           document.documentElement.setAttribute('data-theme', state.theme);
+          persistCachedState(state);
           const isDay = state.theme !== 'night';
           document.querySelectorAll('.theme-toggle-btn').forEach((btn) => {
             const cls = btn.classList.contains('sb-theme-btn') ? 'sb-act-lbl' : '';
@@ -1778,8 +1839,34 @@ export function renderWebDashboardHtml(
         }),
       };
 
-      render();
-      if (authToken) sync().catch(() => {});
+      if (!authToken) {
+        render();
+      } else if (state.authenticated && state.session) {
+        render();
+        sync().catch(() => {
+          authToken = '';
+          try {
+            sessionStorage.removeItem('flare_auth_token');
+            sessionStorage.removeItem('flare_cached_state');
+          } catch (_e) {}
+          state = { authenticated: false, theme: state.theme || 'day', session: null };
+          render();
+        });
+      } else {
+        const bootMount = $('shellMount');
+        if (bootMount) {
+          bootMount.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;"><div class="brand-logo" style="width:44px;height:44px;">' + IC.mark + '</div></div>';
+        }
+        sync().catch(() => {
+          authToken = '';
+          try {
+            sessionStorage.removeItem('flare_auth_token');
+            sessionStorage.removeItem('flare_cached_state');
+          } catch (_e) {}
+          state = { authenticated: false, theme: state.theme || 'day', session: null };
+          render();
+        });
+      }
       setInterval(() => {
         if (!authToken || !state.authenticated || isRec || camOpen || playingId || profEditing || dirResults !== null) return;
         const tag = document.activeElement ? document.activeElement.tagName : '';
