@@ -152,7 +152,7 @@ async function main() {
       ? {
           DATABASE_URL:
             process.env.DATABASE_URL ??
-            'postgres://flare_admin:flare_local_dev_password_change_me@127.0.0.1:5432/flare_enterprise',
+            'postgres://flare_admin:flare_local_dev_password_change_me@127.0.0.1:5435/flare_enterprise',
         }
       : {}),
     VALKEY_URL: process.env.VALKEY_URL ?? 'redis://127.0.0.1:6379',

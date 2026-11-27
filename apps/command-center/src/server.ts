@@ -35,6 +35,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { fileURLToPath } from 'node:url';
 import { StaffRole, NuclearApprovalStatus } from '@flare/proto';
 import { wcagContrastRatio, type ThemeMode } from '@flare/ui-tokens';
+import { OverwatchPostgresPersistence } from './db-sync.js';
 import { SovereignOverwatchShell } from './shell.js';
 import type { CommandModuleId } from './types.js';
 import {
@@ -80,20 +81,20 @@ const MODULE_META: ReadonlyArray<{
   readonly title: string;
   readonly group: string;
 }> = [
-  { id: 'digital-twin', code: 'M01', title: '3D Digital Twin Sim', group: 'SPATIAL & AI' },
-  { id: 'hsge-war-room', code: 'M02', title: 'HSGE-OMEGA War-Room', group: 'SPATIAL & AI' },
-  { id: 'oracle-console', code: 'M03', title: 'ORACLE OLAP Copilot', group: 'SPATIAL & AI' },
-  { id: 'showdown-director', code: 'M04', title: '9:09 Showdown Director', group: 'GROWTH & OPS' },
-  { id: 'city-ignition', code: 'M05', title: 'City Ignition & Rings', group: 'GROWTH & OPS' },
-  { id: 'mirror-safety', code: 'M06', title: 'Phantom Mirror Safety', group: 'SAFETY & B2B' },
-  { id: 'demand-gap-radar', code: 'M07', title: 'B2B Demand-Gap Radar', group: 'SAFETY & B2B' },
-  { id: 'finops-ticker', code: 'M08', title: 'Live FinOps Ticker', group: 'SAFETY & B2B' },
-  { id: 'dunbar-science', code: 'M09', title: 'Dunbar Orbit Science', group: 'GOVERNANCE' },
-  { id: 'sre-chaos', code: 'M10', title: 'SRE Kill-Switches', group: 'GOVERNANCE' },
-  { id: 'remote-theme-ota', code: 'M11', title: 'Remote Theme & OTA', group: 'GOVERNANCE' },
-  { id: 'legal-vault', code: 'M12', title: 'Legal Crypto-Shred Vault', group: 'GOVERNANCE' },
-  { id: 'merkle-verifier', code: 'M13', title: 'Merkle Audit Verifier', group: 'GOVERNANCE' },
-];
+    { id: 'digital-twin', code: 'M01', title: '3D Digital Twin Sim', group: 'SPATIAL & AI' },
+    { id: 'hsge-war-room', code: 'M02', title: 'HSGE-OMEGA War-Room', group: 'SPATIAL & AI' },
+    { id: 'oracle-console', code: 'M03', title: 'ORACLE OLAP Copilot', group: 'SPATIAL & AI' },
+    { id: 'showdown-director', code: 'M04', title: '9:09 Showdown Director', group: 'GROWTH & OPS' },
+    { id: 'city-ignition', code: 'M05', title: 'City Ignition & Rings', group: 'GROWTH & OPS' },
+    { id: 'mirror-safety', code: 'M06', title: 'Phantom Mirror Safety', group: 'SAFETY & B2B' },
+    { id: 'demand-gap-radar', code: 'M07', title: 'B2B Demand-Gap Radar', group: 'SAFETY & B2B' },
+    { id: 'finops-ticker', code: 'M08', title: 'Live FinOps Ticker', group: 'SAFETY & B2B' },
+    { id: 'dunbar-science', code: 'M09', title: 'Dunbar Orbit Science', group: 'GOVERNANCE' },
+    { id: 'sre-chaos', code: 'M10', title: 'SRE Kill-Switches', group: 'GOVERNANCE' },
+    { id: 'remote-theme-ota', code: 'M11', title: 'Remote Theme & OTA', group: 'GOVERNANCE' },
+    { id: 'legal-vault', code: 'M12', title: 'Legal Crypto-Shred Vault', group: 'GOVERNANCE' },
+    { id: 'merkle-verifier', code: 'M13', title: 'Merkle Audit Verifier', group: 'GOVERNANCE' },
+  ];
 
 function escapeHtml(text: string): string {
   return text
@@ -1458,13 +1459,24 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
   readonly server: Server;
   readonly shell: SovereignOverwatchShell;
   readonly controllers: OverwatchControllersBundle;
+  readonly db: OverwatchPostgresPersistence;
 } {
   const bundle = createDefaultBundle(initialTheme);
+  const db = new OverwatchPostgresPersistence();
+  let dbSeeded = false;
   const { shell, twin, warRoom, oracle, director, ignition, mirror, demandRadar, finops, dunbar, sre, ota, legal, merkle } =
     bundle;
 
+  const ensureDbInit = async () => {
+    if (!dbSeeded) {
+      dbSeeded = true;
+      await db.initAndSeed(bundle);
+    }
+  };
+
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = (req.url ?? '/').split('?')[0];
+    await ensureDbInit();
 
     try {
       if (req.method === 'GET' && url === '/healthz') {
@@ -1474,12 +1486,16 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
           activeModule: shell.getActiveModule(),
           theme: shell.getTheme(),
           surface: shell.getSemanticTheme().surface,
+          databaseConnected: db.isReady(),
         });
         return;
       }
 
       if (req.method === 'GET' && url === '/api/state') {
-        sendJson(res, 200, buildSnapshot(bundle));
+        sendJson(res, 200, {
+          ...buildSnapshot(bundle),
+          databaseConnected: db.isReady(),
+        });
         return;
       }
 
@@ -1592,6 +1608,7 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
           targetScope: 'global',
           cosignerStaffId: cosignerId,
         });
+        await db.syncMerkleChainToDb(bundle);
         sendJson(res, 200, { ...outcome, nuclearBar: shell.getNuclearBarState() });
         return;
       }
@@ -1601,6 +1618,7 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
         const agentCount = Number(body['agentCount'] ?? 1000);
         twin.setAgentCount(agentCount);
         const summary = twin.runSimulation(agentCount);
+        await db.recordTwinSim(shell.getActiveMetro(), summary);
         sendJson(res, 200, summary);
         return;
       }
@@ -1609,9 +1627,9 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
         const body = await readJsonBody(req);
         const updated = warRoom.updateWeights({
           ...(typeof body['weightSemantic'] === 'number' ? { weightSemantic: body['weightSemantic'] } : {}),
-          ...(typeof body['weightSpatial'] === 'number' ? { weightSpatial: body['weightSpatial'] } : {}),
-          ...(typeof body['weightHawkes'] === 'number' ? { weightHawkes: body['weightHawkes'] } : {}),
-          ...(typeof body['weightCate'] === 'number' ? { weightCate: body['weightCate'] } : {}),
+          ...(typeof body['weightSpatial'] === 'number' ? { weightSpatialGravity: body['weightSpatial'] } : {}),
+          ...(typeof body['weightHawkes'] === 'number' ? { weightAffective: body['weightHawkes'] } : {}),
+          ...(typeof body['weightCate'] === 'number' ? { weightOrbitAffinity: body['weightCate'] } : {}),
         });
         merkle.appendRecord({
           actorStaffId: shell.getStaffSession()?.staffId ?? 'staff_sovereign_01',
@@ -1620,6 +1638,8 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
           targetScope: `metro:${shell.getActiveMetro()}`,
           cosignerStaffId: 'staff_sre_02',
         });
+        await db.updateHsgeWeights(shell.getActiveMetro(), updated);
+        await db.syncMerkleChainToDb(bundle);
         sendJson(res, 200, updated);
         return;
       }
@@ -1628,6 +1648,7 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
         const body = await readJsonBody(req);
         const prompt = String(body['prompt'] ?? '');
         const response = oracle.submitPrompt(prompt, 'FOUNDER_SOVEREIGN');
+        await db.insertOracleQueryLog(response);
         sendJson(res, 200, response);
         return;
       }
@@ -1669,7 +1690,7 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
 
       if (req.method === 'POST' && url === '/api/demand/record') {
         const body = await readJsonBody(req);
-        demandRadar.recordDemandPoint({
+        const pt = {
           spatialCellId: String(body['spatialCellId'] ?? 'fh3:r9:-4190:1439'),
           centroidLat: Number(body['centroidLat'] ?? 30.2512),
           centroidLng: Number(body['centroidLng'] ?? -97.7495),
@@ -1677,7 +1698,9 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
           nearbyPartnerVenues: Number(body['nearbyPartnerVenues'] ?? 1),
           unmonetizedImpressions: Number(body['unmonetizedImpressions'] ?? 1400),
           suggestedCpaBidCents: Number(body['suggestedCpaBidCents'] ?? 850),
-        });
+        };
+        demandRadar.recordDemandPoint(pt);
+        await db.upsertDemandGap(pt);
         sendJson(res, 200, { gaps: demandRadar.getDemandGaps(shell.getActiveMetro()) });
         return;
       }
@@ -1689,7 +1712,9 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
           Number(body['durationMinutes'] ?? 45),
           Number(body['memberCount'] ?? 5),
         );
-        sendJson(res, 200, finops.getMetrics());
+        const metrics = finops.getMetrics();
+        await db.updateFinOpsLedger(metrics);
+        sendJson(res, 200, metrics);
         return;
       }
 
@@ -1715,6 +1740,8 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
           targetScope: target.targetKey,
           cosignerStaffId: 'staff_sre_02',
         });
+        await db.updateKillSwitch(id, activate, staffId);
+        await db.syncMerkleChainToDb(bundle);
         sendJson(res, 200, target);
         return;
       }
@@ -1727,6 +1754,7 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
           defaultTheme,
           dynamicBanners: [banner],
         });
+        await db.updateRemoteOta(updated);
         sendJson(res, 200, updated);
         return;
       }
@@ -1744,6 +1772,7 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
           targetScope: `user:${userId}`,
           cosignerStaffId: 'SYSTEM_KMS',
         });
+        await db.syncMerkleChainToDb(bundle);
         sendJson(res, 200, receipt);
         return;
       }
@@ -1757,12 +1786,14 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
         const body = await readJsonBody(req);
         const seq = Number(body['sequence'] ?? 2);
         const report = merkle.simulateTamperAttack(seq);
+        await db.syncMerkleChainToDb(bundle);
         sendJson(res, 200, report);
         return;
       }
 
       if (req.method === 'POST' && url === '/api/merkle/reset') {
         merkle.resetAndSeedChain();
+        await db.syncMerkleChainToDb(bundle);
         sendJson(res, 200, merkle.verifyLiveChain());
         return;
       }
@@ -1780,7 +1811,7 @@ export function createOverwatchServer(initialTheme: ThemeMode = 'night'): {
     }
   });
 
-  return { server, shell, controllers: bundle };
+  return { server, shell, controllers: bundle, db };
 }
 
 const isDirectMain =

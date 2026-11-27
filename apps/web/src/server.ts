@@ -12,6 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { fileURLToPath } from 'node:url';
 import type { ThemeMode } from '@flare/ui-tokens';
 import type { ConstellationMemoryPayload } from '@flare/shared';
+import { WebPostgresPersistence } from './db-sync.js';
 import { FlareWebRouter } from './router.js';
 import type { ConsumerSurfaceId } from './types.js';
 
@@ -774,8 +775,8 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
                 </div>
                 <span class="tag subtle">15% Off</span>
               </div>`,
-            )
-            .join('')}
+      )
+      .join('')}
         </div>
       </div>
 
@@ -1169,7 +1170,7 @@ export function renderWebDashboardHtml(router: FlareWebRouter): string {
           '<div class="page-header">' +
             '<h1 class="page-title">Music Sync</h1>' +
             '<span class="tag ' + (s.isSynced ? 'green' : 'brand') + '">' +
-              (s.isSynced ? 'Matched within ' + s.offsetDeltaSec.toFixed(1) + 's' : 'Offset ' + s.offsetDeltaSec.toFixed(1) + 's') +
+              (s.isSynced ? 'Matched within ' + s.offsetDiffSec.toFixed(1) + 's' : 'Offset ' + s.offsetDiffSec.toFixed(1) + 's') +
             '</span>' +
           '</div>' +
 
@@ -1601,8 +1602,11 @@ function sendJson(res: ServerResponse, statusCode: number, payload: unknown): vo
 export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
   readonly server: Server;
   readonly router: FlareWebRouter;
+  readonly db: WebPostgresPersistence;
 } {
   const router = new FlareWebRouter(initialTheme);
+  const db = new WebPostgresPersistence();
+  let dbSeeded = false;
   router.setSession({
     userId: 'usr_patron_01',
     displayName: 'Patron Vance',
@@ -1613,8 +1617,16 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
     tier: 'PLUS',
   });
 
+  const ensureDbInit = async () => {
+    if (!dbSeeded) {
+      dbSeeded = true;
+      await db.initAndSeed(router);
+    }
+  };
+
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = (req.url ?? '/').split('?')[0];
+    await ensureDbInit();
 
     try {
       if (req.method === 'GET' && url === '/healthz') {
@@ -1623,6 +1635,7 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
           service: 'flare-web',
           activeSurface: router.getActiveSurface(),
           theme: router.getTheme(),
+          databaseConnected: db.isReady(),
         });
         return;
       }
@@ -1632,12 +1645,14 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         sendJson(res, 200, {
           ...snapshot,
           venues: router.listPartnerVenues(),
+          databaseConnected: db.isReady(),
         });
         return;
       }
 
       if (req.method === 'POST' && url === '/api/theme/toggle') {
         const nextMode = router.toggleTheme();
+        await db.recordUiPreference({ themeMode: nextMode });
         sendJson(res, 200, {
           theme: nextMode,
           accessibility: router.verifyThemeAccessibility(),
@@ -1649,6 +1664,7 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         const body = await readJsonBody(req);
         const mode: ThemeMode = body['mode'] === 'day' ? 'day' : 'night';
         router.setTheme(mode);
+        await db.recordUiPreference({ themeMode: mode });
         sendJson(res, 200, {
           theme: router.getTheme(),
           accessibility: router.verifyThemeAccessibility(),
@@ -1660,12 +1676,14 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         const body = await readJsonBody(req);
         const surfaceId = String(body['surfaceId'] ?? 'radar') as ConsumerSurfaceId;
         router.navigate(surfaceId);
+        await db.recordUiPreference({ activeSurface: surfaceId });
         sendJson(res, 200, { activeSurface: router.getActiveSurface() });
         return;
       }
 
       if (req.method === 'POST' && url === '/api/radar/campus-ring') {
         const campusRingActive = router.toggleCampusRing();
+        await db.recordUiPreference({ campusRingActive });
         sendJson(res, 200, {
           campusRingActive,
           capsules: router.getVisibleRadarCapsules(),
@@ -1677,6 +1695,7 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         const body = await readJsonBody(req);
         const unlocked = Boolean(body['unlocked']);
         router.setCuriosityGateUnlocked(unlocked);
+        await db.recordUiPreference({ curiosityGateUnlocked: unlocked });
         sendJson(res, 200, { isCuriosityUnlocked: unlocked });
         return;
       }
@@ -1691,12 +1710,14 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
             : 'VOICE_WAVEFORM';
         const campusOnly = Boolean(body['campusOnly']);
         const capsule = router.emitLiveFlareDrop({ topicText, modality, campusOnly });
+        await db.insertFlareCapsule(capsule);
         sendJson(res, 200, { capsule, isCuriosityUnlocked: true });
         return;
       }
 
       if (req.method === 'POST' && url === '/api/pod/quorum-hold') {
         const result = router.triggerQuorumResonanceLock();
+        await db.updatePodQuorumLock('pod_atx_rainey_01', result.remainingSeconds, result.wireHexPreview);
         sendJson(res, 200, result);
         return;
       }
@@ -1704,6 +1725,7 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
       if (req.method === 'POST' && url === '/api/pod/message') {
         const body = await readJsonBody(req);
         const message = router.appendPodChatMessage(String(body['text'] ?? ''));
+        await db.insertPodChatMessage('pod_atx_rainey_01', message);
         sendJson(res, 200, { message });
         return;
       }
@@ -1713,6 +1735,7 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         const targetUserId = String(body['targetUserId'] ?? '');
         const voterId = router.getSession()?.userId ?? 'usr_patron_01';
         const outcome = router.castDoubleBlindResonate('pod_atx_rainey_01', voterId, targetUserId);
+        await db.insertResonateBallot('pod_atx_rainey_01', voterId, targetUserId);
         sendJson(res, 200, outcome);
         return;
       }
@@ -1724,6 +1747,14 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         const peerIsrc = String(body['peerIsrc'] ?? myIsrc);
         const peerOffsetSec = Number(body['peerOffsetSec'] ?? 134.2);
         const evaluation = router.checkSoundtrackTwin(myIsrc, myOffsetSec, peerIsrc, peerOffsetSec);
+        await db.insertSoundtrackCheck({
+          userId: router.getSession()?.userId ?? 'usr_patron_01',
+          isrc: myIsrc,
+          myOffsetSec,
+          peerOffsetSec,
+          offsetDeltaSec: evaluation.offsetDiffSec,
+          isSynced: evaluation.isSynced,
+        });
         sendJson(res, 200, evaluation);
         return;
       }
@@ -1732,6 +1763,7 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         const body = await readJsonBody(req);
         const choice: 'A' | 'B' = body['choice'] === 'B' ? 'B' : 'A';
         const result = router.submitShowdownVote(choice);
+        await db.updateShowdownVotes(result.votesA, result.votesB, result.split.ratioA);
         sendJson(res, 200, result);
         return;
       }
@@ -1763,6 +1795,15 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
           memoryKind,
           reflectionsText: String(body['reflectionsText'] ?? 'Verified IRL Campfire Pod'),
         });
+        await db.insertVaultCapsuleRecord({
+          memoryId: capsule.memoryId,
+          venueName: capsule.venueName,
+          spatialCellId: capsule.spatialCellId,
+          memoryKind: capsule.memoryKind,
+          ivHex: capsule.sealed.ivHex,
+          authTagHex: capsule.sealed.authTagHex,
+          encryptedPayloadB64: capsule.sealed.encryptedPayloadB64,
+        });
         sendJson(res, 200, capsule);
         return;
       }
@@ -1776,6 +1817,7 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
 
       if (req.method === 'POST' && url === '/api/vault/shred') {
         const shredded = router.executeInteractiveVaultCryptoShred();
+        await db.shredVaultInDb(shredded.newDestroyedSaltFingerprint);
         sendJson(res, 200, shredded);
         return;
       }
@@ -1783,6 +1825,7 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
       if (req.method === 'POST' && url === '/api/orbits/nominate') {
         const body = await readJsonBody(req);
         const peer = router.nominateOrbitPeerForInner(String(body['peerId'] ?? ''));
+        await db.updateOrbitNomination(peer.peerId, peer.tier);
         sendJson(res, 200, peer);
         return;
       }
@@ -1792,6 +1835,11 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         const peerId = String(body['peerId'] ?? 'usr_maya_01');
         const intent = String(body['intent'] ?? 'Coffee / Walk (Next 45m)');
         const result = router.armInteractiveOpenDoorWithMidpoint(peerId, intent);
+        await db.insertOpenDoorBeacon({
+          userId: router.getSession()?.userId ?? 'usr_patron_01',
+          peerId,
+          ...result,
+        });
         sendJson(res, 200, result);
         return;
       }
@@ -1802,6 +1850,13 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         const persona: 'MOM' | 'ROOMMATE' | 'TEAM_LEAD' =
           rawPersona === 'MOM' || rawPersona === 'TEAM_LEAD' ? rawPersona : 'ROOMMATE';
         const call = router.triggerInteractiveAlibiCall(persona);
+        await db.insertAlibiCallLog({
+          callId: call.callId,
+          userId: router.getSession()?.userId ?? 'usr_patron_01',
+          persona: call.persona,
+          callerLabel: call.callerLabel,
+          openingLine: call.openingLine,
+        });
         sendJson(res, 200, call);
         return;
       }
@@ -1813,6 +1868,7 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         const callerUserId =
           typeof body['callerUserId'] === 'string' ? body['callerUserId'] : undefined;
         const updated = router.updateVenueBid(venueId, bidCents, callerUserId);
+        await db.updatePartnerVenueBid(venueId, bidCents);
         sendJson(res, 200, updated);
         return;
       }
@@ -1822,6 +1878,13 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
         const venueId = String(body['venueId'] ?? 'venue_alibi_atx');
         const timeDeltaMs = Number(body['timeDeltaMs'] ?? 1800);
         const result = router.simulateDualAttestedCheckin(venueId, timeDeltaMs);
+        await db.recordPartnerCheckin({
+          venueId,
+          userId: router.getSession()?.userId ?? 'usr_patron_01',
+          isDualAttested: result.isDualAttested,
+          cpaChargedCents: result.cpaChargedCents,
+          dailySpentCents: result.venue.dailySpentCents,
+        });
         sendJson(res, 200, result);
         return;
       }
@@ -1840,7 +1903,7 @@ export function createFlareWebServer(initialTheme: ThemeMode = 'night'): {
     }
   });
 
-  return { server, router };
+  return { server, router, db };
 }
 
 const isDirectMain =
