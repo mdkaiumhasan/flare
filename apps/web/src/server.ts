@@ -918,7 +918,7 @@ export function renderWebDashboardHtml(
       }
 
       function renderSurface() {
-        const surf = state.activeSurface, s = state.session;
+        const surf = state.activeSurface, s = state.session, isDay = state.theme !== 'night';
 
         if (surf === 'radar') {
           const r = state.radar, near = state.nearbyUsers || [];
@@ -1184,9 +1184,11 @@ export function renderWebDashboardHtml(
                   avatar(p.handle || p.displayName, false, previewAvatar) +
                   (isMe ? '<button type="button" class="prof-cam-btn" title="Change profile photo" onclick="document.getElementById(\\'avatarFileInput\\').click()">' + IC.cam + '</button>' : '') +
                 '</div>' +
-                '<div style="display:flex;gap:7px;flex-wrap:wrap;padding-top:8px;">' +
+                '<div class="prof-action-btns" style="display:flex;gap:7px;flex-wrap:wrap;padding-top:8px;align-items:center;">' +
                   (isMe
-                    ? '<button type="button" class="btn ' + (profEditing ? '' : 'btn-primary') + ' btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">' + IC.pen + '<span>' + (profEditing ? 'Cancel Editing' : 'Edit Profile') + '</span></button>'
+                    ? '<button type="button" class="btn ' + (profEditing ? '' : 'btn-primary') + ' btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">' + IC.pen + '<span>' + (profEditing ? 'Cancel Editing' : 'Edit Profile') + '</span></button>' +
+                      '<button type="button" class="btn btn-sm btn-pill theme-toggle-btn" onclick="window.flareApp.toggleTheme()" title="' + (isDay ? 'Switch to Dark Mode' : 'Switch to Light Mode') + '">' + (isDay ? IC.moon + '<span>Dark Mode</span>' : IC.sun + '<span>Light Mode</span>') + '</button>' +
+                      '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()" title="Log out">' + IC.logout + '<span>Log Out</span></button>'
                     : (p.viewerConnectionTier === 'INNER' || p.viewerConnectionTier === 'OUTER'
                         ? '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openDoor(\\'' + esc(p.userId) + '\\')">Meet Halfway</button>' +
                           (p.viewerConnectionTier === 'OUTER' ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nominate(\\'' + esc(p.userId) + '\\')">Close 15</button>' : '')
@@ -1235,6 +1237,7 @@ export function renderWebDashboardHtml(
               { id: 'work', label: 'Work & Edu', icon: IC.briefcase },
               { id: 'personal', label: 'Personal', icon: IC.heart },
               { id: 'privacy', label: 'Privacy', icon: IC.shield },
+              { id: 'settings', label: 'Settings', icon: IC.logout },
             ];
 
             let paneTitle = 'Basic Profile';
@@ -1277,6 +1280,23 @@ export function renderWebDashboardHtml(
                   '<div><label class="form-label">Languages</label><input id="epLanguages" class="input" placeholder="e.g. Bangla, English" value="' + esc(d.languages) + '" maxlength="140" /></div>' +
                 '</div>' +
                 '<div><label class="form-label">Hobbies &amp; Interests</label><input id="epInterests" class="input" placeholder="Systems, Coffee, Music, Photography" value="' + esc(d.interests) + '" maxlength="240" /></div>';
+            } else if (profEditSec === 'settings') {
+              paneTitle = 'Theme & Account Settings';
+              paneFields =
+                '<div class="soft-box" style="margin-bottom:12px;">' +
+                  '<div style="font-weight:700;font-size:14px;margin-bottom:6px;">Display Theme</div>' +
+                  '<p style="font-size:13px;color:var(--txt-sub);margin:0 0 10px;">Switch between high-contrast Day mode and OLED Night mode.</p>' +
+                  '<button type="button" class="btn btn-sm btn-pill theme-toggle-btn" onclick="window.flareApp.toggleTheme()">' +
+                    (isDay ? IC.moon + '<span>Switch to Dark Mode</span>' : IC.sun + '<span>Switch to Light Mode</span>') +
+                  '</button>' +
+                '</div>' +
+                '<div class="soft-box">' +
+                  '<div style="font-weight:700;font-size:14px;margin-bottom:6px;">Account Session</div>' +
+                  '<p style="font-size:13px;color:var(--txt-sub);margin:0 0 10px;">Signed in as @' + esc(p.handle) + ' on this device.</p>' +
+                  '<button type="button" class="btn btn-sm btn-pill" style="color:var(--danger);border-color:var(--danger);" onclick="window.flareApp.logout()">' +
+                    IC.logout + '<span>Log Out from Flare</span>' +
+                  '</button>' +
+                '</div>';
             } else {
               paneTitle = 'Privacy & Links';
               paneFields =
@@ -1325,6 +1345,9 @@ export function renderWebDashboardHtml(
               { id: 'personal', label: 'Personal', icon: IC.heart },
               { id: 'privacy', label: 'Links & Info', icon: IC.link },
             ];
+            if (isMe) {
+              aboutTabs.push({ id: 'settings', label: 'Settings', icon: IC.shield });
+            }
             let abRows = [];
             let abTitle = 'Overview';
             if (profAboutSec === 'overview') {
@@ -1342,6 +1365,11 @@ export function renderWebDashboardHtml(
               if (p.gender && GENDER_LABELS[p.gender]) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.user + '</span><div>Gender: <strong>' + esc(GENDER_LABELS[p.gender]) + '</strong>' + (p.pronouns ? ' (' + esc(p.pronouns) + ')' : '') + '</div></div>');
               if (p.birthday) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.calendar + '</span><div>Born on <strong>' + esc(p.birthday) + '</strong></div></div>');
               if (p.languages) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.globe + '</span><div>Speaks <strong>' + esc(p.languages) + '</strong></div></div>');
+            } else if (profAboutSec === 'settings') {
+              abTitle = 'Account & Preferences';
+              abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + (isDay ? IC.sun : IC.moon) + '</span><div style="display:flex;justify-content:space-between;align-items:center;width:100%;flex-wrap:wrap;gap:8px;"><div>Display Theme: <strong>' + (isDay ? 'Light Mode' : 'Dark Mode') + '</strong></div><button type="button" class="btn btn-sm btn-pill theme-toggle-btn" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.moon + '<span>Switch to Dark</span>' : IC.sun + '<span>Switch to Light</span>') + '</button></div></div>');
+              abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.shield + '</span><div>Session: <strong>@' + esc(p.handle) + '</strong> (Active Device)</div></div>');
+              abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.logout + '</span><div style="display:flex;justify-content:space-between;align-items:center;width:100%;flex-wrap:wrap;gap:8px;"><div>Sign out of this session</div><button type="button" class="btn btn-sm btn-pill" style="color:var(--danger);border-color:var(--danger);" onclick="window.flareApp.logout()">' + IC.logout + '<span>Log Out</span></button></div></div>');
             } else {
               abTitle = 'Links & Contact';
               if (p.website) abRows.push('<div class="prof-detail-row"><span class="prof-detail-ico">' + IC.link + '</span><div><a href="' + esc(p.website) + '" target="_blank" rel="noopener noreferrer" style="color:var(--pink);font-weight:600;text-decoration:none;word-break:break-all;">' + esc(p.website.replace('https://', '').replace('http://', '')) + '</a></div></div>');
@@ -1466,7 +1494,7 @@ export function renderWebDashboardHtml(
             '</div>' +
           '</div>';
         mount.innerHTML =
-          '<header class="mobile-topbar"><div class="brand"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-pill" style="position:relative;" onclick="window.flareApp.nav(\\'notifications\\')">' + IC.bell + (unreadCnt > 0 ? '<span class="nav-badge" style="position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;font-size:10px;padding:0 4px;">' + badgeLabel + '</span>' : '') + '</button><button type="button" class="btn btn-sm btn-pill theme-toggle-icon" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun : IC.moon) + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()">' + IC.logout + '</button></div></header>' +
+          '<header class="mobile-topbar"><div class="brand prof-link" onclick="window.flareApp.nav(\\'radar\\')"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;align-items:center;"><button type="button" class="btn btn-sm btn-pill" style="position:relative;" title="Notifications" onclick="window.flareApp.nav(\\'notifications\\')">' + IC.bell + (unreadCnt > 0 ? '<span class="nav-badge" style="position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;font-size:10px;padding:0 4px;">' + badgeLabel + '</span>' : '') + '</button></div></header>' +
           '<div id="flareAppLayout" class="app-layout ' + (sidebarExpanded ? '' : 'rail') + '">' +
             '<aside id="flareLeftSidebar" class="left-sidebar ' + (sidebarExpanded ? '' : 'collapsed') + '">' +
               '<div style="width:100%;">' +
