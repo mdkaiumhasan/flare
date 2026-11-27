@@ -232,13 +232,16 @@ export function renderWebDashboardHtml(
 
     .stories-card { background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 18px; padding: 12px 14px; margin-bottom: 14px; box-shadow: var(--shadow); display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; }
     .stories-card::-webkit-scrollbar { display: none; }
-    .story-item { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 56px; }
-    .story-ring { width: 50px; height: 50px; border-radius: 50%; padding: 2px; background: var(--flare-gradient); display: flex; }
-    .story-ring-in { width: 100%; height: 100%; border-radius: 50%; background: var(--bg-card); padding: 2px; display: flex; overflow: hidden; }
-    .story-name { font-size: 11px; font-weight: 600; color: var(--txt-label); max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .story-item { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 58px; flex-shrink: 0; }
+    .story-ring { width: 52px; height: 52px; border-radius: 50%; padding: 2px; background: var(--flare-gradient); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .story-ring-in { width: 100%; height: 100%; border-radius: 50%; background: var(--bg-card); padding: 2.5px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .story-ring-in .avatar { width: 100%; height: 100%; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+    .story-ring-in .avatar svg { width: 100%; height: 100%; display: block; border-radius: 50%; }
+    .story-name { font-size: 11.5px; font-weight: 600; color: var(--txt-label); max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
 
-    .avatar { width: 38px; height: 38px; border-radius: 50%; overflow: hidden; flex-shrink: 0; display: inline-flex; }
+    .avatar { width: 38px; height: 38px; border-radius: 50%; overflow: hidden; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; }
     .avatar.sm { width: 32px; height: 32px; }
+    .avatar svg { width: 100%; height: 100%; display: block; border-radius: 50%; }
 
     .badge { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--bg-soft); color: var(--txt-label); }
     .badge.live { background: var(--safe-bg); color: var(--safe); }
@@ -381,7 +384,7 @@ export function renderWebDashboardHtml(
         for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
         const cols = [['#FF512F', '#EC297B'], ['#6366F1', '#A855F7'], ['#0EA5E9', '#38BDF8'], ['#10B981', '#34D399'], ['#F59E0B', '#FB7185']][h % 5];
         const ini = s.replace(/^@/, '').trim().slice(0, 2).toUpperCase() || 'FL';
-        return '<span class="avatar' + (sm ? ' sm' : '') + '"><svg viewBox="0 0 40 40" width="100%" height="100%"><defs><linearGradient id="g_' + (h % 997) + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="' + cols[0] + '"/><stop offset="100%" stop-color="' + cols[1] + '"/></linearGradient></defs><rect width="40" height="40" rx="20" fill="url(#g_' + (h % 997) + ')"/><text x="20" y="25" text-anchor="middle" fill="#FFF" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="13">' + esc(ini) + '</text></svg></span>';
+        return '<span class="avatar' + (sm ? ' sm' : '') + '"><svg viewBox="0 0 40 40" width="100%" height="100%"><defs><linearGradient id="g_' + (h % 997) + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="' + cols[0] + '"/><stop offset="100%" stop-color="' + cols[1] + '"/></linearGradient></defs><circle cx="20" cy="20" r="20" fill="url(#g_' + (h % 997) + ')"/><text x="20" y="20" text-anchor="middle" dominant-baseline="central" fill="#FFF" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="13.5">' + esc(ini) + '</text></svg></span>';
       }
 
       function humanize(raw) {
