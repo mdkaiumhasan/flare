@@ -1,3 +1,6 @@
+export const FLARE_OFFICIAL_LOGO_PATH = 'assets/logo.png';
+export const FLARE_OFFICIAL_LOGO_FILENAME = 'Gradient Flame F Logo Emblem.png';
+
 export type IconLibrarySource = 'lucide' | 'phosphor';
 export type OpticalIconSize = 14 | 16 | 18 | 20 | 24 | 28;
 export type PhosphorWeight = 'regular' | 'bold' | 'fill' | 'duotone';

@@ -5,7 +5,9 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StaffRole, NuclearApprovalStatus } from '@flare/proto';
 import { wcagContrastRatio, type ThemeMode } from '@flare/ui-tokens';
@@ -69,6 +71,16 @@ const MODULE_META: ReadonlyArray<{
   { id: 'legal-vault', code: '12', title: 'Privacy Shred Vault', group: 'GOVERNANCE' },
   { id: 'merkle-verifier', code: '13', title: 'Merkle Audit Chain', group: 'GOVERNANCE' },
 ];
+
+let OFFICIAL_LOGO_BUFFER: Buffer | null = null;
+for (const p of [
+  resolve(process.cwd(), 'apps/command-center/public/logo.png'),
+  resolve(process.cwd(), 'public/logo.png'),
+  resolve(process.cwd(), 'packages/ui-tokens/assets/logo.png'),
+  'D:/Gradient Flame F Logo Emblem.png',
+]) {
+  try { if (existsSync(p)) { OFFICIAL_LOGO_BUFFER = readFileSync(p); break; } } catch (_e) {}
+}
 
 function escapeHtml(text: string): string {
   return text
@@ -201,6 +213,8 @@ export function renderOverwatchConsoleHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
   <title>Flare Overwatch — All 13 Enterprise Overwatch Modules</title>
   <meta name="description" content="FLARE SOVEREIGN OVERWATCH — All 13 Enterprise Overwatch Modules" />
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="apple-touch-icon" href="/logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -328,14 +342,13 @@ export function renderOverwatchConsoleHtml(
     .brand-icon {
       width: 40px;
       height: 40px;
-      border-radius: 13px;
-      background: var(--flare-gradient);
+      border-radius: 10px;
+      background: transparent;
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #FFFFFF;
-      box-shadow: 0 8px 20px rgba(240, 46, 122, 0.28);
     }
+    .brand-icon img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 4px 14px rgba(240, 46, 122, 0.28)); }
 
     /* Subtle Governance Bar */
     .nuclear-bar {
@@ -647,9 +660,7 @@ export function renderOverwatchConsoleHtml(
     <header class="top-header">
       <div class="brand-row">
         <div class="brand-icon">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 2C11.3 4.6 9.6 6.8 7.7 8.7C5.8 10.6 4.5 13 4.5 16C4.5 20.1 7.9 23 12 23C16.1 23 19.5 20.1 19.5 16C19.5 12.4 17.5 9.7 15.7 7.7C14.9 6.7 14.3 5.4 14.1 4.2C13.2 5.9 11.9 7.4 11.9 9.3C11.9 10.9 12.8 12.1 12.8 13.5C12.8 14.6 11.9 15.5 10.8 15.5C9.8 15.5 9 14.6 9 13.5C9 10.8 11.1 8.2 12 2Z"></path>
-          </svg>
+          <img src="/logo.png" alt="Flare" width="38" height="38" />
         </div>
         <div>
           <strong style="font-family:var(--font-display);font-size:17px;letter-spacing:-0.02em;">Flare Overwatch</strong>
@@ -1482,6 +1493,14 @@ export function createOverwatchServer(
     await db.ensureConnected();
 
     try {
+      if (req.method === 'GET' && (url === '/logo.png' || url === '/favicon.ico' || url === '/favicon.png' || url === '/assets/logo.png')) {
+        if (OFFICIAL_LOGO_BUFFER) {
+          res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable' });
+          res.end(OFFICIAL_LOGO_BUFFER);
+          return;
+        }
+      }
+
       if (req.method === 'GET' && url === '/healthz') {
         sendJson(res, 200, {
           status: 'ok',

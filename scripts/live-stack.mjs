@@ -23,6 +23,7 @@ const ROOT_DIR = resolve(__dirname, '..');
 
 const args = new Set(process.argv.slice(2));
 const isCheckOnly = args.has('--check-only');
+const noDocker = args.has('--no-docker');
 
 function logBanner(title, detail = '') {
   console.log(`\n================================================================================`);
@@ -114,29 +115,35 @@ async function waitForHttpHealth(name, url, timeoutMs = 45000) {
 async function main() {
   logBanner(
     'FLARE SOVEREIGN PLATFORM — UNIFIED DOCKER + LOCAL LIVE LAUNCHER',
-    'Booting Docker Infrastructure (Postgres 16, Valkey 8, NATS JetStream, Realtime-Go) + Node Services',
+    noDocker
+      ? 'Booting Local Node Services (Consumer Web :3000 & Overwatch :3001) in pure local mode'
+      : 'Booting Docker Infrastructure (Postgres 16, Valkey 8, NATS JetStream, Realtime-Go) + Node Services',
   );
 
-  await ensureDockerAndRealtimeGo();
-
-  // Wait for Postgres inside Docker to be ready before starting Core-API
-  console.log('[FLARE-LIVE] Checking Postgres 16 container health...');
   let pgHealthy = false;
-  for (let i = 0; i < 6; i++) {
-    try {
-      const status = execSync('docker inspect --format "{{.State.Health.Status}}" flare-postgres', {
-        cwd: ROOT_DIR,
-        encoding: 'utf8',
-      }).trim();
-      if (status === 'healthy') {
-        console.log('[FLARE-LIVE] flare-postgres is HEALTHY.');
-        pgHealthy = true;
+  if (!noDocker) {
+    await ensureDockerAndRealtimeGo();
+
+    // Wait for Postgres inside Docker to be ready before starting Core-API
+    console.log('[FLARE-LIVE] Checking Postgres 16 container health...');
+    for (let i = 0; i < 6; i++) {
+      try {
+        const status = execSync('docker inspect --format "{{.State.Health.Status}}" flare-postgres', {
+          cwd: ROOT_DIR,
+          encoding: 'utf8',
+        }).trim();
+        if (status === 'healthy') {
+          console.log('[FLARE-LIVE] flare-postgres is HEALTHY.');
+          pgHealthy = true;
+          break;
+        }
+      } catch {
         break;
       }
-    } catch {
-      break;
+      await sleep(500);
     }
-    await sleep(500);
+  } else {
+    console.log('[FLARE-LIVE] Operating in local zero-mock mode (--no-docker).');
   }
 
   const sharedEnv = {
@@ -195,26 +202,30 @@ async function main() {
     ROOT_DIR,
   );
 
-  // 3. Core API Control Plane (:4000)
-  spawnService(
-    'CORE-API :4000',
-    process.execPath,
-    [resolve(ROOT_DIR, 'services/core-api/dist/main.js')],
-    ROOT_DIR,
-  );
+  if (!noDocker) {
+    // 3. Core API Control Plane (:4000)
+    spawnService(
+      'CORE-API :4000',
+      process.execPath,
+      [resolve(ROOT_DIR, 'services/core-api/dist/main.js')],
+      ROOT_DIR,
+    );
 
-  // 4. Invisible AI Worker (:4200)
-  spawnService(
-    'AI-WORKER :4200',
-    process.execPath,
-    [resolve(ROOT_DIR, 'services/ai-worker/dist/main.js')],
-    ROOT_DIR,
-  );
+    // 4. Invisible AI Worker (:4200)
+    spawnService(
+      'AI-WORKER :4200',
+      process.execPath,
+      [resolve(ROOT_DIR, 'services/ai-worker/dist/main.js')],
+      ROOT_DIR,
+    );
+  }
 
   function shutdownAll() {
     for (const item of children) {
       try {
-        item.proc.kill('SIGTERM');
+        if (!item.proc.killed) {
+          item.proc.kill();
+        }
       } catch {
         // Ignore
       }
@@ -231,28 +242,40 @@ async function main() {
     process.exit(0);
   });
 
-  // Wait for all 5 services (4 Node + 1 Dockerized Go Gateway) to pass HTTP health probes
-  await Promise.all([
+  // Wait for active services to pass HTTP health probes
+  const healthChecks = [
     waitForHttpHealth('Consumer Web (:3000)', 'http://127.0.0.1:3000/healthz'),
     waitForHttpHealth('Sovereign Overwatch (:3001)', 'http://127.0.0.1:3001/healthz'),
-    waitForHttpHealth('Core API (:4000)', 'http://127.0.0.1:4000/healthz'),
-    waitForHttpHealth('Realtime Go Gateway [Docker] (:4100)', 'http://127.0.0.1:4100/healthz'),
-    waitForHttpHealth('AI Worker (:4200)', 'http://127.0.0.1:4200/healthz'),
-  ]);
+  ];
+  if (!noDocker) {
+    healthChecks.push(
+      waitForHttpHealth('Core API (:4000)', 'http://127.0.0.1:4000/healthz'),
+      waitForHttpHealth('Realtime Go Gateway [Docker] (:4100)', 'http://127.0.0.1:4100/healthz'),
+      waitForHttpHealth('AI Worker (:4200)', 'http://127.0.0.1:4200/healthz'),
+    );
+  }
+  await Promise.all(healthChecks);
 
-  logBanner('ALL 5 FLARE SERVICES & DOCKER INFRASTRUCTURE ARE LIVE & HEALTHY');
+  logBanner(
+    noDocker
+      ? 'FLARE CONSUMER WEB (:3000) & OVERWATCH (:3001) ARE LIVE & HEALTHY'
+      : 'ALL 5 FLARE SERVICES & DOCKER INFRASTRUCTURE ARE LIVE & HEALTHY',
+  );
   console.log('  01. Consumer Web & B2B Partner Exchange : http://localhost:3000');
   console.log('  02. Sovereign Overwatch Command Center  : http://localhost:3001');
-  console.log('  03. Core API Control Plane (Postgres)   : http://localhost:4000/healthz');
-  console.log('  04. Realtime Go Gateway (Docker :4100)  : http://localhost:4100/healthz');
-  console.log('  05. Invisible AI Worker (HSGE/ORACLE)   : http://localhost:4200/healthz');
-  console.log('  06. Docker Containers Active            : flare-postgres (:5435->5432), flare-valkey (:6379), flare-nats (:4222), flare-realtime-go (:4100)');
+  if (!noDocker) {
+    console.log('  03. Core API Control Plane (Postgres)   : http://localhost:4000/healthz');
+    console.log('  04. Realtime Go Gateway (Docker :4100)  : http://localhost:4100/healthz');
+    console.log('  05. Invisible AI Worker (HSGE/ORACLE)   : http://localhost:4200/healthz');
+    console.log('  06. Docker Containers Active            : flare-postgres (:5435->5432), flare-valkey (:6379), flare-nats (:4222), flare-realtime-go (:4100)');
+  }
   console.log('================================================================================\n');
 
   if (isCheckOnly) {
     console.log('[FLARE-LIVE] --check-only verification succeeded. Stopping local child processes.');
     shutdownAll();
-    process.exit(0);
+    setTimeout(() => process.exit(0), 150);
+    return;
   }
 }
 

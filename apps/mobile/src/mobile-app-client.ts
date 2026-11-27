@@ -48,7 +48,7 @@ import {
   type DynamicIslandAttributes,
 } from './viral-targets.js';
 
-export { FLARE_BRAND_LOGO_PATH, renderFlareBrandLogoSvg };
+export { FLARE_BRAND_LOGO_PATH, renderFlareBrandLogoSvg, FLARE_OFFICIAL_LOGO_PATH, FLARE_OFFICIAL_LOGO_FILENAME } from '@flare/ui-tokens';
 
 export interface MobileUserAccount {
   readonly userId: string;
