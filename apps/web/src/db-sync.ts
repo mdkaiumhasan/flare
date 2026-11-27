@@ -106,7 +106,7 @@ export class WebPostgresPersistence {
       const p = this.pool;
       this.pool = null;
       this.isConnected = false;
-      await p.end().catch(() => {});
+      await p.end().catch(() => { });
     }
   }
 
@@ -127,18 +127,22 @@ export class WebPostgresPersistence {
       throw new Error('DATABASE_UNAVAILABLE: PostgreSQL is not reachable');
     }
     const displayName = input.displayName.trim();
-    const handle = input.handle.trim().toLowerCase().replace(/^@+/, '');
+    const rawHandle = input.handle.trim();
+    if (rawHandle.includes('@')) {
+      throw new Error('Enter your username without the @ symbol');
+    }
+    const handle = rawHandle.toLowerCase();
     if (displayName.length < 2 || displayName.length > 48) {
-      throw new Error('Display name must be between 2 and 48 characters');
+      throw new Error('Full name must be 2 to 48 characters');
     }
     if (!/^[a-z0-9_]{3,24}$/.test(handle)) {
-      throw new Error('Username (@handle) must be 3-24 lowercase letters, numbers, or underscores');
+      throw new Error('Username must be 3 to 24 lowercase letters, numbers, or underscores');
     }
     if (!input.password || input.password.length < 6) {
       throw new Error('Password must be at least 6 characters');
     }
     if (!input.over18Confirmed) {
-      throw new Error('AGE_GATE_REQUIRED: You must confirm you are 18+ to join Flare');
+      throw new Error('Please confirm you are 18 or older');
     }
 
     let campusDomain: string | null = null;
@@ -232,7 +236,11 @@ export class WebPostgresPersistence {
     if (!this.pool || !(await this.ensureConnected())) {
       throw new Error('DATABASE_UNAVAILABLE: PostgreSQL is not reachable');
     }
-    const handle = input.handle.trim().toLowerCase().replace(/^@+/, '');
+    const rawHandle = input.handle.trim();
+    if (rawHandle.includes('@')) {
+      throw new Error('Enter your username without the @ symbol');
+    }
+    const handle = rawHandle.toLowerCase();
     const res = await this.pool.query(
       `SELECT a.user_id, a.password_salt, a.password_hash, u.is_crypto_shredded
        FROM core.web_accounts a
@@ -1674,38 +1682,38 @@ export class WebPostgresPersistence {
       musicSync: {
         activeTrack: myMusic
           ? {
-              trackTitle: String(myMusic.track_title),
-              isrc: String(myMusic.isrc_code),
-              offsetSec: Number(myMusic.my_offset_sec),
-            }
+            trackTitle: String(myMusic.track_title),
+            isrc: String(myMusic.isrc_code),
+            offsetSec: Number(myMusic.my_offset_sec),
+          }
           : null,
         matchedListeners: musicMatches,
       },
       showdown: shRow
         ? {
-            hasActiveShowdown: true,
-            showdownId: String(shRow.showdown_id),
-            metroCode: String(shRow.metro_code),
-            promptText: String(shRow.prompt_text),
-            choiceALabel: String(shRow.choice_a_label),
-            choiceBLabel: String(shRow.choice_b_label),
-            votesA: Number(shRow.votes_a),
-            votesB: Number(shRow.votes_b),
-            myChoice: myVoteChoice,
-            split,
-          }
+          hasActiveShowdown: true,
+          showdownId: String(shRow.showdown_id),
+          metroCode: String(shRow.metro_code),
+          promptText: String(shRow.prompt_text),
+          choiceALabel: String(shRow.choice_a_label),
+          choiceBLabel: String(shRow.choice_b_label),
+          votesA: Number(shRow.votes_a),
+          votesB: Number(shRow.votes_b),
+          myChoice: myVoteChoice,
+          split,
+        }
         : {
-            hasActiveShowdown: false,
-            showdownId: null,
-            metroCode: 'ATX',
-            promptText: '',
-            choiceALabel: '',
-            choiceBLabel: '',
-            votesA: 0,
-            votesB: 0,
-            myChoice: null,
-            split,
-          },
+          hasActiveShowdown: false,
+          showdownId: null,
+          metroCode: 'ATX',
+          promptText: '',
+          choiceALabel: '',
+          choiceBLabel: '',
+          votesA: 0,
+          votesB: 0,
+          myChoice: null,
+          split,
+        },
       vault: {
         capsules: vaultRes.rows.map((m) => ({
           memoryId: String(m.memory_id),
@@ -1723,15 +1731,15 @@ export class WebPostgresPersistence {
         peers: orbitPeers,
         activeOpenDoorBeacon: latestBeaconRes.rows[0]
           ? {
-              peerName: String(latestBeaconRes.rows[0].peer_name),
-              intent: String(latestBeaconRes.rows[0].intent),
-              epochSlot: Number(latestBeaconRes.rows[0].epoch_slot),
-              blindTokenHex: String(latestBeaconRes.rows[0].blind_token_hex),
-              midpointVenueName: String(latestBeaconRes.rows[0].midpoint_venue_name),
-              midpointAddress: String(latestBeaconRes.rows[0].midpoint_address),
-              midpointPerk: String(latestBeaconRes.rows[0].midpoint_perk),
-              myTravelMinutes: Number(latestBeaconRes.rows[0].my_travel_minutes),
-            }
+            peerName: String(latestBeaconRes.rows[0].peer_name),
+            intent: String(latestBeaconRes.rows[0].intent),
+            epochSlot: Number(latestBeaconRes.rows[0].epoch_slot),
+            blindTokenHex: String(latestBeaconRes.rows[0].blind_token_hex),
+            midpointVenueName: String(latestBeaconRes.rows[0].midpoint_venue_name),
+            midpointAddress: String(latestBeaconRes.rows[0].midpoint_address),
+            midpointPerk: String(latestBeaconRes.rows[0].midpoint_perk),
+            myTravelMinutes: Number(latestBeaconRes.rows[0].my_travel_minutes),
+          }
           : null,
       },
       partnerPortal: {

@@ -762,7 +762,7 @@ export function renderOverwatchConsoleHtml(
         <strong style="font-family:var(--font-display);font-size:15px;">Quick Command Palette</strong>
         <button type="button" class="btn" style="height:32px;padding:0 12px;font-size:12px;" onclick="window.overwatchApp.closePalette()">Esc</button>
       </div>
-      <input id="paletteSearchInput" class="input" placeholder="Search 13 modules or governance commands..." oninput="window.overwatchApp.renderPaletteList(this.value)" />
+      <input id="paletteSearchInput" class="input" placeholder="Search modules or commands..." oninput="window.overwatchApp.renderPaletteList(this.value)" />
       <div id="paletteListMount" style="max-height:280px;overflow-y:auto;margin-top:12px;display:flex;flex-direction:column;gap:6px;"></div>
     </div>
   </div>
@@ -894,10 +894,10 @@ export function renderOverwatchConsoleHtml(
             '</div>' +
             '<div class="sub-box" style="margin-bottom:18px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;">' +
               '<div style="flex:1;min-width:200px;">' +
-                '<label class="field-label" for="twinAgentCountInput">Agent Population (100 - 50,000)</label>' +
+                '<label class="field-label" for="twinAgentCountInput">Agent Population</label>' +
                 '<input id="twinAgentCountInput" type="number" min="100" max="50000" step="100" class="input" value="' + dt.agentCount + '" />' +
               '</div>' +
-              '<button type="button" class="btn btn-primary" style="height:44px;padding:0 22px;" onclick="window.overwatchApp.runTwinSim()">Run Simulation</button>' +
+              '<button type="button" class="btn btn-primary" style="height:44px;padding:0 22px;" onclick="window.overwatchApp.runTwinSim()">Simulate</button>' +
             '</div>' +
             (sum
               ? '<div class="grid-3">' +
@@ -942,7 +942,7 @@ export function renderOverwatchConsoleHtml(
             '<div class="sub-box" style="margin-bottom:18px;">' +
               '<label class="field-label" for="oraclePromptInput">Analytics Question</label>' +
               '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-                '<input id="oraclePromptInput" class="input" style="flex:1;" placeholder="e.g. Show 9:09 showdown vote distribution across districts" value="Show 9:09 showdown vote distribution across districts" />' +
+                '<input id="oraclePromptInput" class="input" style="flex:1;" placeholder="Ask an analytics question..." value="Show 9:09 showdown vote distribution across districts" />' +
                 '<button type="button" class="btn btn-primary" style="height:44px;" onclick="window.overwatchApp.runOraclePrompt()">Run Query</button>' +
                 '<button type="button" class="btn btn-danger" style="height:44px;" onclick="window.overwatchApp.runOracleInjectionTest()">Test Firewall</button>' +
               '</div>' +
@@ -970,10 +970,10 @@ export function renderOverwatchConsoleHtml(
             '<div class="grid-2">' +
               '<div class="sub-box">' +
                 '<div style="display:flex;flex-direction:column;gap:12px;">' +
-                  '<div><label class="field-label">Dilemma Question</label><input id="sdPrompt" class="input" placeholder="e.g. Rooftop Tea vs Midnight Kacchi?" value="' + esc(sd.activePrompt) + '" /></div>' +
+                  '<div><label class="field-label">Question</label><input id="sdPrompt" class="input" placeholder="Poll question" value="' + esc(sd.activePrompt) + '" /></div>' +
                   '<div><label class="field-label">Option A</label><input id="sdChoiceA" class="input" placeholder="Option A" value="' + esc(sd.choiceA) + '" /></div>' +
                   '<div><label class="field-label">Option B</label><input id="sdChoiceB" class="input" placeholder="Option B" value="' + esc(sd.choiceB) + '" /></div>' +
-                  '<button type="button" class="btn btn-primary" style="height:44px;" onclick="window.overwatchApp.updateShowdownConfig(\\'VOTING_OPEN\\')">Publish &amp; Open Live Voting</button>' +
+                  '<button type="button" class="btn btn-primary" style="height:44px;" onclick="window.overwatchApp.updateShowdownConfig(\\'VOTING_OPEN\\')">Publish Poll</button>' +
                 '</div>' +
               '</div>' +
               '<div class="sub-box">' +
@@ -1123,7 +1123,7 @@ export function renderOverwatchConsoleHtml(
                       '<option value="night" ' + (ota.defaultTheme === 'night' ? 'selected' : '') + '>Dark Mode (Obsidian Night)</option>' +
                     '</select>' +
                   '</div>' +
-                  '<div><label class="field-label">Live Announcement Banner</label><input id="otaBannerInput" class="input" placeholder="e.g. 9:09 PM Poll Open Tonight!" value="' + esc(ota.dynamicBanners[0] || '') + '" /></div>' +
+                  '<div><label class="field-label">Announcement Banner</label><input id="otaBannerInput" class="input" placeholder="Banner text" value="' + esc(ota.dynamicBanners[0] || '') + '" /></div>' +
                   '<button type="button" class="btn btn-primary" style="height:44px;" onclick="window.overwatchApp.pushOtaConfig()">Broadcast Config</button>' +
                 '</div>' +
               '</div>' +
@@ -1141,7 +1141,7 @@ export function renderOverwatchConsoleHtml(
             '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:21px;">Privacy Shred Vault</h1>' +
             '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-secondary);">Execute irreversible CCPA / PIPEDA master key destruction for any user UUID or @handle.</p>' +
             '<div class="sub-box" style="margin-bottom:18px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">' +
-              '<div style="flex:1;min-width:180px;"><label class="field-label">Target Real User ID or @handle</label><input id="shredUserId" class="input" placeholder="Enter real user UUID or @handle..." /></div>' +
+              '<div style="flex:1;min-width:180px;"><label class="field-label">Username or User ID</label><input id="shredUserId" class="input" placeholder="Username or UUID" oninput="if(this.value.includes(\\'@\\')){this.value=this.value.replace(/@+/g,\\'\\');window.overwatchApp.warnAt();}" /></div>' +
               '<div><label class="field-label">Jurisdiction</label><select id="shredJurisdiction" class="select"><option value="US_CCPA">US CCPA</option><option value="CA_PIPEDA">Canada PIPEDA</option></select></div>' +
               '<button type="button" class="btn btn-danger" style="height:44px;" onclick="window.overwatchApp.executeLegalShred()">Execute Crypto-Shred</button>' +
             '</div>' +
@@ -1214,6 +1214,7 @@ export function renderOverwatchConsoleHtml(
 
       window.overwatchApp = {
         hideToast: hideToast,
+        warnAt: function() { showToast('No @ needed — enter username directly.', true); },
         toggleTheme: async function() {
           try {
             await apiPost('/api/theme/toggle', {});

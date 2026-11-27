@@ -160,6 +160,16 @@ test('11.2 apps/web live HTTP server: Real Two-User E2E Flow (Auth, Real Audio V
     });
     assert.equal(unauthDrop.status, 401);
 
+    // Typing @ in username is explicitly blocked by system with clear guidance
+    const atHandleReject = await api('POST', '/api/auth/register', '', {
+      displayName: 'Rifat Hasan',
+      handle: '@rifat',
+      password: 'password123',
+      over18Confirmed: true,
+    });
+    assert.equal(atHandleReject.status, 400);
+    assert.match(String(atHandleReject.data['error']), /without the @ symbol/i);
+
     // 2. Register Two Real Users (User 1: Rifat, User 2: Nabila)
     const reg1 = await api('POST', '/api/auth/register', '', {
       displayName: 'Rifat Hasan',
