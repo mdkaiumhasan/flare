@@ -33,17 +33,7 @@ flare/
 ├── apps/
 │   ├── mobile/             # React Native (Expo New Architecture, Skia, VisionCamera, LiveKit, CoreHaptics)
 │   ├── web/                # Next.js 15 Flagship Consumer Client, Viral Cards & Partner Venue Portal
-│   └── command-center/     ---
-title: Flare Social
-emoji: 🔥
-colorFrom: pink
-colorTo: purple
-sdk: docker
-app_port: 7860
-pinned: false
----
-
-# FLARE Sovereign Overwatch — 13-Module Enterprise Nerve Center
+│   └── command-center/     # FLARE Sovereign Overwatch - 13-Module Enterprise Nerve Center
 ├── services/
 │   ├── realtime-go/        # Go High-Concurrency WebSockets, 10-Core HSGE-OMEGA Engine & H3 Radar
 │   ├── core-api/           # NestJS + Fastify Business Control Plane, Passkeys, Orbits & Two-Key RBAC
