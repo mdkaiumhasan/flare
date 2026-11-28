@@ -447,6 +447,9 @@ export function renderWebDashboardHtml(
     .toast-badge { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--safe-bg); color: var(--safe); }
     .toast.error .toast-badge { background: var(--danger-bg); color: var(--danger); }
 
+    .modal-backdrop { position: fixed; inset: 0; z-index: 320; background: rgba(15, 23, 42, 0.48); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 18px; }
+    .modal-card { width: 100%; max-width: 380px; background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 22px; padding: 22px 22px 18px; box-shadow: 0 24px 56px rgba(15, 23, 42, 0.28); text-align: center; }
+
     .mobile-topbar { display: none; position: sticky; top: 0; z-index: 90; background: var(--bg-card); border-bottom: 1px solid var(--bdr-input); padding: 10px 14px; align-items: center; justify-content: space-between; }
     .mobile-bottom-nav { display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 95; background: var(--bg-card); border-top: 1px solid var(--bdr-input); padding: 5px 8px calc(5px + env(safe-area-inset-bottom)); justify-content: space-around; }
     .mob-tab { border: none; background: transparent; color: var(--txt-sub); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 600; padding: 4px 6px; cursor: pointer; }
@@ -612,7 +615,7 @@ export function renderWebDashboardHtml(
       let camStream = null, camOpen = false, camImgUrl = null;
       let activeAudio = null, playingId = null, mintedPass = null, decrypted = {}, lastAlibi = null, geo = null, toastT = null;
       let viewedProfile = state.profile || null, profTab = 'timeline', profEditing = false, profEditSec = 'basic', profAboutSec = 'overview', profEditDraft = null, dirQuery = '', dirResults = null, editAvatarDraft = undefined, editCoverDraft = undefined;
-      let notifFilter = 'all';
+      let notifFilter = 'all', logoutConfirmOpen = false;
       let topSearchOpen = false, topSearchQuery = '', topSearchResults = null;
       let talkTab = 'CIRCLE', talkThreadId = null, talkFilterQuery = '', talkReplyTo = null, talkEditingMsg = null;
       let talkDraft = '', talkVoiceOpen = false, talkIsRec = false, talkRecSec = 0, talkRecTimer = null, talkRecUrl = null, talkRecDur = 0;
@@ -1718,7 +1721,6 @@ export function renderWebDashboardHtml(
               { id: 'work', label: 'Work & Edu', icon: IC.briefcase },
               { id: 'personal', label: 'Personal', icon: IC.heart },
               { id: 'privacy', label: 'Privacy', icon: IC.shield },
-              { id: 'settings', label: 'Settings', icon: IC.logout },
             ];
 
             let paneTitle = 'Basic Profile';
@@ -1826,9 +1828,6 @@ export function renderWebDashboardHtml(
               { id: 'personal', label: 'Personal', icon: IC.heart },
               { id: 'privacy', label: 'Links & Info', icon: IC.link },
             ];
-            if (isMe) {
-              aboutTabs.push({ id: 'settings', label: 'Settings', icon: IC.shield });
-            }
             let abRows = [];
             let abTitle = 'Overview';
             if (profAboutSec === 'overview') {
@@ -1981,10 +1980,20 @@ export function renderWebDashboardHtml(
               avatar(s.handle, false, s.avatarDataUrl) +
               '<div class="sb-user-meta"><div style="font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(s.handle) + '</div></div>' +
             '</div>' +
-            '<div class="sb-foot-actions">' +
-              '<button type="button" class="sb-exit-btn has-tip" data-tip="Exit" onclick="window.flareApp.logout()">' + IC.logout + '<span class="sb-act-lbl">Exit</span></button>' +
-            '</div>' +
           '</div>';
+        const logoutModalHtml = logoutConfirmOpen
+          ? '<div class="modal-backdrop" onclick="if(event.target===this)window.flareApp.cancelLogout()">' +
+              '<div class="modal-card" role="dialog" aria-modal="true">' +
+                '<div style="width:46px;height:46px;border-radius:50%;background:var(--danger-bg);color:var(--danger);display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px;">' + IC.logout + '</div>' +
+                '<h3 style="margin:0 0 6px;font-family:var(--font-display);font-size:18px;font-weight:800;">Log out of Flare?</h3>' +
+                '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-sub);line-height:1.45;">Are you sure you want to log out of <strong>@' + esc(s.handle) + '</strong> on this device? You can sign back in anytime.</p>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">' +
+                  '<button type="button" class="btn btn-pill" style="height:40px;" onclick="window.flareApp.cancelLogout()">Cancel</button>' +
+                  '<button type="button" class="btn btn-danger btn-pill" style="height:40px;" onclick="window.flareApp.confirmLogout()">' + IC.logout + '<span>Log Out</span></button>' +
+                '</div>' +
+              '</div>' +
+            '</div>'
+          : '';
         const topbarHtml = topSearchOpen
           ? '<header class="mobile-topbar" style="gap:8px;">' +
               '<form onsubmit="event.preventDefault();window.flareApp.executeTopSearch();" style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;">' +
@@ -2029,7 +2038,8 @@ export function renderWebDashboardHtml(
             '<main>' + renderSurface() + '</main>' +
             (surf === 'talks' ? '' : renderRight()) +
           '</div>' +
-          '<nav class="mobile-bottom-nav">' + mobNavs.map((n) => '<button type="button" style="position:relative;" class="mob-tab ' + (surf === n.id ? 'active' : '') + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '">' + n.icon + (n.badge > 0 ? '<span class="nav-badge" style="position:absolute;top:0;right:4px;min-width:15px;height:15px;font-size:9px;padding:0 3px;">' + n.badgeTxt + '</span>' : '') + '<span>' + (n.id === 'notifications' ? 'Alerts' : n.label.split(' ')[0]) + '</span></button>').join('') + '</nav>';
+          '<nav class="mobile-bottom-nav">' + mobNavs.map((n) => '<button type="button" style="position:relative;" class="mob-tab ' + (surf === n.id ? 'active' : '') + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '">' + n.icon + (n.badge > 0 ? '<span class="nav-badge" style="position:absolute;top:0;right:4px;min-width:15px;height:15px;font-size:9px;padding:0 3px;">' + n.badgeTxt + '</span>' : '') + '<span>' + (n.id === 'notifications' ? 'Alerts' : n.label.split(' ')[0]) + '</span></button>').join('') + '</nav>' +
+          logoutModalHtml;
 
         if (surf === 'talks') {
           const msgStreamEl = $('talkMsgStream');
@@ -2118,7 +2128,16 @@ export function renderWebDashboardHtml(
             await sync('Signed in as @' + r.user.handle);
           } catch (e) { setAuthErr(e.message); }
         },
-        logout: async () => {
+        logout: () => {
+          logoutConfirmOpen = true;
+          render();
+        },
+        cancelLogout: () => {
+          logoutConfirmOpen = false;
+          render();
+        },
+        confirmLogout: async () => {
+          logoutConfirmOpen = false;
           stopStreams();
           closeTalkSse();
           try { await api('POST', '/api/auth/logout', {}); } catch (_e) {}
