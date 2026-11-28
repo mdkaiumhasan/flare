@@ -225,11 +225,8 @@ export function renderWebDashboardHtml(
     #shellMount { position: relative; z-index: 1; }
 
     .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--txt-main); text-decoration: none; }
-    .chat-bubble-ico { width: 18px; height: 18px; object-fit: contain; display: inline-block; vertical-align: middle; flex-shrink: 0; transition: filter 160ms ease, transform 200ms ease; }
+    .chat-bubble-ico { width: 18px; height: 18px; display: inline-block; vertical-align: middle; flex-shrink: 0; background-color: currentColor; -webkit-mask-image: url('/chat-icon.png?v=2'); mask-image: url('/chat-icon.png?v=2'); -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; transition: background-color 150ms ease, transform 200ms ease; }
     .btn-sm .chat-bubble-ico { width: 15px; height: 15px; }
-    .nav-item.active .chat-bubble-ico, .btn-primary .chat-bubble-ico { filter: brightness(0) invert(1); }
-    html[data-theme="night"] .chat-bubble-ico { filter: brightness(0) invert(0.84); }
-    html[data-theme="night"] .nav-item.active .chat-bubble-ico, html[data-theme="night"] .btn-primary .chat-bubble-ico { filter: brightness(0) invert(1); }
     .brand-logo { width: 36px; height: 36px; border-radius: 10px; background: transparent; display: inline-flex; align-items: center; justify-content: center; filter: drop-shadow(0 4px 14px rgba(240, 46, 122, 0.28)); }
     .brand-logo-img { width: 100%; height: 100%; object-fit: contain; }
     .brand-title { font-family: var(--font-display); font-size: 21px; font-weight: 800; letter-spacing: -0.03em; }
@@ -672,7 +669,7 @@ export function renderWebDashboardHtml(
         search: svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>', 15),
         trash: svg('<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>', 14),
         bell: svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', 17),
-        chat: '<img src="/chat-icon.png?v=2" alt="" class="chat-bubble-ico" />',
+        chat: '<span class="chat-bubble-ico" aria-hidden="true"></span>',
         tick1: svg('<polyline points="20 6 9 17 4 12"/>', 13, 2.4),
         tick2: svg('<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>', 14, 2.3),
         clock: svg('<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>', 12, 2.1),
