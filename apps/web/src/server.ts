@@ -40,14 +40,34 @@ import {
   validateProfileImageDataUrl,
 } from './db-sync.js';
 import { FlareWebRouter, WEB_BLIND_PAIR_KEY, WEB_KMS_MASTER_KEY } from './router.js';
+import {
+  ALLOWED_DM_REACTIONS,
+  KNOCK_MAX_INTRO_MESSAGES,
+  buildTalkMessagePreview,
+  canonicalUserPair,
+  computeMessageIntegrityHash,
+  formatTalkMessageClock,
+  formatTalkRelativeTime,
+  openTalkTextEnvelope,
+  resolveOutgoingDeliveryState,
+  sealTalkTextEnvelope,
+} from './talks-crypto.js';
 import type {
   ConsumerSurfaceId,
+  DmInboxFolder,
+  DmMessageKind,
+  DmMessageReactionSummary,
+  DmMessageView,
+  DmReactionCode,
+  DmThreadStatus,
+  DmThreadSummaryView,
   NotificationKind,
   ProfileGender,
   ProfileRelationshipStatus,
   ProfileUpdateInput,
   ProfileVisibility,
   RadarCapsuleNode,
+  TalksOverviewState,
   UserNotificationItem,
   UserProfileDetails,
   UserProfileView,
@@ -451,6 +471,69 @@ export function renderWebDashboardHtml(
       .composer-btn span { font-size: 10px; }
       .composer-post-btn { padding: 0 7px; font-size: 10.5px; }
     }
+
+    /* Enterprise Sovereign Direct Messaging ("Talks": Circle & Knocks) */
+    .talks-shell { display: grid; grid-template-columns: 330px minmax(0, 1fr); background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 22px; box-shadow: var(--shadow); height: calc(100vh - 38px); min-height: 540px; max-height: 820px; overflow: hidden; }
+    .talks-list-pane { border-right: 1px solid var(--bdr-input); display: flex; flex-direction: column; min-width: 0; height: 100%; background: var(--bg-card); }
+    .talks-list-head { padding: 14px 14px 10px; border-bottom: 1px solid var(--bdr-input); display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; }
+    .talks-thread-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 3px; }
+    .talks-thread-item { width: 100%; border: 1px solid transparent; background: transparent; border-radius: 14px; padding: 10px 11px; display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left; font-family: var(--font-sans); color: var(--txt-main); transition: background 140ms ease, border-color 140ms ease; }
+    .talks-thread-item:hover { background: var(--bg-soft); }
+    .talks-thread-item.active { background: var(--flare-soft); border-color: rgba(236, 41, 123, 0.24); }
+    .talks-thread-item.unread .talks-prev-txt { color: var(--txt-main); font-weight: 600; }
+    .talks-prev-txt { font-size: 12.5px; color: var(--txt-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+
+    .talks-chat-pane { display: flex; flex-direction: column; min-width: 0; height: 100%; background: var(--bg-base); }
+    .talks-chat-head { padding: 11px 16px; background: var(--bg-card); border-bottom: 1px solid var(--bdr-input); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
+    .talks-knock-banner { padding: 10px 16px; background: var(--flare-soft); border-bottom: 1px solid rgba(236, 41, 123, 0.2); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; flex-shrink: 0; }
+    .talks-msg-stream { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .talks-msg-row { display: flex; flex-direction: column; max-width: 76%; gap: 3px; position: relative; }
+    .talks-msg-row.mine { align-self: flex-end; align-items: flex-end; }
+    .talks-msg-row.theirs { align-self: flex-start; align-items: flex-start; }
+    .talks-bubble { padding: 9px 13px; border-radius: 18px; font-size: 13.8px; line-height: 1.46; word-break: break-word; white-space: pre-wrap; position: relative; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04); }
+    .talks-msg-row.mine .talks-bubble { background: var(--flare-gradient); color: #FFFFFF; border-bottom-right-radius: 5px; }
+    .talks-msg-row.theirs .talks-bubble { background: var(--bg-card); color: var(--txt-main); border: 1px solid var(--bdr-card); border-bottom-left-radius: 5px; }
+    .talks-bubble.unsent { background: var(--bg-soft) !important; color: var(--txt-muted) !important; border: 1px dashed var(--bdr-strong) !important; font-style: italic; box-shadow: none; }
+    .talks-reply-quote { font-size: 11.5px; padding: 5px 9px; border-radius: 9px; margin-bottom: 6px; border-left: 3px solid rgba(255,255,255,0.85); background: rgba(0,0,0,0.14); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+    .talks-msg-row.theirs .talks-reply-quote { border-left-color: var(--pink); background: var(--bg-soft); color: var(--txt-label); }
+    .talks-meta-row { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--txt-muted); padding: 0 3px; }
+    .talks-tick { display: inline-flex; align-items: center; color: var(--txt-muted); }
+    .talks-tick.delivered { color: var(--txt-sub); }
+    .talks-tick.seen { color: var(--pink); font-weight: 700; }
+    .talks-msg-tools { display: flex; align-items: center; gap: 3px; opacity: 0; transition: opacity 130ms ease; }
+    .talks-msg-row:hover .talks-msg-tools, .talks-msg-row:focus-within .talks-msg-tools { opacity: 1; }
+    .talks-tool-btn { border: 1px solid var(--bdr-input); background: var(--bg-card); color: var(--txt-sub); width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: all 120ms ease; }
+    .talks-tool-btn:hover { color: var(--pink); border-color: var(--pink); transform: scale(1.08); }
+    .talks-react-bar { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+    .talks-react-chip { height: 22px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--bdr-input); background: var(--bg-card); color: var(--txt-label); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+    .talks-react-chip.mine { border-color: var(--pink); background: var(--flare-soft); color: var(--pink); }
+
+    .talks-composer-wrap { background: var(--bg-card); border-top: 1px solid var(--bdr-input); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+    .talks-composer-bar { display: flex; align-items: center; gap: 7px; }
+    .talks-icon-btn { width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--bdr-input); background: var(--bg-soft); color: var(--txt-label); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; padding: 0; transition: all 130ms ease; }
+    .talks-icon-btn:hover, .talks-icon-btn.active { border-color: var(--pink); color: var(--pink); background: var(--flare-soft); }
+    .talks-back-btn { display: none; }
+
+    @keyframes flareTypingPulse { 0%, 80%, 100% { opacity: 0.3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+    .typing-dots { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; }
+    .typing-dots span { width: 5px; height: 5px; border-radius: 50%; background: var(--pink); display: inline-block; animation: flareTypingPulse 1.2s infinite ease-in-out; }
+    .typing-dots span:nth-child(2) { animation-delay: 0.16s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.32s; }
+
+    @media (max-width: 920px) {
+      .talks-shell { grid-template-columns: 270px minmax(0, 1fr); }
+    }
+    @media (max-width: 760px) {
+      .talks-shell { grid-template-columns: 1fr; height: calc(100vh - 142px); min-height: 440px; border-radius: 18px; }
+      .talks-shell.mobile-chat-open .talks-list-pane { display: none; }
+      .talks-shell:not(.mobile-chat-open) .talks-chat-pane { display: none; }
+      .talks-back-btn { display: inline-flex; }
+      .talks-msg-row { max-width: 86%; }
+      .talks-msg-row .talks-msg-tools { opacity: 1; }
+      .talks-composer-wrap { padding: 8px 10px; }
+      .talks-composer-bar { gap: 5px; }
+      .talks-icon-btn { width: 33px; height: 33px; }
+    }
   </style>
 </head>
 <body>
@@ -510,6 +593,9 @@ export function renderWebDashboardHtml(
       let viewedProfile = state.profile || null, profTab = 'timeline', profEditing = false, profEditSec = 'basic', profAboutSec = 'overview', profEditDraft = null, dirQuery = '', dirResults = null, editAvatarDraft = undefined, editCoverDraft = undefined;
       let notifFilter = 'all';
       let topSearchOpen = false, topSearchQuery = '', topSearchResults = null;
+      let talkTab = 'CIRCLE', talkThreadId = null, talkFilterQuery = '', talkReplyTo = null, talkEditingMsg = null;
+      let talkDraft = '', talkVoiceOpen = false, talkIsRec = false, talkRecSec = 0, talkRecTimer = null, talkRecUrl = null, talkRecDur = 0;
+      let talkSse = null, talkTypingTimer = null, talkLastTypingSentMs = 0, talkNewSearchResults = null;
       let sidebarExpanded = false;
       try { sidebarExpanded = localStorage.getItem('flare_sb_exp') === '1'; } catch (_e) {}
 
@@ -561,6 +647,17 @@ export function renderWebDashboardHtml(
         search: svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>', 15),
         trash: svg('<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>', 14),
         bell: svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', 17),
+        chat: svg('<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>', 17),
+        tick1: svg('<polyline points="20 6 9 17 4 12"/>', 13, 2.4),
+        tick2: svg('<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>', 14, 2.3),
+        clock: svg('<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>', 12, 2.1),
+        reply: svg('<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>', 13, 2.1),
+        pinChat: svg('<line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/>', 13, 2),
+        image: svg('<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>', 16, 1.9),
+        send: svg('<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>', 15, 2),
+        flame: svg('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>', 12, 2.1),
+        back: svg('<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>', 16, 2.1),
+        ban: svg('<circle cx="12" cy="12" r="9"/><line x1="5.7" y1="5.7" x2="18.3" y2="18.3"/>', 14, 2),
         sidebar: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3.2"/><rect x="5.5" y="5.5" width="5" height="13" rx="1" fill="currentColor" stroke="none"/></svg>',
       };
 
@@ -743,6 +840,7 @@ export function renderWebDashboardHtml(
               session: snap.session,
               profile: snap.profile ? { ...snap.profile, recentPosts: [] } : null,
               notifications: snap.notifications || { unreadCount: 0, items: [] },
+              talks: snap.talks ? { ...snap.talks, activeMessages: [] } : { totalUnreadCount: 0, circleUnreadCount: 0, knocksUnreadCount: 0, activeThreadId: null, threads: [], activeMessages: [] },
               nearbyUsers: snap.nearbyUsers || [],
               openPods: snap.openPods || [],
               radar: snap.radar ? { ...snap.radar, capsules: [] } : { capsules: [] },
@@ -758,9 +856,42 @@ export function renderWebDashboardHtml(
         } catch (_e) {}
       }
 
+      function closeTalkSse() {
+        if (talkSse) {
+          try { talkSse.close(); } catch (_e) {}
+          talkSse = null;
+        }
+      }
+
+      function ensureTalkSse() {
+        if (!authToken || !state || !state.authenticated || typeof EventSource === 'undefined') return;
+        if (talkSse && talkSse.readyState !== 2) return;
+        closeTalkSse();
+        try {
+          talkSse = new EventSource('/api/talks/stream?token=' + encodeURIComponent(authToken));
+          talkSse.onmessage = (ev) => {
+            try {
+              const payload = JSON.parse(ev.data || '{}');
+              if (payload.type === 'ping') return;
+              if (payload.type === 'message' && payload.threadId) {
+                if (state.activeSurface === 'talks' && talkThreadId === payload.threadId) {
+                  api('POST', '/api/talks/read', { threadId: payload.threadId }).then(() => sync(null, true)).catch(() => {});
+                } else {
+                  api('POST', '/api/talks/delivered', { threadId: payload.threadId }).then(() => sync(null, true)).catch(() => {});
+                }
+                return;
+              }
+              sync(null, true).catch(() => {});
+            } catch (_e) {}
+          };
+          talkSse.onerror = () => { closeTalkSse(); };
+        } catch (_e) {}
+      }
+
       async function sync(msg, redraw = true) {
-        const snap = await api('GET', '/api/state');
+        const snap = await api('GET', '/api/state' + (talkThreadId ? '?threadId=' + encodeURIComponent(talkThreadId) : ''));
         if (!snap || !snap.authenticated) {
+          closeTalkSse();
           authToken = '';
           try {
             sessionStorage.removeItem('flare_auth_token');
@@ -773,6 +904,7 @@ export function renderWebDashboardHtml(
           viewedProfile = state.profile;
         }
         document.documentElement.setAttribute('data-theme', state.theme || 'day');
+        if (state.authenticated) ensureTalkSse();
         if (redraw) render();
         if (msg) toast(msg, false);
       }
@@ -781,10 +913,11 @@ export function renderWebDashboardHtml(
 
       function stopStreams() {
         if (recTimer) { clearInterval(recTimer); recTimer = null; }
+        if (talkRecTimer) { clearInterval(talkRecTimer); talkRecTimer = null; }
         if (mediaRecorder && mediaRecorder.state !== 'inactive') { try { mediaRecorder.stop(); } catch (_e) {} }
         if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
         if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
-        isRec = false; camOpen = false;
+        isRec = false; talkIsRec = false; camOpen = false;
       }
 
       function ringAlibi(line) {
@@ -980,6 +1113,267 @@ export function renderWebDashboardHtml(
             stories + renderComposer() + feed;
         }
 
+        if (surf === 'talks') {
+          const tk = state.talks || { totalUnreadCount: 0, circleUnreadCount: 0, knocksUnreadCount: 0, activeThreadId: null, threads: [], activeMessages: [] };
+          const allThreads = tk.threads || [];
+          const qLower = (talkFilterQuery || '').trim().toLowerCase().replace(/^@+/, '');
+          const filteredThreads = allThreads.filter((t) => {
+            const matchFolder = talkTab === 'KNOCKS' ? t.folder === 'KNOCKS' : t.folder === 'CIRCLE';
+            if (!matchFolder) return false;
+            if (!qLower) return true;
+            return (t.peerDisplayName || '').toLowerCase().includes(qLower) || (t.peerHandle || '').toLowerCase().includes(qLower) || (t.lastMessagePreview || '').toLowerCase().includes(qLower);
+          });
+          const activeThread = talkThreadId ? allThreads.find((t) => t.threadId === talkThreadId) || null : null;
+          const msgs = activeThread && tk.activeThreadId === activeThread.threadId ? (tk.activeMessages || []) : [];
+
+          const renderReceiptTick = (dState, showWord) => {
+            if (!dState) return '';
+            if (dState === 'SENDING') return '<span class="talks-tick" title="Sending">' + IC.clock + (showWord ? '<span style="margin-left:3px;">Sending</span>' : '') + '</span>';
+            if (dState === 'READ') return '<span class="talks-tick seen" title="Seen">' + IC.tick2 + (showWord ? '<span style="margin-left:3px;">Seen</span>' : '') + '</span>';
+            if (dState === 'DELIVERED') return '<span class="talks-tick delivered" title="Delivered">' + IC.tick2 + (showWord ? '<span style="margin-left:3px;">Delivered</span>' : '') + '</span>';
+            return '<span class="talks-tick" title="Sent">' + IC.tick1 + (showWord ? '<span style="margin-left:3px;">Sent</span>' : '') + '</span>';
+          };
+
+          const reactIcon = (code) => {
+            if (code === 'heart') return IC.heart;
+            if (code === 'fire') return IC.flame;
+            if (code === 'agree') return IC.check;
+            return IC.spark;
+          };
+
+          const newSearchHtml = talkNewSearchResults !== null
+            ? '<div style="border-bottom:1px solid var(--bdr-input);padding:8px 10px;max-height:190px;overflow-y:auto;background:var(--bg-soft);display:flex;flex-direction:column;gap:5px;">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;color:var(--txt-sub);text-transform:uppercase;letter-spacing:0.03em;"><span>Start Talk / Knock</span><button type="button" style="border:none;background:none;color:var(--pink);font-weight:700;cursor:pointer;font-size:11.5px;" onclick="window.flareApp.clearTalkMemberSearch()">Close</button></div>' +
+                (talkNewSearchResults.length === 0
+                  ? '<div style="font-size:12.5px;color:var(--txt-sub);padding:6px 2px;">No members found.</div>'
+                  : talkNewSearchResults.map((u) =>
+                      '<div class="soft-box prof-link" onclick="window.flareApp.startTalkWith(\\'' + esc(u.handle) + '\\')" style="padding:7px 10px;background:var(--bg-card);display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+                        '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' + avatar(u.handle, true, u.avatarDataUrl) +
+                          '<div style="min-width:0;"><div style="font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(u.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(u.handle) + '</div></div>' +
+                        '</div>' +
+                        '<span class="badge accent">Talk</span>' +
+                      '</div>'
+                    ).join('')
+                ) +
+              '</div>'
+            : '';
+
+          const listPane = '<div class="talks-list-pane">' +
+            '<div class="talks-list-head">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+                '<div style="display:flex;align-items:center;gap:8px;"><h1 class="page-title" style="font-size:20px;">Talks</h1>' + (tk.totalUnreadCount > 0 ? '<span class="badge accent">' + tk.totalUnreadCount + '</span>' : '') + '</div>' +
+                '<span class="badge" title="AES-256-GCM Envelope Protected">' + IC.lock + '<span>Secured</span></span>' +
+              '</div>' +
+              '<div class="field-wrap" style="margin:0;">' +
+                '<span class="field-icon-l">' + IC.search + '</span>' +
+                '<input id="talkSearchBox" class="input has-l" style="height:36px;font-size:13px;" placeholder="Search Circle or @username..." value="' + esc(talkFilterQuery) + '" oninput="window.flareApp.onTalkFilter(this.value)" />' +
+              '</div>' +
+              '<div class="seg-track" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">' +
+                '<button type="button" class="seg-btn ' + (talkTab === 'CIRCLE' ? 'active' : '') + '" style="justify-content:center;height:32px;font-size:12.5px;" onclick="window.flareApp.setTalkTab(\\'CIRCLE\\')"><span>Circle</span>' + (tk.circleUnreadCount > 0 ? '<span class="nav-badge" style="margin-left:6px;min-width:18px;height:18px;font-size:10px;">' + tk.circleUnreadCount + '</span>' : '') + '</button>' +
+                '<button type="button" class="seg-btn ' + (talkTab === 'KNOCKS' ? 'active' : '') + '" style="justify-content:center;height:32px;font-size:12.5px;" onclick="window.flareApp.setTalkTab(\\'KNOCKS\\')"><span>Knocks</span>' + (tk.knocksUnreadCount > 0 ? '<span class="nav-badge" style="margin-left:6px;min-width:18px;height:18px;font-size:10px;">' + tk.knocksUnreadCount + '</span>' : '') + '</button>' +
+              '</div>' +
+            '</div>' +
+            newSearchHtml +
+            '<div class="talks-thread-list">' +
+              (filteredThreads.length === 0
+                ? '<div style="text-align:center;padding:34px 16px;color:var(--txt-sub);">' +
+                    '<div style="display:inline-flex;width:42px;height:42px;border-radius:50%;background:var(--bg-soft);color:var(--pink);align-items:center;justify-content:center;margin-bottom:8px;">' + IC.chat + '</div>' +
+                    '<div style="font-weight:700;font-size:14.5px;color:var(--txt-main);margin-bottom:4px;">' + (talkTab === 'KNOCKS' ? 'No pending Knocks' : 'No active Talks yet') + '</div>' +
+                    '<div style="font-size:12.5px;line-height:1.45;">' + (talkTab === 'KNOCKS' ? 'Intro messages from people outside your Circle stay safely filtered here until you accept.' : 'Search a member above or tap Open Talk on any profile in your Close Circle.') + '</div>' +
+                  '</div>'
+                : filteredThreads.map((t) => {
+                    const isSel = activeThread && activeThread.threadId === t.threadId;
+                    return '<button type="button" class="talks-thread-item ' + (isSel ? 'active ' : '') + (t.unreadCount > 0 ? 'unread' : '') + '" onclick="window.flareApp.selectTalkThread(\\'' + esc(t.threadId) + '\\')">' +
+                      avatar(t.peerHandle, false, t.peerAvatarDataUrl) +
+                      '<div style="flex:1;min-width:0;">' +
+                        '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+                          '<div style="display:flex;align-items:center;gap:5px;min-width:0;">' +
+                            '<span style="font-weight:700;font-size:13.8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(t.peerDisplayName) + '</span>' +
+                            (t.isPinned ? '<span style="color:var(--pink);display:inline-flex;" title="Pinned">' + IC.pinChat + '</span>' : '') +
+                            (t.peerConnectionTier === 'INNER' ? '<span class="badge accent" style="padding:1px 6px;font-size:9.5px;">15</span>' : '') +
+                          '</div>' +
+                          '<span style="font-size:11px;color:' + (t.unreadCount > 0 ? 'var(--pink);font-weight:700' : 'var(--txt-muted)') + ';flex-shrink:0;">' + esc(t.lastMessageTimeLabel) + '</span>' +
+                        '</div>' +
+                        '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:2px;">' +
+                          (t.isPeerTyping
+                            ? '<span style="font-size:12.5px;color:var(--pink);font-weight:600;display:inline-flex;align-items:center;">typing<span class="typing-dots"><span></span><span></span><span></span></span></span>'
+                            : '<div style="display:flex;align-items:center;gap:4px;min-width:0;flex:1;">' +
+                                (t.lastMessageIsMine ? renderReceiptTick(t.lastMessageDeliveryState, false) : '') +
+                                '<span class="talks-prev-txt">' + esc(t.lastMessagePreview || ('@' + t.peerHandle)) + '</span>' +
+                              '</div>'
+                          ) +
+                          (t.unreadCount > 0 ? '<span class="nav-badge" style="margin-left:4px;min-width:19px;height:19px;font-size:10.5px;">' + t.unreadCount + '</span>' : '') +
+                        '</div>' +
+                      '</div>' +
+                    '</button>';
+                  }).join('')
+              ) +
+            '</div>' +
+          '</div>';
+
+          let chatPane = '';
+          if (!activeThread) {
+            const suggestions = (state.orbits && state.orbits.peers && state.orbits.peers.length > 0)
+              ? state.orbits.peers.slice(0, 4).map((p) => '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.startTalkWith(\\'' + esc(p.handle) + '\\')">' + avatar(p.handle, true) + '<span>' + esc(p.displayName) + '</span></button>').join('')
+              : (state.nearbyUsers || []).slice(0, 4).map((u) => '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.startTalkWith(\\'' + esc(u.handle) + '\\')">' + avatar(u.handle, true, u.avatarDataUrl) + '<span>' + esc(u.displayName) + '</span></button>').join('');
+            chatPane = '<div class="talks-chat-pane" style="align-items:center;justify-content:center;padding:28px;text-align:center;">' +
+              '<div style="width:56px;height:56px;border-radius:50%;background:var(--flare-soft);color:var(--pink);display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px;">' + IC.chat + '</div>' +
+              '<div style="font-family:var(--font-display);font-size:19px;font-weight:800;margin-bottom:6px;">Your Private Talks</div>' +
+              '<p style="margin:0 0 16px;max-width:360px;font-size:13.5px;color:var(--txt-sub);line-height:1.5;">Direct conversations with your Close Circle and spam-shielded Knocks—sealed with AES-256-GCM encryption and real-time read receipts.</p>' +
+              (suggestions ? '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">' + suggestions + '</div>' : '') +
+            '</div>';
+          } else {
+            const lastMyMsgId = [...msgs].reverse().find((m) => m.isMine)?.messageId || '';
+            const knockBanner = activeThread.status === 'KNOCK_PENDING'
+              ? (!activeThread.isInitiator
+                  ? '<div class="talks-knock-banner">' +
+                      '<div><strong>@' + esc(activeThread.peerHandle) + '</strong> sent you a Knock. Accept to move to your <strong>Circle</strong> and talk freely.</div>' +
+                      '<div style="display:flex;gap:6px;">' +
+                        '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.respondKnock(\\'' + esc(activeThread.threadId) + '\\',\\'ACCEPT\\')">' + IC.check + '<span>Accept</span></button>' +
+                        '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.respondKnock(\\'' + esc(activeThread.threadId) + '\\',\\'DECLINE\\')">Decline</button>' +
+                        '<button type="button" class="btn btn-danger btn-sm" onclick="window.flareApp.respondKnock(\\'' + esc(activeThread.threadId) + '\\',\\'BLOCK\\')">Block</button>' +
+                      '</div>' +
+                    '</div>'
+                  : '<div class="talks-knock-banner">' +
+                      '<span>Knock pending — <strong>' + activeThread.knockRemainingCount + '</strong> intro message(s) left until @' + esc(activeThread.peerHandle) + ' accepts.</span>' +
+                      '<span class="badge">Spam Shield</span>' +
+                    '</div>'
+                )
+              : activeThread.status === 'BLOCKED'
+                ? '<div class="talks-knock-banner" style="background:var(--danger-bg);color:var(--danger);">' +
+                    '<span>This conversation is blocked.</span>' +
+                    (activeThread.isBlockedByMe ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.unblockTalk(\\'' + esc(activeThread.threadId) + '\\')">Unblock</button>' : '') +
+                  '</div>'
+                : '';
+
+            const canCompose = activeThread.status !== 'BLOCKED' && !(activeThread.status === 'KNOCK_PENDING' && activeThread.isInitiator && activeThread.knockRemainingCount <= 0);
+
+            chatPane = '<div class="talks-chat-pane">' +
+              '<div class="talks-chat-head">' +
+                '<div style="display:flex;align-items:center;gap:9px;min-width:0;">' +
+                  '<button type="button" class="talks-icon-btn talks-back-btn" title="Back to Talks" onclick="window.flareApp.closeTalkThread()">' + IC.back + '</button>' +
+                  '<div class="prof-link" onclick="window.flareApp.openProfile(\\'' + esc(activeThread.peerHandle) + '\\')" style="display:flex;align-items:center;gap:9px;min-width:0;">' +
+                    avatar(activeThread.peerHandle, false, activeThread.peerAvatarDataUrl) +
+                    '<div style="min-width:0;">' +
+                      '<div style="display:flex;align-items:center;gap:6px;">' +
+                        '<span style="font-weight:800;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(activeThread.peerDisplayName) + '</span>' +
+                        (activeThread.peerConnectionTier === 'INNER' ? '<span class="badge accent">Close 15</span>' : activeThread.peerConnectionTier === 'OUTER' ? '<span class="badge live">Circle</span>' : '<span class="badge">Knock</span>') +
+                      '</div>' +
+                      '<div style="font-size:12px;color:var(--txt-sub);display:flex;align-items:center;gap:4px;">' +
+                        (activeThread.isPeerTyping
+                          ? '<span style="color:var(--pink);font-weight:600;">typing<span class="typing-dots"><span></span><span></span><span></span></span></span>'
+                          : '<span>@' + esc(activeThread.peerHandle) + ' • ' + esc(activeThread.peerCityLabel || 'Nearby') + '</span>'
+                        ) +
+                      '</div>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+                  '<button type="button" class="talks-icon-btn ' + (activeThread.isPinned ? 'active' : '') + '" title="' + (activeThread.isPinned ? 'Unpin Talk' : 'Pin Talk') + '" onclick="window.flareApp.pinTalk(\\'' + esc(activeThread.threadId) + '\\')">' + IC.pinChat + '</button>' +
+                  (activeThread.status !== 'BLOCKED'
+                    ? '<button type="button" class="talks-icon-btn" title="Block user" onclick="window.flareApp.respondKnock(\\'' + esc(activeThread.threadId) + '\\',\\'BLOCK\\')">' + IC.ban + '</button>'
+                    : '') +
+                '</div>' +
+              '</div>' +
+              knockBanner +
+              '<div id="talkMsgStream" class="talks-msg-stream">' +
+                (msgs.length === 0
+                  ? '<div style="margin:auto;text-align:center;color:var(--txt-sub);max-width:300px;">' +
+                      '<div style="font-weight:700;font-size:14.5px;color:var(--txt-main);margin-bottom:4px;">Start talking with ' + esc(activeThread.peerDisplayName) + '</div>' +
+                      '<div style="font-size:12.5px;">' + (activeThread.peerConnectionTier !== 'NONE' ? 'You are connected in Close Circle. Send a text, voice note, or photo.' : 'Send a polite Knock to introduce yourself.') + '</div>' +
+                    '</div>'
+                  : msgs.map((m) => {
+                      const voiceWave = m.kind === 'VOICE' && m.audioDataUrl && !m.isUnsent
+                        ? '<div class="voice-player ' + (playingId === m.messageId ? 'playing' : '') + '" style="margin:2px 0;min-width:190px;background:' + (m.isMine ? 'rgba(255,255,255,0.18)' : 'var(--bg-soft)') + ';border-color:transparent;">' +
+                            '<button type="button" class="play-circle" onclick="window.flareApp.playTalkVoice(\\'' + esc(m.messageId) + '\\')">' +
+                              (playingId === m.messageId ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>' : '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>') +
+                            '</button>' +
+                            '<div class="wave-bars">' + [40, 75, 95, 55, 85, 100, 62, 48, 88, 68, 52, 82].map((h) => '<span class="wave-bar" style="height:' + Math.round(h * 0.18) + 'px;background:' + (m.isMine ? '#FFF' : 'var(--pink)') + ';"></span>').join('') + '</div>' +
+                            '<span style="font-size:11px;font-weight:700;color:' + (m.isMine ? '#FFF' : 'var(--txt-label)') + ';">' + fmtTime(m.audioDurationSec || 1) + '</span>' +
+                          '</div>'
+                        : '';
+                      const photoImg = m.kind === 'PHOTO' && m.mediaDataUrl && !m.isUnsent
+                        ? '<img src="' + esc(m.mediaDataUrl) + '" alt="Shared photo" style="max-width:250px;width:100%;max-height:240px;border-radius:12px;object-fit:cover;display:block;margin-bottom:' + (m.text ? '6px' : '0') + ';" />'
+                        : '';
+                      const quoteHtml = m.replyPreviewText && !m.isUnsent
+                        ? '<div class="talks-reply-quote"><strong>' + esc(m.replySenderName || 'Reply') + ':</strong> ' + esc(m.replyPreviewText) + '</div>'
+                        : '';
+
+                      const toolsHtml = !m.isUnsent
+                        ? '<div class="talks-msg-tools">' +
+                            '<button type="button" class="talks-tool-btn" title="Spark" onclick="window.flareApp.reactTalk(\\'' + esc(m.messageId) + '\\',\\'spark\\')">' + IC.spark + '</button>' +
+                            '<button type="button" class="talks-tool-btn" title="Love" onclick="window.flareApp.reactTalk(\\'' + esc(m.messageId) + '\\',\\'heart\\')">' + IC.heart + '</button>' +
+                            '<button type="button" class="talks-tool-btn" title="Fire" onclick="window.flareApp.reactTalk(\\'' + esc(m.messageId) + '\\',\\'fire\\')">' + IC.flame + '</button>' +
+                            '<button type="button" class="talks-tool-btn" title="Reply" onclick="window.flareApp.setTalkReply(\\'' + esc(m.messageId) + '\\')">' + IC.reply + '</button>' +
+                            (m.isMine && m.kind === 'TEXT' ? '<button type="button" class="talks-tool-btn" title="Edit" onclick="window.flareApp.startTalkEdit(\\'' + esc(m.messageId) + '\\')">' + IC.pen + '</button>' : '') +
+                            (m.isMine ? '<button type="button" class="talks-tool-btn" title="Unsend" onclick="window.flareApp.unsendTalk(\\'' + esc(m.messageId) + '\\')">' + IC.trash + '</button>' : '') +
+                          '</div>'
+                        : '';
+
+                      const reactsHtml = m.reactions && m.reactions.length > 0
+                        ? '<div class="talks-react-bar">' + m.reactions.map((rc) => '<button type="button" class="talks-react-chip ' + (rc.reactedByMe ? 'mine' : '') + '" onclick="window.flareApp.reactTalk(\\'' + esc(m.messageId) + '\\',\\'' + esc(rc.code) + '\\')">' + reactIcon(rc.code) + '<span>' + rc.count + '</span></button>').join('') + '</div>'
+                        : '';
+
+                      return '<div class="talks-msg-row ' + (m.isMine ? 'mine' : 'theirs') + '">' +
+                        '<div style="display:flex;align-items:center;gap:6px;' + (m.isMine ? 'flex-direction:row;' : 'flex-direction:row-reverse;') + '">' +
+                          toolsHtml +
+                          '<div class="talks-bubble ' + (m.isUnsent ? 'unsent' : '') + '">' +
+                            quoteHtml +
+                            photoImg +
+                            voiceWave +
+                            (m.text ? '<div>' + esc(m.text) + '</div>' : '') +
+                          '</div>' +
+                        '</div>' +
+                        reactsHtml +
+                        '<div class="talks-meta-row">' +
+                          '<span>' + esc(m.timeLabel) + '</span>' +
+                          (m.isEdited ? '<span>• edited</span>' : '') +
+                          (m.isMine ? renderReceiptTick(m.deliveryState, m.messageId === lastMyMsgId) : '') +
+                        '</div>' +
+                      '</div>';
+                    }).join('')
+                ) +
+              '</div>' +
+              '<div class="talks-composer-wrap">' +
+                (talkReplyTo
+                  ? '<div class="soft-box" style="padding:7px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">' +
+                      '<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + IC.reply + ' <strong>Replying:</strong> ' + esc(talkReplyTo.preview) + '</div>' +
+                      '<button type="button" class="btn btn-sm btn-pill" style="height:24px;padding:0 9px;font-size:11px;" onclick="window.flareApp.cancelTalkMeta()">Cancel</button>' +
+                    '</div>'
+                  : '') +
+                (talkEditingMsg
+                  ? '<div class="soft-box" style="padding:7px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">' +
+                      '<div>' + IC.pen + ' <strong>Editing message</strong></div>' +
+                      '<button type="button" class="btn btn-sm btn-pill" style="height:24px;padding:0 9px;font-size:11px;" onclick="window.flareApp.cancelTalkMeta()">Cancel</button>' +
+                    '</div>'
+                  : '') +
+                (talkVoiceOpen
+                  ? '<div class="soft-box" style="padding:8px 11px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+                      '<div>' + (talkIsRec ? '<span class="rec-dot"></span> <strong style="font-size:12.5px;color:var(--danger);">Recording ' + fmtTime(talkRecSec) + ' / 0:15</strong>' : talkRecUrl ? '<span class="badge live">Voice ready (' + fmtTime(talkRecDur) + ')</span>' : '<span style="font-size:12.5px;color:var(--txt-sub);">Record up to 15s voice note</span>') + '</div>' +
+                      '<div style="display:flex;gap:5px;">' +
+                        (!talkIsRec ? '<button type="button" class="btn btn-primary btn-sm" style="height:29px;" onclick="window.flareApp.startTalkVoice()">' + IC.mic + '<span>' + (talkRecUrl ? 'Redo' : 'Record') + '</span></button>' : '<button type="button" class="btn btn-danger btn-sm" style="height:29px;" onclick="window.flareApp.stopTalkVoice()">Stop</button>') +
+                        (talkRecUrl && !talkIsRec ? '<button type="button" class="btn btn-primary btn-sm" style="height:29px;" onclick="window.flareApp.sendTalkVoice()">' + IC.send + '<span>Send Voice</span></button>' : '') +
+                        '<button type="button" class="btn btn-sm btn-pill" style="height:29px;" onclick="window.flareApp.closeTalkVoice()">Close</button>' +
+                      '</div>' +
+                    '</div>'
+                  : '') +
+                (canCompose
+                  ? '<form onsubmit="event.preventDefault();window.flareApp.sendTalkText();" class="talks-composer-bar">' +
+                      '<input id="talkPhotoInput" type="file" accept="image/*" style="display:none;" onchange="window.flareApp.pickTalkPhoto(this)" />' +
+                      '<button type="button" class="talks-icon-btn" title="Send Photo" onclick="document.getElementById(\\'talkPhotoInput\\').click()">' + IC.image + '</button>' +
+                      '<button type="button" class="talks-icon-btn ' + (talkVoiceOpen ? 'active' : '') + '" title="Voice Note" onclick="window.flareApp.toggleTalkVoice()">' + IC.mic + '</button>' +
+                      '<input id="talkMsgInput" class="input" style="height:37px;border-radius:999px;font-size:13.5px;flex:1;min-width:0;" placeholder="' + (talkEditingMsg ? 'Update your message...' : activeThread.status === 'KNOCK_PENDING' && activeThread.isInitiator ? 'Write a friendly Knock...' : 'Message ' + esc(activeThread.peerDisplayName) + '...') + '" value="' + esc(talkDraft) + '" oninput="window.flareApp.onTalkTyping(this.value)" autocomplete="off" />' +
+                      '<button type="submit" class="btn btn-primary btn-sm" style="height:37px;padding:0 15px;flex-shrink:0;">' + IC.send + '<span>' + (talkEditingMsg ? 'Save' : 'Send') + '</span></button>' +
+                    '</form>'
+                  : '<div style="font-size:12.5px;color:var(--txt-sub);text-align:center;padding:6px 0;">' + (activeThread.status === 'BLOCKED' ? 'Unblock this conversation to send messages.' : 'Wait for @' + esc(activeThread.peerHandle) + ' to accept your Knock before sending more messages.') + '</div>'
+                ) +
+              '</div>' +
+            '</div>';
+          }
+
+          return '<div class="talks-shell ' + (activeThread ? 'mobile-chat-open' : '') + '">' + listPane + chatPane + '</div>';
+        }
+
         if (surf === 'notifications') {
           const nf = state.notifications || { unreadCount: 0, items: [] };
           const allItems = nf.items || [];
@@ -988,6 +1382,7 @@ export function renderWebDashboardHtml(
           const hasRead = allItems.some((x) => x.isRead);
           const kindIcon = (k) => {
             if (k === 'mutual_spark') return IC.spark;
+            if (k === 'dm_knock' || k === 'dm_accepted') return IC.chat;
             if (k === 'inner_circle' || k === 'open_door') return IC.orbit;
             if (k === 'music_sync') return IC.music;
             if (k === 'showdown_live') return IC.poll;
@@ -1109,7 +1504,7 @@ export function renderWebDashboardHtml(
           const o = state.orbits;
           return '<div class="page-header"><h1 class="page-title">Close Circle</h1><span class="badge accent">' + o.peers.length + ' / 150</span></div>' +
             (o.peers.length === 0 ? '<div class="card" style="text-align:center;padding:28px 20px;"><div style="font-weight:700;font-size:15.5px;margin-bottom:4px;">No connections yet</div><p style="margin:0;font-size:13.5px;color:var(--txt-sub);">Spark mutually inside a Live Pod to connect.</p></div>'
-              : '<div class="card">' + o.peers.map((p, i) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:' + (i ? '12px 0 0' : '0') + ';border-top:' + (i ? '1px solid var(--bdr-input)' : 'none') + ';"><div class="prof-link" onclick="window.flareApp.openProfile(\\'' + esc(p.handle) + '\\')" style="display:flex;align-items:center;gap:10px;">' + avatar(p.handle) + '<div><div style="font-weight:700;font-size:14px;">' + esc(p.displayName) + ' <span class="badge ' + (p.tier === 'INNER' ? 'accent' : '') + '">' + (p.tier === 'INNER' ? 'Close 15' : 'Circle') + '</span></div><div style="font-size:12px;color:var(--txt-sub);">@' + esc(p.handle) + '</div></div></div><div style="display:flex;gap:6px;">' + (p.tier !== 'INNER' ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nominate(\\'' + esc(p.peerId) + '\\')">' + (p.nominatedForInner ? 'Sent' : 'Close 15') + '</button>' : '') + '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openDoor(\\'' + esc(p.peerId) + '\\')">Meet Halfway</button></div></div>').join('') + '</div>') +
+              : '<div class="card">' + o.peers.map((p, i) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:' + (i ? '12px 0 0' : '0') + ';border-top:' + (i ? '1px solid var(--bdr-input)' : 'none') + ';"><div class="prof-link" onclick="window.flareApp.openProfile(\\'' + esc(p.handle) + '\\')" style="display:flex;align-items:center;gap:10px;">' + avatar(p.handle) + '<div><div style="font-weight:700;font-size:14px;">' + esc(p.displayName) + ' <span class="badge ' + (p.tier === 'INNER' ? 'accent' : '') + '">' + (p.tier === 'INNER' ? 'Close 15' : 'Circle') + '</span></div><div style="font-size:12px;color:var(--txt-sub);">@' + esc(p.handle) + '</div></div></div><div style="display:flex;gap:6px;flex-wrap:wrap;">' + '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.startTalkWith(\\'' + esc(p.handle) + '\\')">' + IC.chat + '<span>Open Talk</span></button>' + (p.tier !== 'INNER' ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nominate(\\'' + esc(p.peerId) + '\\')">' + (p.nominatedForInner ? 'Sent' : 'Close 15') + '</button>' : '') + '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openDoor(\\'' + esc(p.peerId) + '\\')">Meet Halfway</button></div></div>').join('') + '</div>') +
             (o.activeOpenDoorBeacon ? '<div class="card"><span class="badge live" style="margin-bottom:6px;">Midpoint with ' + esc(o.activeOpenDoorBeacon.peerName) + '</span><div style="font-weight:700;font-size:15px;">' + esc(o.activeOpenDoorBeacon.midpointVenueName) + '</div><div style="font-size:13px;color:var(--txt-sub);">' + esc(o.activeOpenDoorBeacon.midpointAddress) + ' • ~' + o.activeOpenDoorBeacon.myTravelMinutes + 'm walk</div></div>' : '') +
             '<div class="card"><div style="font-weight:700;font-size:15px;margin-bottom:4px;">Safety Call</div><p style="margin:0 0 10px;font-size:13px;color:var(--txt-sub);">Trigger an instant incoming excuse call.</p><div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.alibi(\\'MOM\\')">' + IC.phone + '<span>Mom</span></button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.alibi(\\'ROOMMATE\\')">' + IC.phone + '<span>Roommate</span></button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.alibi(\\'TEAM_LEAD\\')">' + IC.phone + '<span>Work Lead</span></button></div>' +
             (lastAlibi ? '<div class="soft-box" style="margin-top:10px;font-size:13px;"><strong>' + esc(lastAlibi.callerLabel) + ':</strong> "' + esc(lastAlibi.openingLine) + '"</div>' : '') + '</div>';
@@ -1216,8 +1611,9 @@ export function renderWebDashboardHtml(
                     ? '<button type="button" class="btn ' + (profEditing ? '' : 'btn-primary') + ' btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">' + IC.pen + '<span>' + (profEditing ? 'Cancel Editing' : 'Edit Profile') + '</span></button>' +
                       '<button type="button" class="btn btn-sm btn-pill theme-toggle-btn" onclick="window.flareApp.toggleTheme()" title="' + (isDay ? 'Switch to Dark Mode' : 'Switch to Light Mode') + '">' + (isDay ? IC.moon + '<span>Dark Mode</span>' : IC.sun + '<span>Light Mode</span>') + '</button>' +
                       '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()" title="Log out">' + IC.logout + '<span>Log Out</span></button>'
-                    : (p.viewerConnectionTier === 'INNER' || p.viewerConnectionTier === 'OUTER'
-                        ? '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openDoor(\\'' + esc(p.userId) + '\\')">Meet Halfway</button>' +
+                    : '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.startTalkWith(\\'' + esc(p.handle) + '\\')">' + IC.chat + '<span>' + (p.viewerConnectionTier === 'INNER' || p.viewerConnectionTier === 'OUTER' ? 'Open Talk' : 'Send Knock') + '</span></button>' +
+                      (p.viewerConnectionTier === 'INNER' || p.viewerConnectionTier === 'OUTER'
+                        ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openDoor(\\'' + esc(p.userId) + '\\')">Meet Halfway</button>' +
                           (p.viewerConnectionTier === 'OUTER' ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nominate(\\'' + esc(p.userId) + '\\')">Close 15</button>' : '')
                         : '') +
                       '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openMyProfile()">My Profile</button>'
@@ -1492,23 +1888,35 @@ export function renderWebDashboardHtml(
       function render() {
         const mount = $('shellMount');
         if (!mount) return;
+        const prevActiveId = document.activeElement ? document.activeElement.id : '';
+        let prevSelStart = null, prevSelEnd = null;
+        if (prevActiveId === 'talkMsgInput' || prevActiveId === 'talkSearchBox') {
+          const prevEl = $(prevActiveId);
+          if (prevEl && typeof prevEl.selectionStart === 'number') {
+            prevSelStart = prevEl.selectionStart;
+            prevSelEnd = prevEl.selectionEnd;
+          }
+        }
         collectAuthDraft();
         if (!state.authenticated || !state.session) { mount.innerHTML = renderAuth(); return; }
         const s = state.session, surf = state.activeSurface, isDay = state.theme !== 'night';
         const unreadCnt = Number((state.notifications && state.notifications.unreadCount) || 0);
         const badgeLabel = unreadCnt > 99 ? '99+' : String(unreadCnt);
+        const talksUnreadCnt = Number((state.talks && state.talks.totalUnreadCount) || 0);
+        const talksBadgeLabel = talksUnreadCnt > 99 ? '99+' : String(talksUnreadCnt);
         const navs = [
-          { id: 'radar', label: 'Home', icon: IC.home, badge: 0 },
-          { id: 'notifications', label: 'Notifications', icon: IC.bell, badge: unreadCnt },
-          { id: 'pod-room', label: 'Live Pod', icon: IC.pod, badge: 0 },
-          { id: 'soundtrack-sync', label: 'Music Sync', icon: IC.music, badge: 0 },
-          { id: 'showdown', label: '9:09 Poll', icon: IC.poll, badge: 0 },
-          { id: 'constellation', label: 'Memories', icon: IC.vault, badge: 0 },
-          { id: 'orbits', label: 'Close Circle', icon: IC.orbit, badge: 0 },
-          { id: 'partner-portal', label: 'Partner Cafes', icon: IC.cafe, badge: 0 },
-          { id: 'profile', label: 'Profile', icon: IC.user, badge: 0 },
+          { id: 'radar', label: 'Home', icon: IC.home, badge: 0, badgeTxt: '' },
+          { id: 'talks', label: 'Talks', icon: IC.chat, badge: talksUnreadCnt, badgeTxt: talksBadgeLabel },
+          { id: 'notifications', label: 'Notifications', icon: IC.bell, badge: unreadCnt, badgeTxt: badgeLabel },
+          { id: 'pod-room', label: 'Live Pod', icon: IC.pod, badge: 0, badgeTxt: '' },
+          { id: 'soundtrack-sync', label: 'Music Sync', icon: IC.music, badge: 0, badgeTxt: '' },
+          { id: 'showdown', label: '9:09 Poll', icon: IC.poll, badge: 0, badgeTxt: '' },
+          { id: 'constellation', label: 'Memories', icon: IC.vault, badge: 0, badgeTxt: '' },
+          { id: 'orbits', label: 'Close Circle', icon: IC.orbit, badge: 0, badgeTxt: '' },
+          { id: 'partner-portal', label: 'Partner Cafes', icon: IC.cafe, badge: 0, badgeTxt: '' },
+          { id: 'profile', label: 'Profile', icon: IC.user, badge: 0, badgeTxt: '' },
         ];
-        const mobNavs = [navs[0], navs[1], navs[2], navs[6], navs[8]];
+        const mobNavs = [navs[0], navs[1], navs[3], navs[7], navs[9]];
         const sbFooter =
           '<div class="profile-footer">' +
             '<div class="sb-user-row prof-link has-tip" data-tip="' + esc(s.displayName) + ' (@' + esc(s.handle) + ')" onclick="window.flareApp.openMyProfile()">' +
@@ -1557,14 +1965,28 @@ export function renderWebDashboardHtml(
                   '<div id="flareSbBrand" class="brand prof-link has-tip" data-tip="Flare" onclick="window.flareApp.nav(\\'radar\\')"><div class="brand-logo">' + IC.mark + '</div><span class="brand-title sb-brand-txt">Flare</span></div>' +
                   '<button id="flareSbExpBtn" type="button" class="sb-exp-btn has-tip" data-tip="' + (sidebarExpanded ? 'Collapse' : 'Expand menu') + '" title="' + (sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar') + '" onclick="window.flareApp.toggleSidebar()">' + IC.sidebar + '</button>' +
                 '</div>' +
-                '<nav class="nav-list">' + navs.map((n, idx) => '<button type="button" style="--i:' + idx + ';" class="nav-item has-tip ' + (surf === n.id ? 'active' : '') + '" data-tip="' + esc(n.label + (n.badge > 0 ? ' (' + badgeLabel + ')' : '')) + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '"><span class="nav-ico">' + n.icon + '</span><span class="nav-lbl">' + n.label + '</span>' + (n.badge > 0 ? '<span class="nav-badge">' + badgeLabel + '</span>' : '') + '</button>').join('') + '</nav>' +
+                '<nav class="nav-list">' + navs.map((n, idx) => '<button type="button" style="--i:' + idx + ';" class="nav-item has-tip ' + (surf === n.id ? 'active' : '') + '" data-tip="' + esc(n.label + (n.badge > 0 ? ' (' + n.badgeTxt + ')' : '')) + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '"><span class="nav-ico">' + n.icon + '</span><span class="nav-lbl">' + n.label + '</span>' + (n.badge > 0 ? '<span class="nav-badge">' + n.badgeTxt + '</span>' : '') + '</button>').join('') + '</nav>' +
               '</div>' +
               sbFooter +
             '</aside>' +
             '<main>' + renderSurface() + '</main>' +
-            renderRight() +
+            (surf === 'talks' ? '' : renderRight()) +
           '</div>' +
-          '<nav class="mobile-bottom-nav">' + mobNavs.map((n) => '<button type="button" style="position:relative;" class="mob-tab ' + (surf === n.id ? 'active' : '') + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '">' + n.icon + (n.badge > 0 ? '<span class="nav-badge" style="position:absolute;top:0;right:4px;min-width:15px;height:15px;font-size:9px;padding:0 3px;">' + badgeLabel + '</span>' : '') + '<span>' + (n.id === 'notifications' ? 'Alerts' : n.label.split(' ')[0]) + '</span></button>').join('') + '</nav>';
+          '<nav class="mobile-bottom-nav">' + mobNavs.map((n) => '<button type="button" style="position:relative;" class="mob-tab ' + (surf === n.id ? 'active' : '') + '" onclick="' + (n.id === 'profile' ? 'window.flareApp.openMyProfile()' : 'window.flareApp.nav(\\'' + n.id + '\\')') + '">' + n.icon + (n.badge > 0 ? '<span class="nav-badge" style="position:absolute;top:0;right:4px;min-width:15px;height:15px;font-size:9px;padding:0 3px;">' + n.badgeTxt + '</span>' : '') + '<span>' + (n.id === 'notifications' ? 'Alerts' : n.label.split(' ')[0]) + '</span></button>').join('') + '</nav>';
+
+        if (surf === 'talks') {
+          const msgStreamEl = $('talkMsgStream');
+          if (msgStreamEl) msgStreamEl.scrollTop = msgStreamEl.scrollHeight;
+          if (prevActiveId === 'talkMsgInput' || prevActiveId === 'talkSearchBox') {
+            const nextEl = $(prevActiveId);
+            if (nextEl) {
+              nextEl.focus();
+              if (prevSelStart !== null && typeof nextEl.setSelectionRange === 'function') {
+                try { nextEl.setSelectionRange(prevSelStart, prevSelEnd); } catch (_e) {}
+              }
+            }
+          }
+        }
 
         if (surf === 'radar') {
           bindAntiPaste();
@@ -1641,15 +2063,17 @@ export function renderWebDashboardHtml(
         },
         logout: async () => {
           stopStreams();
+          closeTalkSse();
           try { await api('POST', '/api/auth/logout', {}); } catch (_e) {}
           authToken = '';
           try {
             sessionStorage.removeItem('flare_auth_token');
             sessionStorage.removeItem('flare_cached_state');
           } catch (_e) {}
-          state = { authenticated: false, theme: state.theme || 'day', session: null, profile: null, notifications: { unreadCount: 0, items: [] } };
+          state = { authenticated: false, theme: state.theme || 'day', session: null, profile: null, notifications: { unreadCount: 0, items: [] }, talks: { totalUnreadCount: 0, circleUnreadCount: 0, knocksUnreadCount: 0, activeThreadId: null, threads: [], activeMessages: [] } };
           viewedProfile = null; profEditing = false; profEditDraft = null; dirQuery = ''; dirResults = null; editAvatarDraft = undefined; editCoverDraft = undefined;
           topSearchOpen = false; topSearchQuery = ''; topSearchResults = null;
+          talkTab = 'CIRCLE'; talkThreadId = null; talkFilterQuery = ''; talkReplyTo = null; talkEditingMsg = null; talkDraft = ''; talkVoiceOpen = false; talkRecUrl = null; talkRecDur = 0; talkNewSearchResults = null;
           authDraft.displayName = ''; authDraft.handle = ''; authDraft.password = ''; authDraft.campusEmail = ''; authDraft.bio = ''; authDraft.loginHandle = ''; authDraft.loginPassword = '';
           render();
         },
@@ -1970,6 +2394,242 @@ export function renderWebDashboardHtml(
             await sync();
           }
         }),
+        setTalkTab: (tab) => { talkTab = tab === 'KNOCKS' ? 'KNOCKS' : 'CIRCLE'; render(); },
+        selectTalkThread: act(async (tid) => {
+          talkThreadId = tid;
+          talkReplyTo = null;
+          talkEditingMsg = null;
+          await api('POST', '/api/talks/read', { threadId: tid });
+          await sync();
+        }),
+        closeTalkThread: () => {
+          talkThreadId = null;
+          talkReplyTo = null;
+          talkEditingMsg = null;
+          render();
+        },
+        startTalkWith: act(async (peerHandleOrUserId) => {
+          const r = await api('POST', '/api/talks/open', { peerHandleOrUserId, navigate: true });
+          talkThreadId = r.threadId;
+          talkTab = 'CIRCLE';
+          talkNewSearchResults = null;
+          talkFilterQuery = '';
+          await sync();
+          setTimeout(() => { const el = $('talkMsgInput'); if (el) el.focus(); }, 40);
+        }),
+        onTalkFilter: async (q) => {
+          talkFilterQuery = q;
+          const trimmed = (q || '').trim();
+          if (!trimmed) {
+            talkNewSearchResults = null;
+            render();
+            return;
+          }
+          render();
+          try {
+            const r = await api('GET', '/api/profile/search?q=' + encodeURIComponent(trimmed));
+            const meId = state.session ? state.session.userId : '';
+            talkNewSearchResults = (r.results || []).filter((u) => u.userId !== meId);
+            render();
+          } catch (_e) {}
+        },
+        clearTalkMemberSearch: () => { talkFilterQuery = ''; talkNewSearchResults = null; render(); },
+        onTalkTyping: (v) => {
+          talkDraft = v;
+          if (!talkThreadId || !v.trim()) return;
+          const now = Date.now();
+          if (now - talkLastTypingSentMs > 2200) {
+            talkLastTypingSentMs = now;
+            api('POST', '/api/talks/typing', { threadId: talkThreadId, isTyping: true }).catch(() => {});
+          }
+          if (talkTypingTimer) clearTimeout(talkTypingTimer);
+          talkTypingTimer = setTimeout(() => {
+            if (talkThreadId) api('POST', '/api/talks/typing', { threadId: talkThreadId, isTyping: false }).catch(() => {});
+          }, 3400);
+        },
+        sendTalkText: act(async () => {
+          if (!talkThreadId) return;
+          const el = $('talkMsgInput');
+          const text = (el ? el.value : talkDraft).trim();
+          if (!text) return;
+          if (talkEditingMsg) {
+            const mid = talkEditingMsg.messageId;
+            talkEditingMsg = null;
+            talkDraft = '';
+            if (el) el.value = '';
+            await api('POST', '/api/talks/edit', { messageId: mid, text });
+            await sync();
+            return;
+          }
+          const clientMsgId = 'cm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+          const replyId = talkReplyTo ? talkReplyTo.messageId : null;
+          talkDraft = '';
+          talkReplyTo = null;
+          if (el) el.value = '';
+          if (state.talks && Array.isArray(state.talks.activeMessages)) {
+            state.talks.activeMessages.push({
+              messageId: 'opt_' + clientMsgId,
+              threadId: talkThreadId,
+              seq: 999999,
+              clientMsgId,
+              senderUserId: state.session.userId,
+              isMine: true,
+              kind: 'TEXT',
+              text,
+              audioDataUrl: null,
+              audioDurationSec: 0,
+              mediaDataUrl: null,
+              replyToMessageId: replyId,
+              replyPreviewText: null,
+              replySenderName: null,
+              deliveryState: 'SENDING',
+              createdAtUnixMs: Date.now(),
+              timeLabel: 'Now',
+              deliveredAtUnixMs: null,
+              readAtUnixMs: null,
+              isEdited: false,
+              isUnsent: false,
+              integrityVerified: true,
+              reactions: [],
+            });
+            render();
+          }
+          await api('POST', '/api/talks/send', {
+            threadId: talkThreadId,
+            clientMsgId,
+            kind: 'TEXT',
+            text,
+            replyToMessageId: replyId,
+          });
+          await sync();
+        }),
+        toggleTalkVoice: () => {
+          stopStreams();
+          talkVoiceOpen = !talkVoiceOpen;
+          if (!talkVoiceOpen) { talkRecUrl = null; talkRecDur = 0; }
+          render();
+        },
+        closeTalkVoice: () => {
+          stopStreams();
+          talkVoiceOpen = false;
+          talkRecUrl = null;
+          talkRecDur = 0;
+          render();
+        },
+        startTalkVoice: act(async () => {
+          stopStreams();
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const chunks = [], mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
+          mediaRecorder = mime ? new MediaRecorder(micStream, { mimeType: mime }) : new MediaRecorder(micStream);
+          talkRecSec = 0; talkRecUrl = null; talkIsRec = true;
+          mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+          mediaRecorder.onstop = () => {
+            const dur = Math.max(1, Math.min(15, talkRecSec || 1));
+            const fr = new FileReader();
+            fr.onloadend = () => {
+              talkRecUrl = String(fr.result || ''); talkRecDur = dur; talkIsRec = false;
+              if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+              render();
+            };
+            fr.readAsDataURL(new Blob(chunks, { type: mediaRecorder.mimeType || 'audio/webm' }));
+          };
+          mediaRecorder.start(250); render();
+          talkRecTimer = setInterval(() => { talkRecSec += 1; if (talkRecSec >= 15) window.flareApp.stopTalkVoice(); else render(); }, 1000);
+        }),
+        stopTalkVoice: () => {
+          if (talkRecTimer) { clearInterval(talkRecTimer); talkRecTimer = null; }
+          if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+        },
+        sendTalkVoice: act(async () => {
+          if (!talkThreadId || !talkRecUrl) return;
+          const audioUrl = talkRecUrl, dur = talkRecDur;
+          talkRecUrl = null; talkRecDur = 0; talkVoiceOpen = false;
+          await api('POST', '/api/talks/send', {
+            threadId: talkThreadId,
+            clientMsgId: 'cm_v_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
+            kind: 'VOICE',
+            text: '',
+            audioDataUrl: audioUrl,
+            audioDurationSec: dur,
+            replyToMessageId: talkReplyTo ? talkReplyTo.messageId : null,
+          });
+          talkReplyTo = null;
+          await sync();
+        }),
+        pickTalkPhoto: act(async (inputEl) => {
+          const f = inputEl && inputEl.files && inputEl.files[0];
+          if (!f || !talkThreadId) return;
+          const compressed = await resizeImageFile(f, 960, 960, 0.82);
+          inputEl.value = '';
+          await api('POST', '/api/talks/send', {
+            threadId: talkThreadId,
+            clientMsgId: 'cm_p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
+            kind: 'PHOTO',
+            text: talkDraft.trim(),
+            mediaDataUrl: compressed,
+            replyToMessageId: talkReplyTo ? talkReplyTo.messageId : null,
+          });
+          talkDraft = '';
+          talkReplyTo = null;
+          await sync();
+        }),
+        playTalkVoice: (mid) => {
+          if (playingId === mid && activeAudio) { activeAudio.pause(); activeAudio = null; playingId = null; render(); return; }
+          if (activeAudio) activeAudio.pause();
+          const msgs = (state.talks && state.talks.activeMessages) || [];
+          const found = msgs.find((m) => m.messageId === mid);
+          if (!found || !found.audioDataUrl) return toast('Voice note unavailable', true);
+          activeAudio = new Audio(found.audioDataUrl); playingId = mid; render();
+          activeAudio.onended = () => { playingId = null; activeAudio = null; render(); };
+          activeAudio.play().catch((e) => { playingId = null; activeAudio = null; toast(e.message, true); render(); });
+        },
+        setTalkReply: (mid) => {
+          const msgs = (state.talks && state.talks.activeMessages) || [];
+          const found = msgs.find((m) => m.messageId === mid);
+          if (!found) return;
+          talkEditingMsg = null;
+          talkReplyTo = { messageId: found.messageId, preview: found.text || (found.kind === 'VOICE' ? 'Voice note' : 'Photo') };
+          render();
+          setTimeout(() => { const el = $('talkMsgInput'); if (el) el.focus(); }, 30);
+        },
+        startTalkEdit: (mid) => {
+          const msgs = (state.talks && state.talks.activeMessages) || [];
+          const found = msgs.find((m) => m.messageId === mid);
+          if (!found || !found.isMine || found.kind !== 'TEXT') return;
+          talkReplyTo = null;
+          talkEditingMsg = { messageId: found.messageId };
+          talkDraft = found.text || '';
+          render();
+          setTimeout(() => { const el = $('talkMsgInput'); if (el) { el.focus(); el.value = talkDraft; } }, 30);
+        },
+        cancelTalkMeta: () => {
+          if (talkEditingMsg) talkDraft = '';
+          talkReplyTo = null;
+          talkEditingMsg = null;
+          render();
+        },
+        reactTalk: act(async (messageId, reactionCode) => {
+          await api('POST', '/api/talks/react', { messageId, reactionCode });
+          await sync();
+        }),
+        unsendTalk: act(async (messageId) => {
+          await api('POST', '/api/talks/unsend', { messageId });
+          await sync('Message unsent');
+        }),
+        respondKnock: act(async (threadId, action) => {
+          await api('POST', '/api/talks/knock', { threadId, action });
+          if (action === 'ACCEPT') talkTab = 'CIRCLE';
+          else if (action === 'DECLINE') talkThreadId = null;
+          await sync(action === 'ACCEPT' ? 'Knock accepted! Moved to Circle.' : action === 'BLOCK' ? 'Conversation blocked' : 'Knock declined');
+        }),
+        unblockTalk: act(async (threadId) => {
+          await api('POST', '/api/talks/unblock', { threadId });
+          await sync('Conversation unblocked');
+        }),
+        pinTalk: act(async (threadId) => {
+          const r = await api('POST', '/api/talks/pin', { threadId });
+          await sync(r.isPinned ? 'Pinned to top of Circle' : 'Unpinned');
+        }),
       };
 
       if (!authToken) {
@@ -2088,6 +2748,56 @@ class ZeroMockMemoryBackend {
     isRead: boolean;
     createdAtUnixMs: number;
   }> = [];
+  public dmThreadsByPair = new Map<string, string>();
+  public dmThreadsById = new Map<string, {
+    threadId: string;
+    lowId: string;
+    highId: string;
+    initiatorUserId: string;
+    status: DmThreadStatus;
+    blockedByUserId: string | null;
+    knockMessageCount: number;
+    lastSeq: number;
+    lastMessageId: string | null;
+    lastSenderId: string | null;
+    lastMessageKind: DmMessageKind | null;
+    lastMessagePreview: string;
+    lastMessageAtMs: number;
+    participants: Map<string, {
+      folder: DmInboxFolder;
+      lastDeliveredSeq: number;
+      lastReadSeq: number;
+      unreadCount: number;
+      isPinned: boolean;
+      isMuted: boolean;
+      typingUntilMs: number;
+    }>;
+  }>();
+  public dmMessagesByThread = new Map<string, Array<{
+    messageId: string;
+    threadId: string;
+    seq: number;
+    clientMsgId: string;
+    senderUserId: string;
+    kind: DmMessageKind;
+    cipherPayloadB64: string | null;
+    cipherIvHex: string | null;
+    cipherTagHex: string | null;
+    integritySha256: string;
+    audioDataUrl: string | null;
+    audioDurationSec: number;
+    mediaDataUrl: string | null;
+    replyToMessageId: string | null;
+    replyPreviewText: string | null;
+    replySenderName: string | null;
+    createdAtMs: number;
+    deliveredAtMs: number | null;
+    readAtMs: number | null;
+    editedAtMs: number | null;
+    unsentAtMs: number | null;
+    reactions: Map<string, DmReactionCode>;
+  }>>();
+  public dmMessagesById = new Map<string, { threadId: string; seq: number }>();
 }
 
 function readJsonBody(req: IncomingMessage, maxBytes = 6 * 1024 * 1024): Promise<Record<string, unknown>> {
@@ -2225,6 +2935,511 @@ export function createFlareWebServer(
   const skipPg = options?.disablePostgres === true || (process.env['NODE_ENV'] === 'test' && !process.env['FORCE_PG_WEB_TEST']);
   const db = new WebPostgresPersistence(skipPg ? 'postgres://invalid:invalid@127.0.0.1:1/disabled' : options?.databaseUrl);
   const mem = new ZeroMockMemoryBackend();
+  const sseClientsByUser = new Map<string, Set<ServerResponse>>();
+  const sseHeartbeats = new Set<ReturnType<typeof setInterval>>();
+
+  function registerSseClient(userId: string, res: ServerResponse): void {
+    let set = sseClientsByUser.get(userId);
+    if (!set) {
+      set = new Set<ServerResponse>();
+      sseClientsByUser.set(userId, set);
+    }
+    set.add(res);
+    const hb = setInterval(() => {
+      try {
+        res.write(`data: ${JSON.stringify({ type: 'ping', ts: Date.now() })}\n\n`);
+      } catch {
+        clearInterval(hb);
+        sseHeartbeats.delete(hb);
+      }
+    }, 20000);
+    if (typeof hb.unref === 'function') hb.unref();
+    sseHeartbeats.add(hb);
+    res.on('close', () => {
+      clearInterval(hb);
+      sseHeartbeats.delete(hb);
+      const cur = sseClientsByUser.get(userId);
+      if (cur) {
+        cur.delete(res);
+        if (cur.size === 0) sseClientsByUser.delete(userId);
+      }
+    });
+  }
+
+  function pushSseEvent(targetUserId: string | null | undefined, eventPayload: Record<string, unknown>): void {
+    if (!targetUserId) return;
+    const clients = sseClientsByUser.get(targetUserId);
+    if (!clients || clients.size === 0) return;
+    const frame = `data: ${JSON.stringify(eventPayload)}\n\n`;
+    for (const client of clients) {
+      try {
+        client.write(frame);
+      } catch {
+        clients.delete(client);
+      }
+    }
+  }
+
+  function closeAllSseClients(): void {
+    for (const hb of sseHeartbeats) clearInterval(hb);
+    sseHeartbeats.clear();
+    for (const set of sseClientsByUser.values()) {
+      for (const r of set) {
+        try { r.end(); } catch { /* ignore */ }
+      }
+    }
+    sseClientsByUser.clear();
+  }
+
+  function resolveMemPeer(peerHandleOrUserId: string): MemUser {
+    const cleaned = peerHandleOrUserId.trim().replace(/^@+/, '');
+    if (!cleaned) throw new Error('Select a valid person to message.');
+    const byId = mem.usersById.get(cleaned);
+    if (byId) return byId;
+    const byHandle = mem.usersByHandle.get(cleaned.toLowerCase());
+    if (!byHandle) throw new Error('Member not found.');
+    return byHandle;
+  }
+
+  function memCheckOrbitTier(userAId: string, userBId: string): 'INNER' | 'OUTER' | 'NONE' {
+    const [low, high] = canonicalUserPair(userAId, userBId);
+    const edge = mem.orbits.get(`${low}:${high}`);
+    return edge ? edge.tier : 'NONE';
+  }
+
+  function memOpenOrEnsureTalkThread(
+    caller: MemUser,
+    peerHandleOrUserId: string,
+  ): { readonly threadId: string; readonly peerUserId: string; readonly status: DmThreadStatus } {
+    const peer = resolveMemPeer(peerHandleOrUserId);
+    if (peer.userId === caller.userId) {
+      throw new Error('Choose another member to start a Talk.');
+    }
+    const [lowId, highId] = canonicalUserPair(caller.userId, peer.userId);
+    const pairKey = `${lowId}:${highId}`;
+    const isCircle = memCheckOrbitTier(caller.userId, peer.userId) !== 'NONE';
+
+    const existingId = mem.dmThreadsByPair.get(pairKey);
+    if (existingId) {
+      const existing = mem.dmThreadsById.get(existingId)!;
+      if (isCircle && existing.status === 'KNOCK_PENDING') {
+        existing.status = 'CIRCLE_ACTIVE';
+        for (const p of existing.participants.values()) p.folder = 'CIRCLE';
+      }
+      return { threadId: existing.threadId, peerUserId: peer.userId, status: existing.status };
+    }
+
+    const threadId = `tlk_${randomBytes(7).toString('hex')}`;
+    const initialStatus: DmThreadStatus = isCircle ? 'CIRCLE_ACTIVE' : 'KNOCK_PENDING';
+    const participants = new Map<string, {
+      folder: DmInboxFolder;
+      lastDeliveredSeq: number;
+      lastReadSeq: number;
+      unreadCount: number;
+      isPinned: boolean;
+      isMuted: boolean;
+      typingUntilMs: number;
+    }>();
+    participants.set(caller.userId, {
+      folder: 'CIRCLE',
+      lastDeliveredSeq: 0,
+      lastReadSeq: 0,
+      unreadCount: 0,
+      isPinned: false,
+      isMuted: false,
+      typingUntilMs: 0,
+    });
+    participants.set(peer.userId, {
+      folder: isCircle ? 'CIRCLE' : 'KNOCKS',
+      lastDeliveredSeq: 0,
+      lastReadSeq: 0,
+      unreadCount: 0,
+      isPinned: false,
+      isMuted: false,
+      typingUntilMs: 0,
+    });
+
+    mem.dmThreadsByPair.set(pairKey, threadId);
+    mem.dmThreadsById.set(threadId, {
+      threadId,
+      lowId,
+      highId,
+      initiatorUserId: caller.userId,
+      status: initialStatus,
+      blockedByUserId: null,
+      knockMessageCount: 0,
+      lastSeq: 0,
+      lastMessageId: null,
+      lastSenderId: null,
+      lastMessageKind: null,
+      lastMessagePreview: '',
+      lastMessageAtMs: Date.now(),
+      participants,
+    });
+    mem.dmMessagesByThread.set(threadId, []);
+    return { threadId, peerUserId: peer.userId, status: initialStatus };
+  }
+
+  function memSendTalkMessage(
+    caller: MemUser,
+    body: Record<string, unknown>,
+  ): { readonly threadId: string; readonly peerUserId: string; readonly messageId: string; readonly seq: number } {
+    let threadId = String(body['threadId'] ?? '').trim();
+    if (!threadId && body['peerHandleOrUserId']) {
+      threadId = memOpenOrEnsureTalkThread(caller, String(body['peerHandleOrUserId'])).threadId;
+    }
+    const thread = mem.dmThreadsById.get(threadId);
+    if (!thread) throw new Error('Conversation could not be found.');
+    if (caller.userId !== thread.lowId && caller.userId !== thread.highId) {
+      throw new Error('You do not have access to this conversation.');
+    }
+    const peerUserId = caller.userId === thread.lowId ? thread.highId : thread.lowId;
+
+    const kind: DmMessageKind =
+      body['kind'] === 'VOICE' ? 'VOICE' : body['kind'] === 'PHOTO' ? 'PHOTO' : 'TEXT';
+    const cleanText = String(body['text'] ?? '').trim().slice(0, 2000);
+    const audioDataUrl = typeof body['audioDataUrl'] === 'string' && body['audioDataUrl'] ? body['audioDataUrl'] : null;
+    const audioDurationSec = Math.max(0, Math.min(30, Number(body['audioDurationSec'] ?? 0)));
+    const mediaDataUrl = typeof body['mediaDataUrl'] === 'string' && body['mediaDataUrl'] ? body['mediaDataUrl'] : null;
+
+    if (kind === 'VOICE' && (!audioDataUrl || !audioDataUrl.startsWith('data:audio/'))) {
+      throw new Error('Record a voice message before sending.');
+    }
+    if (kind === 'PHOTO') {
+      validateProfileImageDataUrl(mediaDataUrl, 'photo', 4_500_000);
+      if (!mediaDataUrl) throw new Error('Select a photo before sending.');
+    }
+    if (kind === 'TEXT' && !cleanText) {
+      throw new Error('Write a message before sending.');
+    }
+
+    const clientMsgId = String(body['clientMsgId'] ?? '').trim().slice(0, 80) || `c_${randomBytes(8).toString('hex')}`;
+    const list = mem.dmMessagesByThread.get(threadId) ?? [];
+    const existingDup = list.find((m) => m.senderUserId === caller.userId && m.clientMsgId === clientMsgId);
+    if (existingDup) {
+      return { threadId, peerUserId, messageId: existingDup.messageId, seq: existingDup.seq };
+    }
+
+    if (thread.status === 'BLOCKED') {
+      throw new Error('Messages cannot be sent in this blocked conversation.');
+    }
+    if (thread.status === 'DECLINED' && thread.initiatorUserId === caller.userId) {
+      throw new Error('This Knock was declined.');
+    }
+
+    const isCircle = memCheckOrbitTier(caller.userId, peerUserId) !== 'NONE';
+    let shouldNotifyKnock = false;
+    if (thread.status === 'KNOCK_PENDING') {
+      if (isCircle || thread.initiatorUserId !== caller.userId) {
+        thread.status = 'CIRCLE_ACTIVE';
+        for (const p of thread.participants.values()) p.folder = 'CIRCLE';
+      } else {
+        if (thread.knockMessageCount >= KNOCK_MAX_INTRO_MESSAGES) {
+          throw new Error('Wait for them to accept your Knock before sending more messages.');
+        }
+        if (thread.knockMessageCount === 0) shouldNotifyKnock = true;
+        thread.knockMessageCount += 1;
+      }
+    } else if (thread.status === 'DECLINED' && thread.initiatorUserId !== caller.userId) {
+      thread.status = 'CIRCLE_ACTIVE';
+      for (const p of thread.participants.values()) p.folder = 'CIRCLE';
+    }
+
+    let replyToMessageId: string | null = null;
+    let replyPreviewText: string | null = null;
+    let replySenderName: string | null = null;
+    if (typeof body['replyToMessageId'] === 'string' && body['replyToMessageId']) {
+      const targetMsg = list.find((m) => m.messageId === body['replyToMessageId'] && !m.unsentAtMs);
+      if (targetMsg) {
+        replyToMessageId = targetMsg.messageId;
+        const repAuthor = mem.usersById.get(targetMsg.senderUserId);
+        replySenderName = repAuthor?.displayName ?? 'Member';
+        const openedRep = openTalkTextEnvelope(
+          WEB_KMS_MASTER_KEY,
+          threadId,
+          targetMsg.seq,
+          targetMsg.cipherPayloadB64,
+          targetMsg.cipherIvHex,
+          targetMsg.cipherTagHex,
+          '',
+        );
+        replyPreviewText = buildTalkMessagePreview(targetMsg.kind, openedRep.text, targetMsg.audioDurationSec);
+      }
+    }
+
+    const seq = thread.lastSeq + 1;
+    const messageId = `dm_${randomBytes(7).toString('hex')}`;
+    const sealed = sealTalkTextEnvelope(WEB_KMS_MASTER_KEY, threadId, seq, cleanText);
+    const integritySha256 = computeMessageIntegrityHash(
+      threadId,
+      seq,
+      caller.userId,
+      kind,
+      cleanText,
+      Boolean(audioDataUrl),
+      Boolean(mediaDataUrl),
+    );
+    const now = Date.now();
+    const peerHasLiveSse = (sseClientsByUser.get(peerUserId)?.size ?? 0) > 0;
+
+    list.push({
+      messageId,
+      threadId,
+      seq,
+      clientMsgId,
+      senderUserId: caller.userId,
+      kind,
+      cipherPayloadB64: sealed.cipherPayloadB64,
+      cipherIvHex: sealed.cipherIvHex,
+      cipherTagHex: sealed.cipherTagHex,
+      integritySha256,
+      audioDataUrl,
+      audioDurationSec,
+      mediaDataUrl,
+      replyToMessageId,
+      replyPreviewText,
+      replySenderName,
+      createdAtMs: now,
+      deliveredAtMs: peerHasLiveSse ? now : null,
+      readAtMs: null,
+      editedAtMs: null,
+      unsentAtMs: null,
+      reactions: new Map(),
+    });
+    mem.dmMessagesByThread.set(threadId, list);
+    mem.dmMessagesById.set(messageId, { threadId, seq });
+
+    thread.lastSeq = seq;
+    thread.lastMessageId = messageId;
+    thread.lastSenderId = caller.userId;
+    thread.lastMessageKind = kind;
+    thread.lastMessagePreview = buildTalkMessagePreview(kind, cleanText, audioDurationSec);
+    thread.lastMessageAtMs = now;
+
+    const myPart = thread.participants.get(caller.userId)!;
+    myPart.lastDeliveredSeq = seq;
+    myPart.lastReadSeq = seq;
+    myPart.typingUntilMs = 0;
+
+    const peerPart = thread.participants.get(peerUserId)!;
+    if (peerPart.folder === 'ARCHIVED') {
+      peerPart.folder = thread.status === 'KNOCK_PENDING' ? 'KNOCKS' : 'CIRCLE';
+    }
+    peerPart.unreadCount += 1;
+    if (peerHasLiveSse) peerPart.lastDeliveredSeq = seq;
+
+    if (shouldNotifyKnock) {
+      pushMemNotification({
+        recipientUserId: peerUserId,
+        actorUserId: caller.userId,
+        kind: 'dm_knock',
+        title: 'New Knock received',
+        body: `${caller.displayName} (@${caller.handle}) sent you a Knock in Talks.`,
+        targetSurface: 'talks',
+      });
+    }
+
+    return { threadId, peerUserId, messageId, seq };
+  }
+
+  function memAckTalkDelivered(recipientUserId: string, specificThreadId?: string): Array<{ threadId: string; senderUserId: string }> {
+    const now = Date.now();
+    const out: Array<{ threadId: string; senderUserId: string }> = [];
+    for (const thread of mem.dmThreadsById.values()) {
+      if (recipientUserId !== thread.lowId && recipientUserId !== thread.highId) continue;
+      if (specificThreadId && thread.threadId !== specificThreadId) continue;
+      const msgs = mem.dmMessagesByThread.get(thread.threadId) ?? [];
+      let changed = false;
+      let senderId = '';
+      for (const m of msgs) {
+        if (m.senderUserId !== recipientUserId && m.deliveredAtMs === null) {
+          m.deliveredAtMs = now;
+          senderId = m.senderUserId;
+          changed = true;
+        }
+      }
+      const myPart = thread.participants.get(recipientUserId);
+      if (myPart && myPart.lastDeliveredSeq < thread.lastSeq) {
+        myPart.lastDeliveredSeq = thread.lastSeq;
+      }
+      if (changed && senderId) out.push({ threadId: thread.threadId, senderUserId: senderId });
+    }
+    return out;
+  }
+
+  function memMarkTalkRead(callerUserId: string, threadId: string): { threadId: string; peerUserId: string | null; readSeq: number } {
+    const thread = mem.dmThreadsById.get(threadId);
+    if (!thread) return { threadId, peerUserId: null, readSeq: 0 };
+    if (callerUserId !== thread.lowId && callerUserId !== thread.highId) {
+      throw new Error('You do not have access to this conversation.');
+    }
+    const peerUserId = callerUserId === thread.lowId ? thread.highId : thread.lowId;
+    const now = Date.now();
+    const msgs = mem.dmMessagesByThread.get(threadId) ?? [];
+    for (const m of msgs) {
+      if (m.senderUserId !== callerUserId) {
+        if (m.deliveredAtMs === null) m.deliveredAtMs = now;
+        if (m.readAtMs === null) m.readAtMs = now;
+      }
+    }
+    const myPart = thread.participants.get(callerUserId)!;
+    myPart.lastDeliveredSeq = Math.max(myPart.lastDeliveredSeq, thread.lastSeq);
+    myPart.lastReadSeq = Math.max(myPart.lastReadSeq, thread.lastSeq);
+    myPart.unreadCount = 0;
+    return { threadId, peerUserId, readSeq: thread.lastSeq };
+  }
+
+  function buildMemTalksOverview(callerUserId: string, requestedThreadId?: string | null): TalksOverviewState {
+    memAckTalkDelivered(callerUserId);
+    const nowMs = Date.now();
+    let circleUnreadCount = 0;
+    let knocksUnreadCount = 0;
+
+    const rawThreads = Array.from(mem.dmThreadsById.values()).filter((t) => {
+      if (callerUserId !== t.lowId && callerUserId !== t.highId) return false;
+      const myPart = t.participants.get(callerUserId);
+      if (!myPart) return false;
+      if (t.threadId === requestedThreadId) return true;
+      return (myPart.folder === 'CIRCLE' || myPart.folder === 'KNOCKS') && t.lastSeq > 0;
+    });
+
+    rawThreads.sort((a, b) => {
+      const pa = a.participants.get(callerUserId)?.isPinned ? 1 : 0;
+      const pb = b.participants.get(callerUserId)?.isPinned ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      return b.lastMessageAtMs - a.lastMessageAtMs;
+    });
+
+    const threads: DmThreadSummaryView[] = rawThreads.map((t) => {
+      const peerId = callerUserId === t.lowId ? t.highId : t.lowId;
+      const peer = mem.usersById.get(peerId)!;
+      const myPart = t.participants.get(callerUserId)!;
+      const peerPart = t.participants.get(peerId)!;
+      const orbitTier = memCheckOrbitTier(callerUserId, peerId);
+      if (orbitTier !== 'NONE' && t.status === 'KNOCK_PENDING') {
+        t.status = 'CIRCLE_ACTIVE';
+        myPart.folder = 'CIRCLE';
+        peerPart.folder = 'CIRCLE';
+      }
+      const folder: DmInboxFolder =
+        t.status === 'KNOCK_PENDING' && t.initiatorUserId !== callerUserId ? 'KNOCKS' : myPart.folder;
+      if (folder === 'KNOCKS') knocksUnreadCount += myPart.unreadCount;
+      else if (folder === 'CIRCLE') circleUnreadCount += myPart.unreadCount;
+
+      const lastIsMine = t.lastSenderId === callerUserId;
+      return {
+        threadId: t.threadId,
+        folder,
+        status: t.status,
+        isInitiator: t.initiatorUserId === callerUserId,
+        isBlockedByMe: t.blockedByUserId === callerUserId,
+        knockRemainingCount: Math.max(0, KNOCK_MAX_INTRO_MESSAGES - t.knockMessageCount),
+        peerUserId: peerId,
+        peerHandle: peer?.handle ?? 'member',
+        peerDisplayName: peer?.displayName ?? 'Member',
+        peerAvatarDataUrl: peer?.profile.avatarDataUrl ?? null,
+        peerCityLabel: peer?.cityLabel ?? 'Dhaka',
+        peerHeadline: peer?.profile.headline ?? '',
+        peerConnectionTier: orbitTier,
+        isPeerTyping: peerPart.typingUntilMs > nowMs,
+        isPinned: myPart.isPinned,
+        isMuted: myPart.isMuted,
+        unreadCount: myPart.unreadCount,
+        lastSeq: t.lastSeq,
+        peerLastDeliveredSeq: peerPart.lastDeliveredSeq,
+        peerLastReadSeq: peerPart.lastReadSeq,
+        lastMessagePreview: t.lastMessagePreview,
+        lastMessageKind: t.lastMessageKind,
+        lastMessageIsMine: lastIsMine,
+        lastMessageDeliveryState:
+          t.lastSeq > 0 && lastIsMine
+            ? resolveOutgoingDeliveryState(t.lastSeq, null, null, peerPart.lastDeliveredSeq, peerPart.lastReadSeq)
+            : null,
+        lastMessageAtUnixMs: t.lastMessageAtMs,
+        lastMessageTimeLabel: t.lastSeq > 0 ? formatTalkRelativeTime(t.lastMessageAtMs, nowMs) : '',
+      };
+    });
+
+    const activeThreadId =
+      requestedThreadId && threads.some((t) => t.threadId === requestedThreadId)
+        ? requestedThreadId
+        : null;
+
+    let activeMessages: DmMessageView[] = [];
+    if (activeThreadId) {
+      const activeSummary = threads.find((t) => t.threadId === activeThreadId)!;
+      const list = (mem.dmMessagesByThread.get(activeThreadId) ?? []).slice(-80);
+      activeMessages = list.map((m) => {
+        const isMine = m.senderUserId === callerUserId;
+        const isUnsent = m.unsentAtMs !== null;
+        const opened = isUnsent
+          ? { text: '', verified: true }
+          : openTalkTextEnvelope(
+              WEB_KMS_MASTER_KEY,
+              activeThreadId,
+              m.seq,
+              m.cipherPayloadB64,
+              m.cipherIvHex,
+              m.cipherTagHex,
+              '',
+            );
+
+        const counts = new Map<DmReactionCode, { count: number; reactedByMe: boolean }>();
+        for (const [uid, code] of m.reactions.entries()) {
+          const prev = counts.get(code) ?? { count: 0, reactedByMe: false };
+          counts.set(code, { count: prev.count + 1, reactedByMe: prev.reactedByMe || uid === callerUserId });
+        }
+        const reactions: DmMessageReactionSummary[] = Array.from(counts.entries()).map(([code, v]) => ({
+          code,
+          count: v.count,
+          reactedByMe: v.reactedByMe,
+        }));
+
+        return {
+          messageId: m.messageId,
+          threadId: activeThreadId,
+          seq: m.seq,
+          clientMsgId: m.clientMsgId,
+          senderUserId: m.senderUserId,
+          isMine,
+          kind: m.kind,
+          text: isUnsent ? 'Message unsent' : opened.text,
+          audioDataUrl: !isUnsent ? m.audioDataUrl : null,
+          audioDurationSec: !isUnsent ? m.audioDurationSec : 0,
+          mediaDataUrl: !isUnsent ? m.mediaDataUrl : null,
+          replyToMessageId: m.replyToMessageId,
+          replyPreviewText: m.replyPreviewText,
+          replySenderName: m.replySenderName,
+          deliveryState: isMine
+            ? resolveOutgoingDeliveryState(
+                m.seq,
+                m.deliveredAtMs,
+                m.readAtMs,
+                activeSummary.peerLastDeliveredSeq,
+                activeSummary.peerLastReadSeq,
+              )
+            : 'READ',
+          createdAtUnixMs: m.createdAtMs,
+          timeLabel: formatTalkMessageClock(m.createdAtMs),
+          deliveredAtUnixMs: m.deliveredAtMs,
+          readAtUnixMs: m.readAtMs,
+          isEdited: m.editedAtMs !== null && !isUnsent,
+          isUnsent,
+          integrityVerified: opened.verified,
+          reactions,
+        };
+      });
+    }
+
+    return {
+      totalUnreadCount: circleUnreadCount + knocksUnreadCount,
+      circleUnreadCount,
+      knocksUnreadCount,
+      activeThreadId,
+      threads,
+      activeMessages,
+    };
+  }
 
   function pushMemNotification(input: {
     recipientUserId: string;
@@ -2639,10 +3854,41 @@ export function createFlareWebServer(
         return sendJson(res, 200, { theme: mode });
       }
 
+      if (req.method === 'GET' && url === '/api/talks/stream') {
+        const sseToken = rawToken ?? (searchParams.get('token')?.trim() || null);
+        let sseUserId: string | null = null;
+        if (usePg) {
+          const sess = await db.resolveSession(sseToken);
+          sseUserId = sess?.user.userId ?? null;
+          if (sseUserId) {
+            const acks = await db.ackTalkDelivered(sseUserId);
+            for (const a of acks) pushSseEvent(a.senderUserId, { type: 'receipt', state: 'DELIVERED', threadId: a.threadId });
+          }
+        } else {
+          const msSse = sseToken ? mem.sessions.get(sseToken) : undefined;
+          sseUserId = msSse?.userId ?? null;
+          if (sseUserId) {
+            const acks = memAckTalkDelivered(sseUserId);
+            for (const a of acks) pushSseEvent(a.senderUserId, { type: 'receipt', state: 'DELIVERED', threadId: a.threadId });
+          }
+        }
+        if (!sseUserId) return sendJson(res, 401, { error: 'Sign in to connect real-time stream.' });
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-transform',
+          'connection': 'keep-alive',
+          'x-accel-buffering': 'no',
+        });
+        res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
+        registerSseClient(sseUserId, res);
+        return;
+      }
+
       if (req.method === 'GET' && url === '/api/state') {
+        const requestedThreadId = searchParams.get('threadId')?.trim() || null;
         if (usePg) {
           const sess = await db.resolveSession(rawToken);
-          return sendJson(res, 200, sess ? await db.buildUserSnapshot(sess) : { authenticated: false, theme: router.getTheme(), session: null });
+          return sendJson(res, 200, sess ? await db.buildUserSnapshot(sess, requestedThreadId) : { authenticated: false, theme: router.getTheme(), session: null });
         }
         const ms = rawToken ? mem.sessions.get(rawToken) : undefined;
         const u = ms ? mem.usersById.get(ms.userId) : undefined;
@@ -2657,6 +3903,7 @@ export function createFlareWebServer(
           session: { userId: u.userId, handle: u.handle, displayName: u.displayName, avatarDataUrl: u.profile.avatarDataUrl, bioStatus: u.bioStatus, cityLabel: u.cityLabel, lat: u.lat, lng: u.lng, isVerifiedAdult: true, campusDomain: u.campusDomain, trustAura: 85, token: ms.token, tier: 'FREE' },
           profile: buildMemProfileView(u, u, ms.curiosityUnlocked),
           notifications: buildMemNotificationsView(u.userId),
+          talks: buildMemTalksOverview(u.userId, requestedThreadId),
           nearbyUsers: Array.from(mem.usersById.values()).filter((p) => p.userId !== u.userId).map((p) => ({ userId: p.userId, handle: p.handle, displayName: p.displayName, avatarDataUrl: p.profile.avatarDataUrl, headline: p.profile.headline, workplace: p.profile.workplace, education: p.profile.education, bioStatus: p.bioStatus, cityLabel: p.cityLabel, campusDomain: p.campusDomain, distanceMiles: 0.2 })),
           openPods: Array.from(mem.pods.values()).map((p) => ({ podId: p.podId, title: p.title, quorumLocked: p.quorumLocked, remainingSeconds: Math.max(0, Math.round((p.expiresAtMs - Date.now()) / 1000)), memberCount: p.members.length })),
           radar: {
@@ -2826,6 +4073,83 @@ export function createFlareWebServer(
               avatarDataUrl: updatedProfile.avatarDataUrl,
             },
           });
+        }
+        if (req.method === 'GET' && url === '/api/talks') {
+          const tid = searchParams.get('threadId')?.trim() || null;
+          return sendJson(res, 200, await db.getTalksOverview(sess, tid));
+        }
+        if (req.method === 'POST' && url === '/api/talks/open') {
+          const out = await db.openOrEnsureTalkThread(sess, String(body['peerHandleOrUserId'] ?? ''));
+          if (body['navigate']) {
+            await db.updateSessionPrefs(sess.user.token, { activeSurface: 'talks' });
+          }
+          await db.markTalkRead(sess, out.threadId);
+          return sendJson(res, 200, out);
+        }
+        if (req.method === 'POST' && url === '/api/talks/send') {
+          const sent = await db.sendTalkMessage(sess, {
+            threadId: typeof body['threadId'] === 'string' ? body['threadId'] : undefined,
+            peerHandleOrUserId: typeof body['peerHandleOrUserId'] === 'string' ? body['peerHandleOrUserId'] : undefined,
+            clientMsgId: typeof body['clientMsgId'] === 'string' ? body['clientMsgId'] : undefined,
+            kind: body['kind'] === 'VOICE' ? 'VOICE' : body['kind'] === 'PHOTO' ? 'PHOTO' : 'TEXT',
+            text: typeof body['text'] === 'string' ? body['text'] : '',
+            audioDataUrl: typeof body['audioDataUrl'] === 'string' ? body['audioDataUrl'] : null,
+            audioDurationSec: Number(body['audioDurationSec'] ?? 0),
+            mediaDataUrl: typeof body['mediaDataUrl'] === 'string' ? body['mediaDataUrl'] : null,
+            replyToMessageId: typeof body['replyToMessageId'] === 'string' ? body['replyToMessageId'] : null,
+          });
+          if ((sseClientsByUser.get(sent.peerUserId)?.size ?? 0) > 0) {
+            await db.ackTalkDelivered(sent.peerUserId, sent.threadId);
+          }
+          pushSseEvent(sent.peerUserId, { type: 'message', threadId: sent.threadId, messageId: sent.messageId, seq: sent.seq });
+          return sendJson(res, 200, sent);
+        }
+        if (req.method === 'POST' && url === '/api/talks/delivered') {
+          const tid = typeof body['threadId'] === 'string' ? body['threadId'] : undefined;
+          const acks = await db.ackTalkDelivered(sess.user.userId, tid);
+          for (const a of acks) pushSseEvent(a.senderUserId, { type: 'receipt', state: 'DELIVERED', threadId: a.threadId });
+          return sendJson(res, 200, { deliveredCount: acks.length });
+        }
+        if (req.method === 'POST' && url === '/api/talks/read') {
+          const out = await db.markTalkRead(sess, String(body['threadId'] ?? ''));
+          pushSseEvent(out.peerUserId, { type: 'receipt', state: 'READ', threadId: out.threadId, seq: out.readSeq });
+          return sendJson(res, 200, out);
+        }
+        if (req.method === 'POST' && url === '/api/talks/knock') {
+          const rawAct = String(body['action'] ?? 'ACCEPT').toUpperCase();
+          const action: 'ACCEPT' | 'DECLINE' | 'BLOCK' = rawAct === 'BLOCK' ? 'BLOCK' : rawAct === 'DECLINE' ? 'DECLINE' : 'ACCEPT';
+          const out = await db.respondToTalkKnock(sess, String(body['threadId'] ?? ''), action);
+          pushSseEvent(out.peerUserId, { type: 'knock', action, threadId: out.threadId });
+          return sendJson(res, 200, out);
+        }
+        if (req.method === 'POST' && url === '/api/talks/unblock') {
+          return sendJson(res, 200, await db.unblockTalkThread(sess, String(body['threadId'] ?? '')));
+        }
+        if (req.method === 'POST' && url === '/api/talks/pin') {
+          return sendJson(res, 200, await db.toggleTalkPin(sess, String(body['threadId'] ?? '')));
+        }
+        if (req.method === 'POST' && url === '/api/talks/react') {
+          const code = String(body['reactionCode'] ?? 'spark') as DmReactionCode;
+          const out = await db.reactTalkMessage(sess, String(body['messageId'] ?? ''), code);
+          pushSseEvent(out.peerUserId, { type: 'reaction', threadId: out.threadId });
+          return sendJson(res, 200, out);
+        }
+        if (req.method === 'POST' && url === '/api/talks/edit') {
+          const out = await db.editTalkMessage(sess, String(body['messageId'] ?? ''), String(body['text'] ?? ''));
+          pushSseEvent(out.peerUserId, { type: 'edit', threadId: out.threadId });
+          return sendJson(res, 200, out);
+        }
+        if (req.method === 'POST' && url === '/api/talks/unsend') {
+          const out = await db.unsendTalkMessage(sess, String(body['messageId'] ?? ''));
+          pushSseEvent(out.peerUserId, { type: 'unsend', threadId: out.threadId });
+          return sendJson(res, 200, out);
+        }
+        if (req.method === 'POST' && url === '/api/talks/typing') {
+          const tid = String(body['threadId'] ?? '');
+          const isTyping = Boolean(body['isTyping']);
+          const out = await db.setTalkTyping(sess, tid, isTyping);
+          pushSseEvent(out.peerUserId, { type: 'typing', threadId: tid, isTyping });
+          return sendJson(res, 200, { ok: true });
         }
         return sendJson(res, 404, { error: 'Page or action not found.' });
       }
@@ -3198,13 +4522,166 @@ export function createFlareWebServer(
         );
         return sendJson(res, 200, { unreadCount: buildMemNotificationsView(u.userId).unreadCount });
       }
+      if (req.method === 'GET' && url === '/api/talks') {
+        const tid = searchParams.get('threadId')?.trim() || null;
+        return sendJson(res, 200, buildMemTalksOverview(u.userId, tid));
+      }
+      if (req.method === 'POST' && url === '/api/talks/open') {
+        const out = memOpenOrEnsureTalkThread(u, String(body['peerHandleOrUserId'] ?? ''));
+        if (body['navigate']) ms.activeSurface = 'talks';
+        memMarkTalkRead(u.userId, out.threadId);
+        return sendJson(res, 200, out);
+      }
+      if (req.method === 'POST' && url === '/api/talks/send') {
+        const sent = memSendTalkMessage(u, body);
+        pushSseEvent(sent.peerUserId, { type: 'message', threadId: sent.threadId, messageId: sent.messageId, seq: sent.seq });
+        return sendJson(res, 200, sent);
+      }
+      if (req.method === 'POST' && url === '/api/talks/delivered') {
+        const tid = typeof body['threadId'] === 'string' ? body['threadId'] : undefined;
+        const acks = memAckTalkDelivered(u.userId, tid);
+        for (const a of acks) pushSseEvent(a.senderUserId, { type: 'receipt', state: 'DELIVERED', threadId: a.threadId });
+        return sendJson(res, 200, { deliveredCount: acks.length });
+      }
+      if (req.method === 'POST' && url === '/api/talks/read') {
+        const out = memMarkTalkRead(u.userId, String(body['threadId'] ?? ''));
+        pushSseEvent(out.peerUserId, { type: 'receipt', state: 'READ', threadId: out.threadId, seq: out.readSeq });
+        return sendJson(res, 200, out);
+      }
+      if (req.method === 'POST' && url === '/api/talks/knock') {
+        const tid = String(body['threadId'] ?? '');
+        const thread = mem.dmThreadsById.get(tid);
+        if (!thread || (u.userId !== thread.lowId && u.userId !== thread.highId)) {
+          return sendJson(res, 404, { error: 'Conversation not found.' });
+        }
+        const peerUserId = u.userId === thread.lowId ? thread.highId : thread.lowId;
+        const rawAct = String(body['action'] ?? 'ACCEPT').toUpperCase();
+        if (rawAct === 'BLOCK') {
+          thread.status = 'BLOCKED';
+          thread.blockedByUserId = u.userId;
+          const mp = thread.participants.get(u.userId)!;
+          mp.folder = 'ARCHIVED';
+          mp.unreadCount = 0;
+          pushSseEvent(peerUserId, { type: 'knock', action: 'BLOCK', threadId: tid });
+          return sendJson(res, 200, { threadId: tid, peerUserId, status: 'BLOCKED' });
+        }
+        if (rawAct === 'DECLINE') {
+          thread.status = 'DECLINED';
+          const mp = thread.participants.get(u.userId)!;
+          mp.folder = 'ARCHIVED';
+          mp.unreadCount = 0;
+          return sendJson(res, 200, { threadId: tid, peerUserId, status: 'DECLINED' });
+        }
+        thread.status = 'CIRCLE_ACTIVE';
+        thread.blockedByUserId = null;
+        for (const p of thread.participants.values()) p.folder = 'CIRCLE';
+        pushMemNotification({
+          recipientUserId: peerUserId,
+          actorUserId: u.userId,
+          kind: 'dm_accepted',
+          title: 'Knock accepted!',
+          body: `${u.displayName} (@${u.handle}) accepted your Knock. You can now talk freely.`,
+          targetSurface: 'talks',
+        });
+        pushSseEvent(peerUserId, { type: 'knock', action: 'ACCEPT', threadId: tid });
+        return sendJson(res, 200, { threadId: tid, peerUserId, status: 'CIRCLE_ACTIVE' });
+      }
+      if (req.method === 'POST' && url === '/api/talks/unblock') {
+        const tid = String(body['threadId'] ?? '');
+        const thread = mem.dmThreadsById.get(tid);
+        if (thread && thread.blockedByUserId === u.userId) {
+          thread.status = 'CIRCLE_ACTIVE';
+          thread.blockedByUserId = null;
+          const mp = thread.participants.get(u.userId);
+          if (mp) mp.folder = 'CIRCLE';
+        }
+        return sendJson(res, 200, { threadId: tid, status: 'CIRCLE_ACTIVE' });
+      }
+      if (req.method === 'POST' && url === '/api/talks/pin') {
+        const tid = String(body['threadId'] ?? '');
+        const thread = mem.dmThreadsById.get(tid);
+        const mp = thread?.participants.get(u.userId);
+        if (!mp) return sendJson(res, 404, { error: 'Conversation not found.' });
+        mp.isPinned = !mp.isPinned;
+        return sendJson(res, 200, { isPinned: mp.isPinned });
+      }
+      if (req.method === 'POST' && url === '/api/talks/react') {
+        const mid = String(body['messageId'] ?? '');
+        const code = String(body['reactionCode'] ?? 'spark') as DmReactionCode;
+        if (!ALLOWED_DM_REACTIONS.has(code)) return sendJson(res, 400, { error: 'Choose a valid reaction.' });
+        const ref = mem.dmMessagesById.get(mid);
+        const thread = ref ? mem.dmThreadsById.get(ref.threadId) : undefined;
+        if (!ref || !thread || (u.userId !== thread.lowId && u.userId !== thread.highId)) {
+          return sendJson(res, 404, { error: 'Message not found.' });
+        }
+        const msg = (mem.dmMessagesByThread.get(ref.threadId) ?? []).find((m) => m.messageId === mid);
+        if (!msg || msg.unsentAtMs !== null) return sendJson(res, 404, { error: 'Message not found.' });
+        if (msg.reactions.get(u.userId) === code) msg.reactions.delete(u.userId);
+        else msg.reactions.set(u.userId, code);
+        const peerUserId = u.userId === thread.lowId ? thread.highId : thread.lowId;
+        pushSseEvent(peerUserId, { type: 'reaction', threadId: thread.threadId });
+        return sendJson(res, 200, { threadId: thread.threadId, peerUserId });
+      }
+      if (req.method === 'POST' && url === '/api/talks/edit') {
+        const mid = String(body['messageId'] ?? '');
+        const cleanText = String(body['text'] ?? '').trim().slice(0, 2000);
+        if (!cleanText) return sendJson(res, 400, { error: 'Write a message before saving.' });
+        const ref = mem.dmMessagesById.get(mid);
+        const thread = ref ? mem.dmThreadsById.get(ref.threadId) : undefined;
+        const msg = ref ? (mem.dmMessagesByThread.get(ref.threadId) ?? []).find((m) => m.messageId === mid) : undefined;
+        if (!thread || !msg) return sendJson(res, 404, { error: 'Message not found.' });
+        if (msg.senderUserId !== u.userId) return sendJson(res, 403, { error: 'You can only edit your own messages.' });
+        if (msg.unsentAtMs !== null || msg.kind !== 'TEXT') return sendJson(res, 400, { error: 'This message can no longer be edited.' });
+        const sealed = sealTalkTextEnvelope(WEB_KMS_MASTER_KEY, thread.threadId, msg.seq, cleanText);
+        msg.cipherPayloadB64 = sealed.cipherPayloadB64;
+        msg.cipherIvHex = sealed.cipherIvHex;
+        msg.cipherTagHex = sealed.cipherTagHex;
+        msg.integritySha256 = computeMessageIntegrityHash(thread.threadId, msg.seq, u.userId, 'TEXT', cleanText, false, false);
+        msg.editedAtMs = Date.now();
+        if (thread.lastMessageId === mid) thread.lastMessagePreview = buildTalkMessagePreview('TEXT', cleanText, 0);
+        const peerUserId = u.userId === thread.lowId ? thread.highId : thread.lowId;
+        pushSseEvent(peerUserId, { type: 'edit', threadId: thread.threadId });
+        return sendJson(res, 200, { threadId: thread.threadId, peerUserId });
+      }
+      if (req.method === 'POST' && url === '/api/talks/unsend') {
+        const mid = String(body['messageId'] ?? '');
+        const ref = mem.dmMessagesById.get(mid);
+        const thread = ref ? mem.dmThreadsById.get(ref.threadId) : undefined;
+        const msg = ref ? (mem.dmMessagesByThread.get(ref.threadId) ?? []).find((m) => m.messageId === mid) : undefined;
+        if (!thread || !msg) return sendJson(res, 404, { error: 'Message not found.' });
+        if (msg.senderUserId !== u.userId) return sendJson(res, 403, { error: 'You can only unsend your own messages.' });
+        msg.cipherPayloadB64 = null;
+        msg.cipherIvHex = null;
+        msg.cipherTagHex = null;
+        msg.audioDataUrl = null;
+        msg.audioDurationSec = 0;
+        msg.mediaDataUrl = null;
+        msg.unsentAtMs = Date.now();
+        msg.reactions.clear();
+        if (thread.lastMessageId === mid) thread.lastMessagePreview = 'Message unsent';
+        const peerUserId = u.userId === thread.lowId ? thread.highId : thread.lowId;
+        pushSseEvent(peerUserId, { type: 'unsend', threadId: thread.threadId });
+        return sendJson(res, 200, { threadId: thread.threadId, peerUserId });
+      }
+      if (req.method === 'POST' && url === '/api/talks/typing') {
+        const tid = String(body['threadId'] ?? '');
+        const isTyping = Boolean(body['isTyping']);
+        const thread = mem.dmThreadsById.get(tid);
+        if (thread && (u.userId === thread.lowId || u.userId === thread.highId)) {
+          const mp = thread.participants.get(u.userId);
+          if (mp) mp.typingUntilMs = isTyping ? Date.now() + 5000 : 0;
+          const peerUserId = u.userId === thread.lowId ? thread.highId : thread.lowId;
+          pushSseEvent(peerUserId, { type: 'typing', threadId: tid, isTyping });
+        }
+        return sendJson(res, 200, { ok: true });
+      }
       return sendJson(res, 404, { error: 'Page or action not found.' });
     } catch (err) {
       return sendJson(res, 400, { error: toHumanErrorMessage(err) });
     }
   });
 
-  server.on('close', () => { void db.close(); });
+  server.on('close', () => { closeAllSseClients(); void db.close(); });
   return { server, router, db };
 }
 

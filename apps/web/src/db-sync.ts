@@ -38,13 +38,33 @@ import {
   type KeystrokeSample,
 } from '@flare/shared';
 import { WEB_BLIND_PAIR_KEY, WEB_KMS_MASTER_KEY } from './router.js';
+import {
+  ALLOWED_DM_REACTIONS,
+  KNOCK_MAX_INTRO_MESSAGES,
+  buildTalkMessagePreview,
+  canonicalUserPair,
+  computeMessageIntegrityHash,
+  formatTalkMessageClock,
+  formatTalkRelativeTime,
+  openTalkTextEnvelope,
+  resolveOutgoingDeliveryState,
+  sealTalkTextEnvelope,
+} from './talks-crypto.js';
 import type {
   ConsumerSurfaceId,
+  DmInboxFolder,
+  DmMessageKind,
+  DmMessageReactionSummary,
+  DmMessageView,
+  DmReactionCode,
+  DmThreadStatus,
+  DmThreadSummaryView,
   NotificationKind,
   ProfileGender,
   ProfileRelationshipStatus,
   ProfileUpdateInput,
   ProfileVisibility,
+  TalksOverviewState,
   UserNotificationItem,
   UserProfileView,
   WebSessionState,
@@ -177,6 +197,90 @@ export class WebPostgresPersistence {
         );
         CREATE INDEX IF NOT EXISTS idx_user_notifications_recipient_unread
           ON core.user_notifications (recipient_user_id, is_read, created_at DESC);
+        ALTER TABLE core.user_notifications
+          DROP CONSTRAINT IF EXISTS user_notifications_kind_check;
+
+        CREATE TABLE IF NOT EXISTS core.dm_threads (
+          thread_id             TEXT PRIMARY KEY,
+          participant_low_id    UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          participant_high_id   UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          initiator_user_id     UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          thread_status         TEXT NOT NULL DEFAULT 'CIRCLE_ACTIVE' CHECK (
+            thread_status IN ('CIRCLE_ACTIVE', 'KNOCK_PENDING', 'DECLINED', 'BLOCKED')
+          ),
+          blocked_by_user_id    UUID REFERENCES core.users(user_id) ON DELETE SET NULL,
+          knock_message_count   INT NOT NULL DEFAULT 0 CHECK (knock_message_count >= 0),
+          last_seq              BIGINT NOT NULL DEFAULT 0 CHECK (last_seq >= 0),
+          last_message_id       TEXT,
+          last_sender_id        UUID REFERENCES core.users(user_id) ON DELETE SET NULL,
+          last_message_kind     TEXT CHECK (
+            last_message_kind IS NULL OR last_message_kind IN ('TEXT', 'VOICE', 'PHOTO', 'SYSTEM')
+          ),
+          last_message_preview  TEXT NOT NULL DEFAULT '',
+          last_message_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          CONSTRAINT chk_dm_canonical_pair CHECK (participant_low_id < participant_high_id),
+          CONSTRAINT uq_dm_canonical_pair UNIQUE (participant_low_id, participant_high_id)
+        );
+        CREATE TABLE IF NOT EXISTS core.dm_participants (
+          thread_id             TEXT NOT NULL REFERENCES core.dm_threads(thread_id) ON DELETE CASCADE,
+          user_id               UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          folder                TEXT NOT NULL DEFAULT 'CIRCLE' CHECK (folder IN ('CIRCLE', 'KNOCKS', 'ARCHIVED')),
+          last_delivered_seq    BIGINT NOT NULL DEFAULT 0 CHECK (last_delivered_seq >= 0),
+          last_delivered_at     TIMESTAMPTZ,
+          last_read_seq         BIGINT NOT NULL DEFAULT 0 CHECK (last_read_seq >= 0),
+          last_read_at          TIMESTAMPTZ,
+          unread_count          INT NOT NULL DEFAULT 0 CHECK (unread_count >= 0),
+          cleared_up_to_seq     BIGINT NOT NULL DEFAULT 0 CHECK (cleared_up_to_seq >= 0),
+          is_pinned             BOOLEAN NOT NULL DEFAULT FALSE,
+          is_muted              BOOLEAN NOT NULL DEFAULT FALSE,
+          typing_until          TIMESTAMPTZ,
+          updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (thread_id, user_id)
+        );
+        CREATE TABLE IF NOT EXISTS core.dm_messages (
+          message_id            TEXT PRIMARY KEY,
+          thread_id             TEXT NOT NULL REFERENCES core.dm_threads(thread_id) ON DELETE CASCADE,
+          seq                   BIGINT NOT NULL CHECK (seq > 0),
+          client_msg_id         TEXT NOT NULL,
+          sender_user_id        UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          kind                  TEXT NOT NULL DEFAULT 'TEXT' CHECK (kind IN ('TEXT', 'VOICE', 'PHOTO', 'SYSTEM')),
+          body_text             TEXT NOT NULL DEFAULT '',
+          cipher_payload_b64    TEXT,
+          cipher_iv_hex         TEXT,
+          cipher_tag_hex        TEXT,
+          integrity_sha256      TEXT NOT NULL,
+          audio_data_url        TEXT,
+          audio_duration_sec    NUMERIC(5,2) NOT NULL DEFAULT 0,
+          media_data_url        TEXT,
+          reply_to_message_id   TEXT REFERENCES core.dm_messages(message_id) ON DELETE SET NULL,
+          reply_preview_text    TEXT,
+          reply_sender_name     TEXT,
+          delivered_at          TIMESTAMPTZ,
+          read_at               TIMESTAMPTZ,
+          edited_at             TIMESTAMPTZ,
+          unsent_at             TIMESTAMPTZ,
+          created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          CONSTRAINT uq_dm_thread_seq UNIQUE (thread_id, seq),
+          CONSTRAINT uq_dm_client_idempotency UNIQUE (thread_id, sender_user_id, client_msg_id)
+        );
+        CREATE TABLE IF NOT EXISTS core.dm_message_reactions (
+          message_id            TEXT NOT NULL REFERENCES core.dm_messages(message_id) ON DELETE CASCADE,
+          user_id               UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          reaction_code         TEXT NOT NULL CHECK (reaction_code IN ('spark', 'heart', 'fire', 'agree')),
+          created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (message_id, user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_dm_participants_inbox
+          ON core.dm_participants (user_id, folder, is_pinned DESC, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_dm_participants_unread
+          ON core.dm_participants (user_id)
+          WHERE unread_count > 0;
+        CREATE INDEX IF NOT EXISTS idx_dm_messages_thread_seq
+          ON core.dm_messages (thread_id, seq DESC);
+        CREATE INDEX IF NOT EXISTS idx_dm_reactions_message
+          ON core.dm_message_reactions (message_id);
       `);
       this.isConnected = true;
       return true;
@@ -2030,9 +2134,980 @@ export class WebPostgresPersistence {
     return { unreadCount: Number(unreadRes.rows[0]?.cnt ?? 0) };
   }
 
+  // ── 8D. SURFACE 10: ENTERPRISE DIRECT MESSAGING ENGINE ("TALKS": CIRCLE & KNOCKS) ──
+
+  private async resolveTargetPeer(
+    peerHandleOrUserId: string,
+  ): Promise<{ readonly userId: string; readonly handle: string; readonly displayName: string }> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const cleaned = peerHandleOrUserId.trim().replace(/^@+/, '');
+    if (!cleaned) throw new Error('Select a valid person to message.');
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleaned);
+    const res = await this.pool.query(
+      isUuid
+        ? `SELECT u.user_id, u.display_name, a.handle
+           FROM core.users u
+           JOIN core.web_accounts a ON a.user_id = u.user_id
+           WHERE u.user_id = $1 AND u.is_crypto_shredded = FALSE`
+        : `SELECT u.user_id, u.display_name, a.handle
+           FROM core.users u
+           JOIN core.web_accounts a ON a.user_id = u.user_id
+           WHERE LOWER(a.handle) = LOWER($1) AND u.is_crypto_shredded = FALSE`,
+      [cleaned],
+    );
+    const row = res.rows[0];
+    if (!row) throw new Error('Member not found.');
+    return {
+      userId: String(row.user_id),
+      handle: String(row.handle),
+      displayName: String(row.display_name),
+    };
+  }
+
+  private async checkAreInCircle(userAId: string, userBId: string): Promise<'INNER' | 'OUTER' | 'NONE'> {
+    if (!this.pool) return 'NONE';
+    const [low, high] = canonicalUserPair(userAId, userBId);
+    const res = await this.pool.query(
+      `SELECT orbit_tier FROM core.orbit_connections WHERE user_a_id = $1 AND user_b_id = $2`,
+      [low, high],
+    );
+    if (!res.rows[0]) return 'NONE';
+    return Number(res.rows[0].orbit_tier) === 1 ? 'INNER' : 'OUTER';
+  }
+
+  public async openOrEnsureTalkThread(
+    sess: AuthenticatedSessionRecord,
+    peerHandleOrUserId: string,
+  ): Promise<{ readonly threadId: string; readonly peerUserId: string; readonly status: DmThreadStatus }> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const peer = await this.resolveTargetPeer(peerHandleOrUserId);
+    if (peer.userId === sess.user.userId) {
+      throw new Error('Choose another member to start a Talk.');
+    }
+    const [lowId, highId] = canonicalUserPair(sess.user.userId, peer.userId);
+    const orbitTier = await this.checkAreInCircle(sess.user.userId, peer.userId);
+    const isCircle = orbitTier !== 'NONE';
+
+    const existingRes = await this.pool.query(
+      `SELECT thread_id, thread_status FROM core.dm_threads
+       WHERE participant_low_id = $1 AND participant_high_id = $2`,
+      [lowId, highId],
+    );
+
+    if (existingRes.rows[0]) {
+      const threadId = String(existingRes.rows[0].thread_id);
+      let status = String(existingRes.rows[0].thread_status) as DmThreadStatus;
+      if (isCircle && status === 'KNOCK_PENDING') {
+        await this.pool.query(
+          `UPDATE core.dm_threads SET thread_status = 'CIRCLE_ACTIVE', updated_at = NOW() WHERE thread_id = $1`,
+          [threadId],
+        );
+        await this.pool.query(
+          `UPDATE core.dm_participants SET folder = 'CIRCLE', updated_at = NOW() WHERE thread_id = $1`,
+          [threadId],
+        );
+        status = 'CIRCLE_ACTIVE';
+      }
+      return { threadId, peerUserId: peer.userId, status };
+    }
+
+    const threadId = `tlk_${randomBytes(7).toString('hex')}`;
+    const initialStatus: DmThreadStatus = isCircle ? 'CIRCLE_ACTIVE' : 'KNOCK_PENDING';
+    const recipientFolder: DmInboxFolder = isCircle ? 'CIRCLE' : 'KNOCKS';
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const insRes = await client.query(
+        `INSERT INTO core.dm_threads (
+           thread_id, participant_low_id, participant_high_id, initiator_user_id, thread_status
+         ) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (participant_low_id, participant_high_id)
+         DO UPDATE SET updated_at = core.dm_threads.updated_at
+         RETURNING thread_id, thread_status`,
+        [threadId, lowId, highId, sess.user.userId, initialStatus],
+      );
+      const effectiveThreadId = String(insRes.rows[0].thread_id);
+      const effectiveStatus = String(insRes.rows[0].thread_status) as DmThreadStatus;
+
+      await client.query(
+        `INSERT INTO core.dm_participants (thread_id, user_id, folder)
+         VALUES ($1, $2, 'CIRCLE'), ($1, $3, $4)
+         ON CONFLICT (thread_id, user_id) DO NOTHING`,
+        [effectiveThreadId, sess.user.userId, peer.userId, recipientFolder],
+      );
+      await client.query('COMMIT');
+      return { threadId: effectiveThreadId, peerUserId: peer.userId, status: effectiveStatus };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  public async sendTalkMessage(
+    sess: AuthenticatedSessionRecord,
+    input: {
+      threadId?: string;
+      peerHandleOrUserId?: string;
+      clientMsgId?: string;
+      kind?: DmMessageKind;
+      text?: string;
+      audioDataUrl?: string | null;
+      audioDurationSec?: number;
+      mediaDataUrl?: string | null;
+      replyToMessageId?: string | null;
+    },
+  ): Promise<{ readonly threadId: string; readonly peerUserId: string; readonly messageId: string; readonly seq: number }> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+
+    let threadId = (input.threadId ?? '').trim();
+    if (!threadId && input.peerHandleOrUserId) {
+      const opened = await this.openOrEnsureTalkThread(sess, input.peerHandleOrUserId);
+      threadId = opened.threadId;
+    }
+    if (!threadId) throw new Error('Select a conversation first.');
+
+    const kind: DmMessageKind =
+      input.kind === 'VOICE' ? 'VOICE' : input.kind === 'PHOTO' ? 'PHOTO' : 'TEXT';
+    const cleanText = (input.text ?? '').trim().slice(0, 2000);
+    const audioDataUrl = input.audioDataUrl ? String(input.audioDataUrl) : null;
+    const audioDurationSec = Math.max(0, Math.min(30, Number(input.audioDurationSec ?? 0)));
+    const mediaDataUrl = input.mediaDataUrl ? String(input.mediaDataUrl) : null;
+
+    if (kind === 'VOICE' && (!audioDataUrl || !audioDataUrl.startsWith('data:audio/'))) {
+      throw new Error('Record a voice message before sending.');
+    }
+    if (kind === 'PHOTO') {
+      validateProfileImageDataUrl(mediaDataUrl, 'photo', 4_500_000);
+      if (!mediaDataUrl) throw new Error('Select a photo before sending.');
+    }
+    if (kind === 'TEXT' && !cleanText) {
+      throw new Error('Write a message before sending.');
+    }
+
+    const clientMsgId =
+      (input.clientMsgId ?? '').trim().slice(0, 80) || `c_${randomBytes(8).toString('hex')}`;
+
+    const client = await this.pool.connect();
+    let peerUserId = '';
+    let messageId = '';
+    let nextSeq = 0;
+    let shouldNotifyKnock = false;
+
+    try {
+      await client.query('BEGIN');
+
+      const tRes = await client.query(
+        `SELECT thread_id, participant_low_id, participant_high_id, initiator_user_id,
+                thread_status, blocked_by_user_id, knock_message_count, last_seq
+         FROM core.dm_threads
+         WHERE thread_id = $1
+         FOR UPDATE`,
+        [threadId],
+      );
+      const tRow = tRes.rows[0];
+      if (!tRow) throw new Error('Conversation could not be found.');
+
+      const lowId = String(tRow.participant_low_id);
+      const highId = String(tRow.participant_high_id);
+      if (sess.user.userId !== lowId && sess.user.userId !== highId) {
+        throw new Error('You do not have access to this conversation.');
+      }
+      peerUserId = sess.user.userId === lowId ? highId : lowId;
+
+      // Idempotency guard: if client retried same message, return existing record cleanly
+      const dupRes = await client.query(
+        `SELECT message_id, seq FROM core.dm_messages
+         WHERE thread_id = $1 AND sender_user_id = $2 AND client_msg_id = $3`,
+        [threadId, sess.user.userId, clientMsgId],
+      );
+      if (dupRes.rows[0]) {
+        await client.query('COMMIT');
+        return {
+          threadId,
+          peerUserId,
+          messageId: String(dupRes.rows[0].message_id),
+          seq: Number(dupRes.rows[0].seq),
+        };
+      }
+
+      let status = String(tRow.thread_status) as DmThreadStatus;
+      if (status === 'BLOCKED') {
+        throw new Error('Messages cannot be sent in this blocked conversation.');
+      }
+      if (status === 'DECLINED' && String(tRow.initiator_user_id) === sess.user.userId) {
+        throw new Error('This Knock was declined.');
+      }
+
+      const orbitRes = await client.query(
+        `SELECT 1 FROM core.orbit_connections WHERE user_a_id = $1 AND user_b_id = $2`,
+        [lowId, highId],
+      );
+      const isCircle = Boolean(orbitRes.rows[0]);
+
+      let knockCount = Number(tRow.knock_message_count ?? 0);
+      if (status === 'KNOCK_PENDING') {
+        if (isCircle || String(tRow.initiator_user_id) !== sess.user.userId) {
+          // Recipient replied or pair became Circle -> auto-accept Knock!
+          status = 'CIRCLE_ACTIVE';
+          await client.query(
+            `UPDATE core.dm_participants SET folder = 'CIRCLE', updated_at = NOW() WHERE thread_id = $1`,
+            [threadId],
+          );
+        } else {
+          if (knockCount >= KNOCK_MAX_INTRO_MESSAGES) {
+            throw new Error('Wait for them to accept your Knock before sending more messages.');
+          }
+          if (knockCount === 0) shouldNotifyKnock = true;
+          knockCount += 1;
+        }
+      } else if (status === 'DECLINED' && String(tRow.initiator_user_id) !== sess.user.userId) {
+        status = 'CIRCLE_ACTIVE';
+        await client.query(
+          `UPDATE core.dm_participants SET folder = 'CIRCLE', updated_at = NOW() WHERE thread_id = $1`,
+          [threadId],
+        );
+      }
+
+      let replyToId: string | null = null;
+      let replyPreviewText: string | null = null;
+      let replySenderName: string | null = null;
+      if (input.replyToMessageId) {
+        const repRes = await client.query(
+          `SELECT m.message_id, m.kind, m.body_text, m.seq, m.cipher_payload_b64, m.cipher_iv_hex, m.cipher_tag_hex,
+                  m.unsent_at, u.display_name
+           FROM core.dm_messages m
+           JOIN core.users u ON u.user_id = m.sender_user_id
+           WHERE m.message_id = $1 AND m.thread_id = $2`,
+          [input.replyToMessageId, threadId],
+        );
+        const rep = repRes.rows[0];
+        if (rep && !rep.unsent_at) {
+          replyToId = String(rep.message_id);
+          replySenderName = String(rep.display_name);
+          const opened = openTalkTextEnvelope(
+            WEB_KMS_MASTER_KEY,
+            threadId,
+            Number(rep.seq),
+            rep.cipher_payload_b64 ? String(rep.cipher_payload_b64) : null,
+            rep.cipher_iv_hex ? String(rep.cipher_iv_hex) : null,
+            rep.cipher_tag_hex ? String(rep.cipher_tag_hex) : null,
+            String(rep.body_text ?? ''),
+          );
+          replyPreviewText = buildTalkMessagePreview(
+            String(rep.kind) as DmMessageKind,
+            opened.text,
+            0,
+          );
+        }
+      }
+
+      nextSeq = Number(tRow.last_seq) + 1;
+      messageId = `dm_${randomBytes(7).toString('hex')}`;
+      const sealed = sealTalkTextEnvelope(WEB_KMS_MASTER_KEY, threadId, nextSeq, cleanText);
+      const integrityHash = computeMessageIntegrityHash(
+        threadId,
+        nextSeq,
+        sess.user.userId,
+        kind,
+        cleanText,
+        Boolean(audioDataUrl),
+        Boolean(mediaDataUrl),
+      );
+      const preview = buildTalkMessagePreview(kind, cleanText, audioDurationSec);
+
+      await client.query(
+        `INSERT INTO core.dm_messages (
+           message_id, thread_id, seq, client_msg_id, sender_user_id, kind,
+           body_text, cipher_payload_b64, cipher_iv_hex, cipher_tag_hex, integrity_sha256,
+           audio_data_url, audio_duration_sec, media_data_url,
+           reply_to_message_id, reply_preview_text, reply_sender_name
+         ) VALUES (
+           $1,$2,$3,$4,$5,$6,'',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16
+         )`,
+        [
+          messageId,
+          threadId,
+          nextSeq,
+          clientMsgId,
+          sess.user.userId,
+          kind,
+          sealed.cipherPayloadB64,
+          sealed.cipherIvHex,
+          sealed.cipherTagHex,
+          integrityHash,
+          audioDataUrl,
+          audioDurationSec,
+          mediaDataUrl,
+          replyToId,
+          replyPreviewText,
+          replySenderName,
+        ],
+      );
+
+      await client.query(
+        `UPDATE core.dm_threads
+         SET thread_status = $2,
+             knock_message_count = $3,
+             last_seq = $4,
+             last_message_id = $5,
+             last_sender_id = $6,
+             last_message_kind = $7,
+             last_message_preview = $8,
+             last_message_at = NOW(),
+             updated_at = NOW()
+         WHERE thread_id = $1`,
+        [threadId, status, knockCount, nextSeq, messageId, sess.user.userId, kind, preview],
+      );
+
+      await client.query(
+        `UPDATE core.dm_participants
+         SET last_delivered_seq = $3,
+             last_delivered_at = NOW(),
+             last_read_seq = $3,
+             last_read_at = NOW(),
+             typing_until = NULL,
+             updated_at = NOW()
+         WHERE thread_id = $1 AND user_id = $2`,
+        [threadId, sess.user.userId, nextSeq],
+      );
+
+      const peerFolder: DmInboxFolder = status === 'KNOCK_PENDING' ? 'KNOCKS' : 'CIRCLE';
+      await client.query(
+        `UPDATE core.dm_participants
+         SET folder = CASE WHEN folder = 'ARCHIVED' THEN $3 ELSE folder END,
+             unread_count = unread_count + 1,
+             updated_at = NOW()
+         WHERE thread_id = $1 AND user_id = $2`,
+        [threadId, peerUserId, peerFolder],
+      );
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    if (shouldNotifyKnock && peerUserId) {
+      await this.emitNotification({
+        recipientUserId: peerUserId,
+        actorUserId: sess.user.userId,
+        kind: 'dm_knock',
+        title: 'New Knock received',
+        body: `${sess.user.displayName} (@${sess.user.handle}) sent you a Knock in Talks.`,
+        targetSurface: 'talks',
+      });
+    }
+
+    return { threadId, peerUserId, messageId, seq: nextSeq };
+  }
+
+  public async ackTalkDelivered(
+    recipientUserId: string,
+    specificThreadId?: string,
+  ): Promise<readonly { readonly threadId: string; readonly senderUserId: string }[]> {
+    if (!this.pool) return [];
+    const res = await this.pool.query(
+      `UPDATE core.dm_messages m
+       SET delivered_at = NOW()
+       FROM core.dm_threads t
+       WHERE m.thread_id = t.thread_id
+         AND (t.participant_low_id = $1 OR t.participant_high_id = $1)
+         AND ($2::text IS NULL OR m.thread_id = $2)
+         AND m.sender_user_id <> $1
+         AND m.delivered_at IS NULL
+       RETURNING m.thread_id, m.sender_user_id, m.seq`,
+      [recipientUserId, specificThreadId ?? null],
+    );
+    if (res.rows.length > 0) {
+      await this.pool.query(
+        `UPDATE core.dm_participants p
+         SET last_delivered_seq = GREATEST(p.last_delivered_seq, t.last_seq),
+             last_delivered_at = NOW()
+         FROM core.dm_threads t
+         WHERE p.thread_id = t.thread_id
+           AND p.user_id = $1
+           AND ($2::text IS NULL OR p.thread_id = $2)
+           AND p.last_delivered_seq < t.last_seq`,
+        [recipientUserId, specificThreadId ?? null],
+      );
+    }
+    const seenPairs = new Set<string>();
+    const out: Array<{ threadId: string; senderUserId: string }> = [];
+    for (const r of res.rows) {
+      const key = `${r.thread_id}:${r.sender_user_id}`;
+      if (!seenPairs.has(key)) {
+        seenPairs.add(key);
+        out.push({ threadId: String(r.thread_id), senderUserId: String(r.sender_user_id) });
+      }
+    }
+    return out;
+  }
+
+  public async markTalkRead(
+    sess: AuthenticatedSessionRecord,
+    threadId: string,
+  ): Promise<{ readonly threadId: string; readonly peerUserId: string | null; readonly readSeq: number }> {
+    if (!this.pool) return { threadId, peerUserId: null, readSeq: 0 };
+    const cleanId = threadId.trim();
+    if (!cleanId) return { threadId: '', peerUserId: null, readSeq: 0 };
+
+    const tRes = await this.pool.query(
+      `SELECT participant_low_id, participant_high_id, last_seq FROM core.dm_threads WHERE thread_id = $1`,
+      [cleanId],
+    );
+    const tRow = tRes.rows[0];
+    if (!tRow) return { threadId: cleanId, peerUserId: null, readSeq: 0 };
+    const lowId = String(tRow.participant_low_id);
+    const highId = String(tRow.participant_high_id);
+    if (sess.user.userId !== lowId && sess.user.userId !== highId) {
+      throw new Error('You do not have access to this conversation.');
+    }
+    const peerUserId = sess.user.userId === lowId ? highId : lowId;
+    const lastSeq = Number(tRow.last_seq);
+
+    await this.pool.query(
+      `UPDATE core.dm_messages
+       SET delivered_at = COALESCE(delivered_at, NOW()),
+           read_at = NOW()
+       WHERE thread_id = $1 AND sender_user_id <> $2 AND read_at IS NULL`,
+      [cleanId, sess.user.userId],
+    );
+    await this.pool.query(
+      `UPDATE core.dm_participants
+       SET last_delivered_seq = GREATEST(last_delivered_seq, $3),
+           last_delivered_at = COALESCE(last_delivered_at, NOW()),
+           last_read_seq = GREATEST(last_read_seq, $3),
+           last_read_at = NOW(),
+           unread_count = 0,
+           updated_at = NOW()
+       WHERE thread_id = $1 AND user_id = $2`,
+      [cleanId, sess.user.userId, lastSeq],
+    );
+    return { threadId: cleanId, peerUserId, readSeq: lastSeq };
+  }
+
+  public async respondToTalkKnock(
+    sess: AuthenticatedSessionRecord,
+    threadId: string,
+    action: 'ACCEPT' | 'DECLINE' | 'BLOCK',
+  ): Promise<{ readonly threadId: string; readonly peerUserId: string; readonly status: DmThreadStatus }> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const tRes = await this.pool.query(
+      `SELECT participant_low_id, participant_high_id, initiator_user_id, last_seq
+       FROM core.dm_threads WHERE thread_id = $1`,
+      [threadId],
+    );
+    const tRow = tRes.rows[0];
+    if (!tRow) throw new Error('Conversation not found.');
+    const lowId = String(tRow.participant_low_id);
+    const highId = String(tRow.participant_high_id);
+    if (sess.user.userId !== lowId && sess.user.userId !== highId) {
+      throw new Error('You do not have access to this conversation.');
+    }
+    const peerUserId = sess.user.userId === lowId ? highId : lowId;
+
+    if (action === 'ACCEPT') {
+      await this.pool.query(
+        `UPDATE core.dm_threads SET thread_status = 'CIRCLE_ACTIVE', blocked_by_user_id = NULL, updated_at = NOW() WHERE thread_id = $1`,
+        [threadId],
+      );
+      await this.pool.query(
+        `UPDATE core.dm_participants SET folder = 'CIRCLE', updated_at = NOW() WHERE thread_id = $1`,
+        [threadId],
+      );
+      await this.emitNotification({
+        recipientUserId: peerUserId,
+        actorUserId: sess.user.userId,
+        kind: 'dm_accepted',
+        title: 'Knock accepted!',
+        body: `${sess.user.displayName} (@${sess.user.handle}) accepted your Knock. You can now talk freely.`,
+        targetSurface: 'talks',
+      });
+      return { threadId, peerUserId, status: 'CIRCLE_ACTIVE' };
+    }
+
+    if (action === 'BLOCK') {
+      await this.pool.query(
+        `UPDATE core.dm_threads
+         SET thread_status = 'BLOCKED', blocked_by_user_id = $2, updated_at = NOW()
+         WHERE thread_id = $1`,
+        [threadId, sess.user.userId],
+      );
+      await this.pool.query(
+        `UPDATE core.dm_participants SET folder = 'ARCHIVED', unread_count = 0, updated_at = NOW()
+         WHERE thread_id = $1 AND user_id = $2`,
+        [threadId, sess.user.userId],
+      );
+      return { threadId, peerUserId, status: 'BLOCKED' };
+    }
+
+    await this.pool.query(
+      `UPDATE core.dm_threads SET thread_status = 'DECLINED', updated_at = NOW() WHERE thread_id = $1`,
+      [threadId],
+    );
+    await this.pool.query(
+      `UPDATE core.dm_participants SET folder = 'ARCHIVED', unread_count = 0, updated_at = NOW()
+       WHERE thread_id = $1 AND user_id = $2`,
+      [threadId, sess.user.userId],
+    );
+    return { threadId, peerUserId, status: 'DECLINED' };
+  }
+
+  public async unblockTalkThread(
+    sess: AuthenticatedSessionRecord,
+    threadId: string,
+  ): Promise<{ readonly threadId: string; readonly status: DmThreadStatus }> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    await this.pool.query(
+      `UPDATE core.dm_threads
+       SET thread_status = 'CIRCLE_ACTIVE', blocked_by_user_id = NULL, updated_at = NOW()
+       WHERE thread_id = $1 AND blocked_by_user_id = $2`,
+      [threadId, sess.user.userId],
+    );
+    await this.pool.query(
+      `UPDATE core.dm_participants SET folder = 'CIRCLE', updated_at = NOW()
+       WHERE thread_id = $1 AND user_id = $2`,
+      [threadId, sess.user.userId],
+    );
+    return { threadId, status: 'CIRCLE_ACTIVE' };
+  }
+
+  public async toggleTalkPin(
+    sess: AuthenticatedSessionRecord,
+    threadId: string,
+  ): Promise<{ readonly isPinned: boolean }> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const res = await this.pool.query(
+      `UPDATE core.dm_participants
+       SET is_pinned = NOT is_pinned
+       WHERE thread_id = $1 AND user_id = $2
+       RETURNING is_pinned`,
+      [threadId, sess.user.userId],
+    );
+    return { isPinned: Boolean(res.rows[0]?.is_pinned) };
+  }
+
+  public async reactTalkMessage(
+    sess: AuthenticatedSessionRecord,
+    messageId: string,
+    reactionCode: DmReactionCode,
+  ): Promise<{ readonly threadId: string; readonly peerUserId: string }> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    if (!ALLOWED_DM_REACTIONS.has(reactionCode)) {
+      throw new Error('Choose a valid reaction.');
+    }
+    const mRes = await this.pool.query(
+      `SELECT m.thread_id, t.participant_low_id, t.participant_high_id
+       FROM core.dm_messages m
+       JOIN core.dm_threads t ON t.thread_id = m.thread_id
+       WHERE m.message_id = $1 AND m.unsent_at IS NULL`,
+      [messageId],
+    );
+    const mRow = mRes.rows[0];
+    if (!mRow) throw new Error('Message not found.');
+    const lowId = String(mRow.participant_low_id);
+    const highId = String(mRow.participant_high_id);
+    if (sess.user.userId !== lowId && sess.user.userId !== highId) {
+      throw new Error('You do not have access to this conversation.');
+    }
+    const peerUserId = sess.user.userId === lowId ? highId : lowId;
+    const threadId = String(mRow.thread_id);
+
+    const existing = await this.pool.query(
+      `SELECT reaction_code FROM core.dm_message_reactions WHERE message_id = $1 AND user_id = $2`,
+      [messageId, sess.user.userId],
+    );
+    if (existing.rows[0] && String(existing.rows[0].reaction_code) === reactionCode) {
+      await this.pool.query(
+        `DELETE FROM core.dm_message_reactions WHERE message_id = $1 AND user_id = $2`,
+        [messageId, sess.user.userId],
+      );
+    } else {
+      await this.pool.query(
+        `INSERT INTO core.dm_message_reactions (message_id, user_id, reaction_code)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (message_id, user_id) DO UPDATE SET reaction_code = EXCLUDED.reaction_code, created_at = NOW()`,
+        [messageId, sess.user.userId, reactionCode],
+      );
+    }
+    return { threadId, peerUserId };
+  }
+
+  public async editTalkMessage(
+    sess: AuthenticatedSessionRecord,
+    messageId: string,
+    newText: string,
+  ): Promise<{ readonly threadId: string; readonly peerUserId: string }> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const cleanText = newText.trim().slice(0, 2000);
+    if (!cleanText) throw new Error('Write a message before saving.');
+
+    const mRes = await this.pool.query(
+      `SELECT m.thread_id, m.seq, m.sender_user_id, m.kind, m.unsent_at,
+              t.participant_low_id, t.participant_high_id, t.last_message_id
+       FROM core.dm_messages m
+       JOIN core.dm_threads t ON t.thread_id = m.thread_id
+       WHERE m.message_id = $1`,
+      [messageId],
+    );
+    const mRow = mRes.rows[0];
+    if (!mRow) throw new Error('Message not found.');
+    if (String(mRow.sender_user_id) !== sess.user.userId) {
+      throw new Error('You can only edit your own messages.');
+    }
+    if (mRow.unsent_at || String(mRow.kind) !== 'TEXT') {
+      throw new Error('This message can no longer be edited.');
+    }
+
+    const threadId = String(mRow.thread_id);
+    const seq = Number(mRow.seq);
+    const lowId = String(mRow.participant_low_id);
+    const highId = String(mRow.participant_high_id);
+    const peerUserId = sess.user.userId === lowId ? highId : lowId;
+
+    const sealed = sealTalkTextEnvelope(WEB_KMS_MASTER_KEY, threadId, seq, cleanText);
+    const integrity = computeMessageIntegrityHash(
+      threadId,
+      seq,
+      sess.user.userId,
+      'TEXT',
+      cleanText,
+      false,
+      false,
+    );
+
+    await this.pool.query(
+      `UPDATE core.dm_messages
+       SET cipher_payload_b64 = $2, cipher_iv_hex = $3, cipher_tag_hex = $4,
+           integrity_sha256 = $5, edited_at = NOW()
+       WHERE message_id = $1`,
+      [messageId, sealed.cipherPayloadB64, sealed.cipherIvHex, sealed.cipherTagHex, integrity],
+    );
+    if (String(mRow.last_message_id) === messageId) {
+      await this.pool.query(
+        `UPDATE core.dm_threads SET last_message_preview = $2, updated_at = NOW() WHERE thread_id = $1`,
+        [threadId, buildTalkMessagePreview('TEXT', cleanText, 0)],
+      );
+    }
+    return { threadId, peerUserId };
+  }
+
+  public async unsendTalkMessage(
+    sess: AuthenticatedSessionRecord,
+    messageId: string,
+  ): Promise<{ readonly threadId: string; readonly peerUserId: string }> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const mRes = await this.pool.query(
+      `SELECT m.thread_id, m.seq, m.sender_user_id,
+              t.participant_low_id, t.participant_high_id, t.last_message_id
+       FROM core.dm_messages m
+       JOIN core.dm_threads t ON t.thread_id = m.thread_id
+       WHERE m.message_id = $1`,
+      [messageId],
+    );
+    const mRow = mRes.rows[0];
+    if (!mRow) throw new Error('Message not found.');
+    if (String(mRow.sender_user_id) !== sess.user.userId) {
+      throw new Error('You can only unsend your own messages.');
+    }
+    const threadId = String(mRow.thread_id);
+    const seq = Number(mRow.seq);
+    const lowId = String(mRow.participant_low_id);
+    const highId = String(mRow.participant_high_id);
+    const peerUserId = sess.user.userId === lowId ? highId : lowId;
+
+    const integrity = computeMessageIntegrityHash(
+      threadId,
+      seq,
+      sess.user.userId,
+      'TEXT',
+      '',
+      false,
+      false,
+    );
+
+    await this.pool.query(
+      `UPDATE core.dm_messages
+       SET body_text = '', cipher_payload_b64 = NULL, cipher_iv_hex = NULL, cipher_tag_hex = NULL,
+           audio_data_url = NULL, audio_duration_sec = 0, media_data_url = NULL,
+           integrity_sha256 = $2, unsent_at = NOW()
+       WHERE message_id = $1`,
+      [messageId, integrity],
+    );
+    await this.pool.query(`DELETE FROM core.dm_message_reactions WHERE message_id = $1`, [messageId]);
+    if (String(mRow.last_message_id) === messageId) {
+      await this.pool.query(
+        `UPDATE core.dm_threads SET last_message_preview = 'Message unsent', updated_at = NOW() WHERE thread_id = $1`,
+        [threadId],
+      );
+    }
+    return { threadId, peerUserId };
+  }
+
+  public async setTalkTyping(
+    sess: AuthenticatedSessionRecord,
+    threadId: string,
+    isTyping: boolean,
+  ): Promise<{ readonly peerUserId: string | null }> {
+    if (!this.pool) return { peerUserId: null };
+    const tRes = await this.pool.query(
+      `SELECT participant_low_id, participant_high_id FROM core.dm_threads WHERE thread_id = $1`,
+      [threadId],
+    );
+    const tRow = tRes.rows[0];
+    if (!tRow) return { peerUserId: null };
+    const lowId = String(tRow.participant_low_id);
+    const highId = String(tRow.participant_high_id);
+    if (sess.user.userId !== lowId && sess.user.userId !== highId) return { peerUserId: null };
+
+    await this.pool.query(
+      `UPDATE core.dm_participants
+       SET typing_until = CASE WHEN $3 THEN NOW() + INTERVAL '5 seconds' ELSE NULL END
+       WHERE thread_id = $1 AND user_id = $2`,
+      [threadId, sess.user.userId, isTyping],
+    );
+    return { peerUserId: sess.user.userId === lowId ? highId : lowId };
+  }
+
+  public async getTalksOverview(
+    sess: AuthenticatedSessionRecord,
+    requestedThreadId?: string | null,
+  ): Promise<TalksOverviewState> {
+    if (!this.pool) {
+      return {
+        totalUnreadCount: 0,
+        circleUnreadCount: 0,
+        knocksUnreadCount: 0,
+        activeThreadId: null,
+        threads: [],
+        activeMessages: [],
+      };
+    }
+
+    // Automatically acknowledge delivery for all incoming messages since user's device is connected
+    await this.ackTalkDelivered(sess.user.userId);
+
+    const threadsRes = await this.pool.query(
+      `SELECT t.thread_id, t.participant_low_id, t.participant_high_id, t.initiator_user_id,
+              t.thread_status, t.blocked_by_user_id, t.knock_message_count, t.last_seq,
+              t.last_sender_id, t.last_message_kind, t.last_message_preview,
+              EXTRACT(EPOCH FROM t.last_message_at)*1000 AS last_msg_ms,
+              me.folder, me.unread_count, me.is_pinned, me.is_muted,
+              peer_p.last_delivered_seq AS peer_delivered_seq,
+              peer_p.last_read_seq AS peer_read_seq,
+              (peer_p.typing_until IS NOT NULL AND peer_p.typing_until > NOW()) AS peer_typing,
+              u.user_id AS peer_id, u.display_name AS peer_name,
+              a.handle AS peer_handle, COALESCE(a.city_label, 'Dhaka') AS peer_city,
+              pr.avatar_data_url AS peer_avatar, COALESCE(pr.headline, '') AS peer_headline,
+              orb.orbit_tier
+       FROM core.dm_participants me
+       JOIN core.dm_threads t ON t.thread_id = me.thread_id
+       JOIN core.dm_participants peer_p
+         ON peer_p.thread_id = t.thread_id AND peer_p.user_id <> me.user_id
+       JOIN core.users u ON u.user_id = peer_p.user_id
+       JOIN core.web_accounts a ON a.user_id = u.user_id
+       LEFT JOIN core.user_profiles pr ON pr.user_id = u.user_id
+       LEFT JOIN core.orbit_connections orb
+         ON orb.user_a_id = t.participant_low_id AND orb.user_b_id = t.participant_high_id
+       WHERE me.user_id = $1
+         AND u.is_crypto_shredded = FALSE
+         AND (me.folder IN ('CIRCLE', 'KNOCKS') OR t.thread_id = $2)
+         AND (t.last_seq > 0 OR t.thread_id = $2)
+       ORDER BY me.is_pinned DESC, t.last_message_at DESC
+       LIMIT 60`,
+      [sess.user.userId, requestedThreadId ?? ''],
+    );
+
+    const nowMs = Date.now();
+    let circleUnreadCount = 0;
+    let knocksUnreadCount = 0;
+
+    const threads: DmThreadSummaryView[] = threadsRes.rows.map((r) => {
+      const status = String(r.thread_status) as DmThreadStatus;
+      const peerConnectionTier: 'INNER' | 'OUTER' | 'NONE' =
+        r.orbit_tier != null ? (Number(r.orbit_tier) === 1 ? 'INNER' : 'OUTER') : 'NONE';
+      const folder: DmInboxFolder =
+        status === 'KNOCK_PENDING' && String(r.initiator_user_id) !== sess.user.userId
+          ? 'KNOCKS'
+          : (String(r.folder) as DmInboxFolder);
+      const unread = Number(r.unread_count ?? 0);
+      if (folder === 'KNOCKS') knocksUnreadCount += unread;
+      else if (folder === 'CIRCLE') circleUnreadCount += unread;
+
+      const lastSeq = Number(r.last_seq ?? 0);
+      const peerDeliveredSeq = Number(r.peer_delivered_seq ?? 0);
+      const peerReadSeq = Number(r.peer_read_seq ?? 0);
+      const lastIsMine = r.last_sender_id ? String(r.last_sender_id) === sess.user.userId : false;
+      const lastMsgMs = Math.round(Number(r.last_msg_ms ?? nowMs));
+
+      return {
+        threadId: String(r.thread_id),
+        folder,
+        status,
+        isInitiator: String(r.initiator_user_id) === sess.user.userId,
+        isBlockedByMe: r.blocked_by_user_id ? String(r.blocked_by_user_id) === sess.user.userId : false,
+        knockRemainingCount: Math.max(0, KNOCK_MAX_INTRO_MESSAGES - Number(r.knock_message_count ?? 0)),
+        peerUserId: String(r.peer_id),
+        peerHandle: String(r.peer_handle),
+        peerDisplayName: String(r.peer_name),
+        peerAvatarDataUrl: r.peer_avatar ? String(r.peer_avatar) : null,
+        peerCityLabel: String(r.peer_city),
+        peerHeadline: String(r.peer_headline),
+        peerConnectionTier,
+        isPeerTyping: Boolean(r.peer_typing),
+        isPinned: Boolean(r.is_pinned),
+        isMuted: Boolean(r.is_muted),
+        unreadCount: unread,
+        lastSeq,
+        peerLastDeliveredSeq: peerDeliveredSeq,
+        peerLastReadSeq: peerReadSeq,
+        lastMessagePreview: String(r.last_message_preview ?? ''),
+        lastMessageKind: r.last_message_kind ? (String(r.last_message_kind) as DmMessageKind) : null,
+        lastMessageIsMine: lastIsMine,
+        lastMessageDeliveryState:
+          lastSeq > 0 && lastIsMine
+            ? resolveOutgoingDeliveryState(lastSeq, null, null, peerDeliveredSeq, peerReadSeq)
+            : null,
+        lastMessageAtUnixMs: lastMsgMs,
+        lastMessageTimeLabel: lastSeq > 0 ? formatTalkRelativeTime(lastMsgMs, nowMs) : '',
+      };
+    });
+
+    const activeThreadId =
+      requestedThreadId && threads.some((t) => t.threadId === requestedThreadId)
+        ? requestedThreadId
+        : null;
+
+    let activeMessages: DmMessageView[] = [];
+    if (activeThreadId) {
+      const activeThread = threads.find((t) => t.threadId === activeThreadId)!;
+      const msgsRes = await this.pool.query(
+        `SELECT message_id, thread_id, seq, client_msg_id, sender_user_id, kind,
+                body_text, cipher_payload_b64, cipher_iv_hex, cipher_tag_hex, integrity_sha256,
+                audio_data_url, audio_duration_sec, media_data_url,
+                reply_to_message_id, reply_preview_text, reply_sender_name,
+                EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms,
+                EXTRACT(EPOCH FROM delivered_at)*1000 AS del_ms,
+                EXTRACT(EPOCH FROM read_at)*1000 AS rd_ms,
+                edited_at, unsent_at
+         FROM core.dm_messages
+         WHERE thread_id = $1
+         ORDER BY seq DESC
+         LIMIT 80`,
+        [activeThreadId],
+      );
+
+      const messageIds = msgsRes.rows.map((m) => String(m.message_id));
+      const reactionsByMsg = new Map<string, Array<{ userId: string; code: DmReactionCode }>>();
+      if (messageIds.length > 0) {
+        const reactRes = await this.pool.query(
+          `SELECT message_id, user_id, reaction_code
+           FROM core.dm_message_reactions
+           WHERE message_id = ANY($1::text[])`,
+          [messageIds],
+        );
+        for (const rr of reactRes.rows) {
+          const mid = String(rr.message_id);
+          const arr = reactionsByMsg.get(mid) ?? [];
+          arr.push({ userId: String(rr.user_id), code: String(rr.reaction_code) as DmReactionCode });
+          reactionsByMsg.set(mid, arr);
+        }
+      }
+
+      activeMessages = msgsRes.rows.reverse().map((m) => {
+        const mid = String(m.message_id);
+        const seq = Number(m.seq);
+        const senderId = String(m.sender_user_id);
+        const isMine = senderId === sess.user.userId;
+        const isUnsent = Boolean(m.unsent_at);
+        const kind = String(m.kind) as DmMessageKind;
+
+        const opened = isUnsent
+          ? { text: '', verified: true }
+          : openTalkTextEnvelope(
+              WEB_KMS_MASTER_KEY,
+              activeThreadId,
+              seq,
+              m.cipher_payload_b64 ? String(m.cipher_payload_b64) : null,
+              m.cipher_iv_hex ? String(m.cipher_iv_hex) : null,
+              m.cipher_tag_hex ? String(m.cipher_tag_hex) : null,
+              String(m.body_text ?? ''),
+            );
+
+        const crtMs = Math.round(Number(m.crt_ms ?? nowMs));
+        const delMs = m.del_ms != null ? Math.round(Number(m.del_ms)) : null;
+        const rdMs = m.rd_ms != null ? Math.round(Number(m.rd_ms)) : null;
+
+        const rawReacts = reactionsByMsg.get(mid) ?? [];
+        const counts = new Map<DmReactionCode, { count: number; reactedByMe: boolean }>();
+        for (const item of rawReacts) {
+          const prev = counts.get(item.code) ?? { count: 0, reactedByMe: false };
+          counts.set(item.code, {
+            count: prev.count + 1,
+            reactedByMe: prev.reactedByMe || item.userId === sess.user.userId,
+          });
+        }
+        const reactions: DmMessageReactionSummary[] = Array.from(counts.entries()).map(
+          ([code, v]) => ({ code, count: v.count, reactedByMe: v.reactedByMe }),
+        );
+
+        return {
+          messageId: mid,
+          threadId: activeThreadId,
+          seq,
+          clientMsgId: String(m.client_msg_id),
+          senderUserId: senderId,
+          isMine,
+          kind,
+          text: isUnsent ? 'Message unsent' : opened.text,
+          audioDataUrl: !isUnsent && m.audio_data_url ? String(m.audio_data_url) : null,
+          audioDurationSec: !isUnsent ? Number(m.audio_duration_sec ?? 0) : 0,
+          mediaDataUrl: !isUnsent && m.media_data_url ? String(m.media_data_url) : null,
+          replyToMessageId: m.reply_to_message_id ? String(m.reply_to_message_id) : null,
+          replyPreviewText: m.reply_preview_text ? String(m.reply_preview_text) : null,
+          replySenderName: m.reply_sender_name ? String(m.reply_sender_name) : null,
+          deliveryState: isMine
+            ? resolveOutgoingDeliveryState(
+                seq,
+                delMs,
+                rdMs,
+                activeThread.peerLastDeliveredSeq,
+                activeThread.peerLastReadSeq,
+              )
+            : 'READ',
+          createdAtUnixMs: crtMs,
+          timeLabel: formatTalkMessageClock(crtMs),
+          deliveredAtUnixMs: delMs,
+          readAtUnixMs: rdMs,
+          isEdited: Boolean(m.edited_at) && !isUnsent,
+          isUnsent,
+          integrityVerified: opened.verified,
+          reactions,
+        };
+      });
+    }
+
+    return {
+      totalUnreadCount: circleUnreadCount + knocksUnreadCount,
+      circleUnreadCount,
+      knocksUnreadCount,
+      activeThreadId,
+      threads,
+      activeMessages,
+    };
+  }
+
   // ── 9. FULL REAL-TIME DATABASE SNAPSHOT FOR LOGGED-IN USER ──
 
-  public async buildUserSnapshot(sess: AuthenticatedSessionRecord) {
+  public async buildUserSnapshot(
+    sess: AuthenticatedSessionRecord,
+    activeTalkThreadId?: string | null,
+  ) {
     if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
     const myLat = sess.user.lat ?? 23.8103;
     const myLng = sess.user.lng ?? 90.4125;
@@ -2363,6 +3438,7 @@ export class WebPostgresPersistence {
 
     const myProfile = await this.getUserProfileByHandle(sess, sess.user.handle);
     const myNotifications = await this.listNotifications(sess);
+    const myTalks = await this.getTalksOverview(sess, activeTalkThreadId);
 
     return {
       authenticated: true,
@@ -2371,6 +3447,7 @@ export class WebPostgresPersistence {
       session: sess.user,
       profile: myProfile,
       notifications: myNotifications,
+      talks: myTalks,
       nearbyUsers,
       openPods: openPodsRes.rows.map((p) => ({
         podId: String(p.pod_id),

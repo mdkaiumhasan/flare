@@ -272,4 +272,44 @@ test('11.4 apps/mobile: Unified Client Engine (Flame Logo, Day-First Theme, Gmai
   assert.equal(myView.phone, '+8801711111111');
   assert.equal(myView.postCount, 1);
   assert.equal(app.getNotifications().unreadCount, 0);
+
+  // 10. Mobile Enterprise Talks (Knocks Anti-Spam Cap, Idempotency & Sent -> Delivered -> Read Receipts)
+  app.register({
+    displayName: 'Nabila Karim',
+    handle: 'nabila_mob',
+    password: 'password789',
+    city: 'Dhaka',
+    over18Confirmed: true,
+  });
+  app.login('kaium', 'password123');
+  const dm1 = app.sendTalkMessage({
+    recipientHandle: 'nabila_mob',
+    clientMsgId: 'idem_mob_1',
+    text: 'Hey Nabila, sending a polite Knock!',
+  });
+  assert.equal(dm1.seq, 1);
+  assert.equal(dm1.deliveryState, 'SENT');
+  // Idempotent retry returns exact same message without duplicating
+  const dm1Retry = app.sendTalkMessage({
+    recipientHandle: 'nabila_mob',
+    clientMsgId: 'idem_mob_1',
+    text: 'Hey Nabila, sending a polite Knock!',
+  });
+  assert.equal(dm1Retry.messageId, dm1.messageId);
+
+  app.sendTalkMessage({ recipientHandle: 'nabila_mob', text: 'Intro 2' });
+  app.sendTalkMessage({ recipientHandle: 'nabila_mob', text: 'Intro 3' });
+  assert.throws(
+    () => app.sendTalkMessage({ recipientHandle: 'nabila_mob', text: 'Spam 4th message' }),
+    /accept your Knock/i,
+  );
+
+  // Recipient logs in: acknowledges Delivered, then Read, and replies (auto-promoting Knock to Circle!)
+  app.login('nabila_mob', 'password789');
+  const afterDeliv = app.markTalkThreadDeliveredAndRead('kaium', false);
+  assert.equal(afterDeliv?.messages[0]?.deliveryState, 'DELIVERED');
+  const afterRead = app.markTalkThreadDeliveredAndRead('kaium', true);
+  assert.equal(afterRead?.messages[0]?.deliveryState, 'READ');
+  const replyMsg = app.sendTalkMessage({ recipientHandle: 'kaium', text: 'Accepted! Happy to talk.' });
+  assert.equal(replyMsg.seq, 4);
 });

@@ -33,9 +33,12 @@ test('11.1 apps/web: Zero-Mock Clean Slate, WCAG Day/Night parity, Lucide/Phosph
   router.toggleTheme();
   assert.equal(router.getTheme(), 'night');
 
-  // Strict canonical @flare/ui-tokens SVG icon binding across all 9 routes (0 emojis)
+  // Strict canonical @flare/ui-tokens SVG icon binding across all 10 routes (0 emojis)
   const navItems = router.getResolvedNavigation();
-  assert.equal(navItems.length, 9);
+  assert.equal(navItems.length, 10);
+  const talksNav = navItems.find((n) => n.id === 'talks');
+  assert.ok(talksNav);
+  assert.equal(talksNav.iconName, 'resonate-bolt');
   const activeRadarNav = navItems.find((n) => n.id === 'radar');
   assert.ok(activeRadarNav);
   assert.equal(activeRadarNav.iconPlan.library, 'phosphor');
@@ -484,6 +487,159 @@ test('11.2 apps/web live HTTP server: Real Two-User E2E Flow (Auth, Real Audio V
     assert.equal(clearRead.status, 200);
     const afterClear = await api('GET', '/api/notifications', token1);
     assert.equal((afterClear.data['items'] as unknown[]).length, 0);
+
+    // 12. Enterprise Direct Messaging ("Talks": Circle & Knocks, AES-256-GCM, Idempotency, Sent->Delivered->Read)
+    // 12A. Circle Direct Talk (Rifat <-> Nabila are INNER Circle connections -> immediate CIRCLE_ACTIVE!)
+    const openCircleTalk = await api('POST', '/api/talks/open', token1, {
+      peerHandleOrUserId: 'nabila',
+      navigate: true,
+    });
+    assert.equal(openCircleTalk.status, 200);
+    assert.equal(openCircleTalk.data['status'], 'CIRCLE_ACTIVE');
+    const circleThreadId = String(openCircleTalk.data['threadId']);
+
+    // Send Text with clientMsgId + verify strict idempotency on network retry
+    const send1 = await api('POST', '/api/talks/send', token1, {
+      threadId: circleThreadId,
+      clientMsgId: 'idem_key_001',
+      kind: 'TEXT',
+      text: 'Hey Nabila, coffee at North End around 6 PM?',
+    });
+    assert.equal(send1.status, 200);
+    assert.equal(send1.data['seq'], 1);
+    const msg1Id = String(send1.data['messageId']);
+
+    const send1Retry = await api('POST', '/api/talks/send', token1, {
+      threadId: circleThreadId,
+      clientMsgId: 'idem_key_001',
+      kind: 'TEXT',
+      text: 'Hey Nabila, coffee at North End around 6 PM?',
+    });
+    assert.equal(send1Retry.status, 200);
+    assert.equal(send1Retry.data['messageId'], msg1Id);
+    assert.equal(send1Retry.data['seq'], 1);
+
+    // Verify initial state for sender before recipient syncs -> 'SENT'
+    const talksBeforeDeliv = await api('GET', `/api/talks?threadId=${circleThreadId}`, token1);
+    const msgsSentStage = talksBeforeDeliv.data['activeMessages'] as Array<Record<string, unknown>>;
+    assert.equal(msgsSentStage.length, 1);
+    assert.equal(msgsSentStage[0]?.['deliveryState'], 'SENT');
+    assert.equal(msgsSentStage[0]?.['integrityVerified'], true);
+
+    // Recipient (Nabila) syncs Talks list -> triggers automatic Delivery receipt ('DELIVERED')!
+    const nabilaInbox = await api('GET', '/api/talks', token2);
+    assert.equal(nabilaInbox.data['totalUnreadCount'], 1);
+    assert.equal(nabilaInbox.data['circleUnreadCount'], 1);
+
+    const talksAfterDeliv = await api('GET', `/api/talks?threadId=${circleThreadId}`, token1);
+    const msgsDelivStage = talksAfterDeliv.data['activeMessages'] as Array<Record<string, unknown>>;
+    assert.equal(msgsDelivStage[0]?.['deliveryState'], 'DELIVERED');
+
+    // Recipient (Nabila) opens thread & marks Read -> upgrades receipt to 'READ' ('Seen')!
+    const markRead2 = await api('POST', '/api/talks/read', token2, { threadId: circleThreadId });
+    assert.equal(markRead2.status, 200);
+
+    const talksAfterRead = await api('GET', `/api/talks?threadId=${circleThreadId}`, token1);
+    const msgsReadStage = talksAfterRead.data['activeMessages'] as Array<Record<string, unknown>>;
+    assert.equal(msgsReadStage[0]?.['deliveryState'], 'READ');
+
+    // Multimodal Voice Reply + SVG Reaction + Message Edit + Unsend + Pin
+    const voiceReply = await api('POST', '/api/talks/send', token2, {
+      threadId: circleThreadId,
+      kind: 'VOICE',
+      audioDataUrl: sampleAudioDataUrl,
+      audioDurationSec: 6,
+      replyToMessageId: msg1Id,
+    });
+    assert.equal(voiceReply.status, 200);
+    const voiceMsgId = String(voiceReply.data['messageId']);
+
+    const reactRes = await api('POST', '/api/talks/react', token1, {
+      messageId: voiceMsgId,
+      reactionCode: 'heart',
+    });
+    assert.equal(reactRes.status, 200);
+
+    const editRes = await api('POST', '/api/talks/edit', token1, {
+      messageId: msg1Id,
+      text: 'Hey Nabila, coffee at North End around 6:30 PM?',
+    });
+    assert.equal(editRes.status, 200);
+
+    const pinRes = await api('POST', '/api/talks/pin', token1, { threadId: circleThreadId });
+    assert.equal(pinRes.data['isPinned'], true);
+
+    const verifyRichState = await api('GET', `/api/talks?threadId=${circleThreadId}`, token1);
+    const richMsgs = verifyRichState.data['activeMessages'] as Array<Record<string, unknown>>;
+    assert.equal(richMsgs[0]?.['text'], 'Hey Nabila, coffee at North End around 6:30 PM?');
+    assert.equal(richMsgs[0]?.['isEdited'], true);
+    assert.equal(richMsgs[1]?.['replyToMessageId'], msg1Id);
+    assert.equal((richMsgs[1]?.['reactions'] as Array<Record<string, unknown>>)[0]?.['code'], 'heart');
+
+    const unsendRes = await api('POST', '/api/talks/unsend', token2, { messageId: voiceMsgId });
+    assert.equal(unsendRes.status, 200);
+    const afterUnsend = await api('GET', `/api/talks?threadId=${circleThreadId}`, token1);
+    const unsentMsg = (afterUnsend.data['activeMessages'] as Array<Record<string, unknown>>)[1];
+    assert.equal(unsentMsg?.['isUnsent'], true);
+    assert.equal(unsentMsg?.['text'], 'Message unsent');
+    assert.equal(unsentMsg?.['audioDataUrl'], null);
+
+    // 12B. Knocks Anti-Spam Shield (Tanvir is NOT in Rifat's Circle -> KNOCK_PENDING with 3-msg cap!)
+    const openKnock = await api('POST', '/api/talks/open', token3, {
+      peerHandleOrUserId: 'rifat',
+    });
+    assert.equal(openKnock.status, 200);
+    assert.equal(openKnock.data['status'], 'KNOCK_PENDING');
+    const knockThreadId = String(openKnock.data['threadId']);
+
+    await api('POST', '/api/talks/send', token3, { threadId: knockThreadId, text: 'Hi Rifat! Saw your BUET profile.' });
+    await api('POST', '/api/talks/send', token3, { threadId: knockThreadId, text: 'Loved your systems talk.' });
+    await api('POST', '/api/talks/send', token3, { threadId: knockThreadId, text: 'Would love to connect!' });
+
+    // 4th message before Rifat accepts Knock MUST be blocked by Spam Shield
+    const spamBlocked = await api('POST', '/api/talks/send', token3, {
+      threadId: knockThreadId,
+      text: '4th unsolicited message',
+    });
+    assert.equal(spamBlocked.status, 400);
+    assert.match(String(spamBlocked.data['error']), /accept your Knock/i);
+
+    // Rifat sees Knock in KNOCKS folder (isolated from primary CIRCLE!)
+    const rifatTalks = await api('GET', '/api/talks', token1);
+    assert.equal(rifatTalks.data['knocksUnreadCount'], 3);
+    const knockSummary = (rifatTalks.data['threads'] as Array<Record<string, unknown>>).find(
+      (t) => t['threadId'] === knockThreadId,
+    );
+    assert.equal(knockSummary?.['folder'], 'KNOCKS');
+
+    // Rifat accepts Knock -> promoted to CIRCLE_ACTIVE, Tanvir can now talk freely!
+    const acceptKnock = await api('POST', '/api/talks/knock', token1, {
+      threadId: knockThreadId,
+      action: 'ACCEPT',
+    });
+    assert.equal(acceptKnock.status, 200);
+    assert.equal(acceptKnock.data['status'], 'CIRCLE_ACTIVE');
+
+    const postAcceptSend = await api('POST', '/api/talks/send', token3, {
+      threadId: knockThreadId,
+      text: 'Thanks for accepting my Knock!',
+    });
+    assert.equal(postAcceptSend.status, 200);
+
+    // Block & Unblock safety enforcement
+    await api('POST', '/api/talks/knock', token1, { threadId: knockThreadId, action: 'BLOCK' });
+    const blockedAttempt = await api('POST', '/api/talks/send', token3, {
+      threadId: knockThreadId,
+      text: 'Trying while blocked',
+    });
+    assert.equal(blockedAttempt.status, 400);
+
+    await api('POST', '/api/talks/unblock', token1, { threadId: knockThreadId });
+    const unblockedSend = await api('POST', '/api/talks/send', token3, {
+      threadId: knockThreadId,
+      text: 'Working again after unblock!',
+    });
+    assert.equal(unblockedSend.status, 200);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

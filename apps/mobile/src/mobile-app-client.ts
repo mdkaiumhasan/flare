@@ -121,18 +121,47 @@ export interface MobileCapsule {
 export interface MobileNotificationItem {
   readonly notificationId: string;
   readonly recipientUserId: string;
-  readonly kind: 'mutual_spark' | 'pod_join' | 'open_door' | 'inner_circle' | 'music_sync';
+  readonly kind: 'mutual_spark' | 'pod_join' | 'open_door' | 'inner_circle' | 'music_sync' | 'dm_knock' | 'dm_accepted';
   readonly title: string;
   readonly body: string;
   readonly isRead: boolean;
   readonly createdAtUnixMs: number;
 }
 
+export interface MobileTalkMessage {
+  readonly messageId: string;
+  readonly threadId: string;
+  readonly seq: number;
+  readonly clientMsgId: string;
+  readonly senderUserId: string;
+  readonly recipientUserId: string;
+  readonly kind: 'TEXT' | 'VOICE' | 'PHOTO';
+  readonly text: string;
+  readonly audioDataUrl: string | null;
+  readonly audioDurationSec: number;
+  readonly mediaDataUrl: string | null;
+  readonly deliveryState: 'SENT' | 'DELIVERED' | 'READ';
+  readonly isEdited: boolean;
+  readonly isUnsent: boolean;
+  readonly createdAtUnixMs: number;
+}
+
+export interface MobileTalkThread {
+  readonly threadId: string;
+  readonly lowUserId: string;
+  readonly highUserId: string;
+  readonly initiatorUserId: string;
+  readonly status: 'CIRCLE_ACTIVE' | 'KNOCK_PENDING' | 'DECLINED' | 'BLOCKED';
+  readonly knockCount: number;
+  readonly lastSeq: number;
+  readonly messages: MobileTalkMessage[];
+}
+
 export class MobileAppClientEngine {
   private themeMode: ThemeMode;
   private currentUser: MobileUserAccount | null = null;
   private authToken: string | null = null;
-  private currentSurface: 'radar' | 'notifications' | 'pod' | 'sync' | 'showdown' | 'vault' | 'orbits' | 'cafes' | 'profile' = 'radar';
+  private currentSurface: 'radar' | 'talks' | 'notifications' | 'pod' | 'sync' | 'showdown' | 'vault' | 'orbits' | 'cafes' | 'profile' = 'radar';
   private curiosityUnlocked = false;
   private campusFilterActive = false;
 
@@ -153,6 +182,7 @@ export class MobileAppClientEngine {
   private podMembers = new Map<string, string[]>();
   private resonateBallots = new Set<string>();
   private notifications: MobileNotificationItem[] = [];
+  private talkThreads = new Map<string, MobileTalkThread>();
 
   // Integrated native controllers
   public readonly radarController: MobileSkiaRadarController;
@@ -557,6 +587,127 @@ export class MobileAppClientEngine {
         : n,
     );
     return { unreadCount: this.getNotifications().unreadCount };
+  }
+
+  // ── ENTERPRISE DIRECT MESSAGING ("TALKS": CIRCLE & KNOCKS) ──
+
+  public sendTalkMessage(input: {
+    recipientHandle: string;
+    clientMsgId?: string;
+    kind?: 'TEXT' | 'VOICE' | 'PHOTO';
+    text?: string;
+    audioDataUrl?: string | null;
+    audioDurationSec?: number;
+    mediaDataUrl?: string | null;
+  }): MobileTalkMessage {
+    if (!this.currentUser) throw new Error('Sign in to send a message.');
+    const cleanHandle = input.recipientHandle.trim().replace(/^@+/, '').toLowerCase();
+    const target = this.registeredUsers.get(cleanHandle);
+    if (!target) throw new Error('Member not found.');
+    if (target.userId === this.currentUser.userId) throw new Error('Choose another member to message.');
+
+    const [lowUserId, highUserId] =
+      this.currentUser.userId < target.userId
+        ? [this.currentUser.userId, target.userId]
+        : [target.userId, this.currentUser.userId];
+    const pairKey = `${lowUserId}:${highUserId}`;
+    const isMutual =
+      this.resonateBallots.has(`${this.currentUser.userId}->${target.userId}`) &&
+      this.resonateBallots.has(`${target.userId}->${this.currentUser.userId}`);
+
+    let thread = this.talkThreads.get(pairKey);
+    if (!thread) {
+      thread = {
+        threadId: `tlk_mob_${randomBytes(6).toString('hex')}`,
+        lowUserId,
+        highUserId,
+        initiatorUserId: this.currentUser.userId,
+        status: isMutual ? 'CIRCLE_ACTIVE' : 'KNOCK_PENDING',
+        knockCount: 0,
+        lastSeq: 0,
+        messages: [],
+      };
+    }
+
+    const clientMsgId = input.clientMsgId?.trim() || `cm_${randomBytes(6).toString('hex')}`;
+    const dup = thread.messages.find(
+      (m) => m.senderUserId === this.currentUser!.userId && m.clientMsgId === clientMsgId,
+    );
+    if (dup) return dup;
+
+    if (thread.status === 'BLOCKED') {
+      throw new Error('Messages cannot be sent in this blocked conversation.');
+    }
+
+    let nextStatus = thread.status;
+    let nextKnockCount = thread.knockCount;
+    if (nextStatus === 'KNOCK_PENDING') {
+      if (isMutual || thread.initiatorUserId !== this.currentUser.userId) {
+        nextStatus = 'CIRCLE_ACTIVE';
+      } else {
+        if (nextKnockCount >= 3) {
+          throw new Error('Wait for them to accept your Knock before sending more messages.');
+        }
+        nextKnockCount += 1;
+      }
+    }
+
+    const kind = input.kind ?? 'TEXT';
+    const cleanText = (input.text ?? '').trim();
+    if (kind === 'TEXT' && !cleanText) throw new Error('Write a message before sending.');
+
+    const seq = thread.lastSeq + 1;
+    const msg: MobileTalkMessage = {
+      messageId: `dm_mob_${randomBytes(6).toString('hex')}`,
+      threadId: thread.threadId,
+      seq,
+      clientMsgId,
+      senderUserId: this.currentUser.userId,
+      recipientUserId: target.userId,
+      kind,
+      text: cleanText,
+      audioDataUrl: input.audioDataUrl ?? null,
+      audioDurationSec: input.audioDurationSec ?? 0,
+      mediaDataUrl: input.mediaDataUrl ?? null,
+      deliveryState: 'SENT',
+      isEdited: false,
+      isUnsent: false,
+      createdAtUnixMs: Date.now(),
+    };
+
+    const updatedThread: MobileTalkThread = {
+      ...thread,
+      status: nextStatus,
+      knockCount: nextKnockCount,
+      lastSeq: seq,
+      messages: [...thread.messages, msg],
+    };
+    this.talkThreads.set(pairKey, updatedThread);
+    return msg;
+  }
+
+  public markTalkThreadDeliveredAndRead(peerHandle: string, markRead = true): MobileTalkThread | null {
+    if (!this.currentUser) return null;
+    const target = this.registeredUsers.get(peerHandle.trim().replace(/^@+/, '').toLowerCase());
+    if (!target) return null;
+    const [lowUserId, highUserId] =
+      this.currentUser.userId < target.userId
+        ? [this.currentUser.userId, target.userId]
+        : [target.userId, this.currentUser.userId];
+    const pairKey = `${lowUserId}:${highUserId}`;
+    const thread = this.talkThreads.get(pairKey);
+    if (!thread) return null;
+    const nextState: 'DELIVERED' | 'READ' = markRead ? 'READ' : 'DELIVERED';
+    const updated: MobileTalkThread = {
+      ...thread,
+      messages: thread.messages.map((m) =>
+        m.recipientUserId === this.currentUser!.userId
+          ? { ...m, deliveryState: m.deliveryState === 'READ' ? 'READ' : nextState }
+          : m,
+      ),
+    };
+    this.talkThreads.set(pairKey, updated);
+    return updated;
   }
 
   // ── DYNAMIC ISLAND & APP CLIP INTEGRATION ──

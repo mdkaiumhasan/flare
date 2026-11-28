@@ -11,14 +11,15 @@ import type {
 
 export type ConsumerSurfaceId =
   | 'radar'              // Surface 1: Spatial Radar, Live Feed & Mutual Curiosity Gate
-  | 'notifications'      // Surface 2: Real-Time Privacy-Safe Notification Center & Unread Alerts
-  | 'pod-room'           // Surface 3: 45m Ephemeral Campfire Pod, Binary Quorum Orb & Double-Blind Resonate
-  | 'soundtrack-sync'    // Surface 4: +-5s Soundtrack Synchronicity & Music Twin Pods
-  | 'showdown'           // Surface 5: 9:09 PM Cultural Showdown, Golden-Split & 60s App Clip Pass
-  | 'constellation'      // Surface 6: AES-256-GCM Constellation Memory Vault & 1-Click Crypto-Shred
-  | 'orbits'             // Surface 7: Concentric Orbits (15/150), Blind Open Door, Safe-Haven Midpoint & Alibi Call
-  | 'partner-portal'     // Surface 8: B2B Third-Place Partner Venue Exchange & Dual-Attestation Terminal
-  | 'profile';           // Surface 9: Sovereign Rich User Profile, Bio, Cover/Avatar, Work, Education & Public Directory
+  | 'talks'              // Surface 2: Enterprise Sovereign Direct Messaging ("Talks": Circle & Knocks)
+  | 'notifications'      // Surface 3: Real-Time Privacy-Safe Notification Center & Unread Alerts
+  | 'pod-room'           // Surface 4: 45m Ephemeral Campfire Pod, Binary Quorum Orb & Double-Blind Resonate
+  | 'soundtrack-sync'    // Surface 5: +-5s Soundtrack Synchronicity & Music Twin Pods
+  | 'showdown'           // Surface 6: 9:09 PM Cultural Showdown, Golden-Split & 60s App Clip Pass
+  | 'constellation'      // Surface 7: AES-256-GCM Constellation Memory Vault & 1-Click Crypto-Shred
+  | 'orbits'             // Surface 8: Concentric Orbits (15/150), Blind Open Door, Safe-Haven Midpoint & Alibi Call
+  | 'partner-portal'     // Surface 9: B2B Third-Place Partner Venue Exchange & Dual-Attestation Terminal
+  | 'profile';           // Surface 10: Sovereign Rich User Profile, Bio, Cover/Avatar, Work, Education & Public Directory
 
 export type NotificationKind =
   | 'mutual_spark'
@@ -28,7 +29,85 @@ export type NotificationKind =
   | 'open_door'
   | 'inner_circle'
   | 'music_sync'
-  | 'showdown_live';
+  | 'showdown_live'
+  | 'dm_knock'
+  | 'dm_accepted';
+
+export type DmThreadStatus = 'CIRCLE_ACTIVE' | 'KNOCK_PENDING' | 'DECLINED' | 'BLOCKED';
+export type DmInboxFolder = 'CIRCLE' | 'KNOCKS' | 'ARCHIVED';
+export type DmMessageKind = 'TEXT' | 'VOICE' | 'PHOTO' | 'SYSTEM';
+export type DmDeliveryState = 'SENDING' | 'SENT' | 'DELIVERED' | 'READ';
+export type DmReactionCode = 'spark' | 'heart' | 'fire' | 'agree';
+
+export interface DmMessageReactionSummary {
+  readonly code: DmReactionCode;
+  readonly count: number;
+  readonly reactedByMe: boolean;
+}
+
+export interface DmMessageView {
+  readonly messageId: string;
+  readonly threadId: string;
+  readonly seq: number;
+  readonly clientMsgId: string;
+  readonly senderUserId: string;
+  readonly isMine: boolean;
+  readonly kind: DmMessageKind;
+  readonly text: string;
+  readonly audioDataUrl: string | null;
+  readonly audioDurationSec: number;
+  readonly mediaDataUrl: string | null;
+  readonly replyToMessageId: string | null;
+  readonly replyPreviewText: string | null;
+  readonly replySenderName: string | null;
+  readonly deliveryState: DmDeliveryState;
+  readonly createdAtUnixMs: number;
+  readonly timeLabel: string;
+  readonly deliveredAtUnixMs: number | null;
+  readonly readAtUnixMs: number | null;
+  readonly isEdited: boolean;
+  readonly isUnsent: boolean;
+  readonly integrityVerified: boolean;
+  readonly reactions: readonly DmMessageReactionSummary[];
+}
+
+export interface DmThreadSummaryView {
+  readonly threadId: string;
+  readonly folder: DmInboxFolder;
+  readonly status: DmThreadStatus;
+  readonly isInitiator: boolean;
+  readonly isBlockedByMe: boolean;
+  readonly knockRemainingCount: number;
+  readonly peerUserId: string;
+  readonly peerHandle: string;
+  readonly peerDisplayName: string;
+  readonly peerAvatarDataUrl: string | null;
+  readonly peerCityLabel: string;
+  readonly peerHeadline: string;
+  readonly peerConnectionTier: 'INNER' | 'OUTER' | 'NONE';
+  readonly isPeerTyping: boolean;
+  readonly isPinned: boolean;
+  readonly isMuted: boolean;
+  readonly unreadCount: number;
+  readonly lastSeq: number;
+  readonly peerLastDeliveredSeq: number;
+  readonly peerLastReadSeq: number;
+  readonly lastMessagePreview: string;
+  readonly lastMessageKind: DmMessageKind | null;
+  readonly lastMessageIsMine: boolean;
+  readonly lastMessageDeliveryState: DmDeliveryState | null;
+  readonly lastMessageAtUnixMs: number;
+  readonly lastMessageTimeLabel: string;
+}
+
+export interface TalksOverviewState {
+  readonly totalUnreadCount: number;
+  readonly circleUnreadCount: number;
+  readonly knocksUnreadCount: number;
+  readonly activeThreadId: string | null;
+  readonly threads: readonly DmThreadSummaryView[];
+  readonly activeMessages: readonly DmMessageView[];
+}
 
 export interface UserNotificationItem {
   readonly notificationId: string;
