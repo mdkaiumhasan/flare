@@ -98,6 +98,7 @@ const candidateChatIconPaths = [
   resolve(process.cwd(), 'apps/web/public/chat-icon.png'),
   resolve(process.cwd(), 'public/chat-icon.png'),
   resolve(process.cwd(), 'packages/ui-tokens/assets/chat-icon.png'),
+  'D:/massage_icon.png',
   'D:/Minimal Gray Chat Bubble Icon.png',
 ];
 for (const p of candidateChatIconPaths) {
@@ -671,7 +672,7 @@ export function renderWebDashboardHtml(
         search: svg('<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>', 15),
         trash: svg('<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>', 14),
         bell: svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', 17),
-        chat: '<img src="/chat-icon.png" alt="" class="chat-bubble-ico" />',
+        chat: '<img src="/chat-icon.png?v=2" alt="" class="chat-bubble-ico" />',
         tick1: svg('<polyline points="20 6 9 17 4 12"/>', 13, 2.4),
         tick2: svg('<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>', 14, 2.3),
         clock: svg('<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>', 12, 2.1),
@@ -3816,7 +3817,7 @@ export function createFlareWebServer(
       }
       if (req.method === 'GET' && (url === '/chat-icon.png' || url === '/assets/chat-icon.png')) {
         if (OFFICIAL_CHAT_ICON_BUFFER) {
-          const etag = '"flr_chat_ico_v1"';
+          const etag = '"flr_chat_ico_v2"';
           res.setHeader('content-type', 'image/png');
           res.setHeader('cache-control', 'public, max-age=31536000, immutable');
           res.setHeader('etag', etag);
