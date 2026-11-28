@@ -440,10 +440,17 @@ export function renderWebDashboardHtml(
     .poll-row { position: relative; display: flex; justify-content: space-between; font-weight: 600; font-size: 13.5px; }
 
     .side-heading { display: flex; align-items: center; gap: 7px; font-family: var(--font-display); font-size: 13px; font-weight: 700; margin: 0 0 10px; }
-    .toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 300; background: var(--bg-card); color: var(--txt-main); border: 1px solid var(--bdr-input); padding: 8px 15px 8px 10px; border-radius: 999px; font-size: 13px; font-weight: 500; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06); display: none; align-items: center; gap: 9px; max-width: calc(100vw - 28px); }
-    .toast.visible { display: inline-flex; }
-    .toast-badge { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--safe-bg); color: var(--safe); }
+    @keyframes toastSlideIn { from { opacity: 0; transform: translate(-50%, -10px) scale(0.98); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+    .toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 310; width: max-content; min-width: min(300px, calc(100vw - 24px)); max-width: min(420px, calc(100vw - 24px)); background: var(--bg-card); color: var(--txt-main); border: 1px solid var(--bdr-input); border-left: 3.5px solid var(--safe); padding: 11px 12px 11px 13px; border-radius: 14px; font-size: 13px; line-height: 1.42; font-weight: 500; box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14), 0 3px 10px rgba(15, 23, 42, 0.06); display: none; align-items: center; gap: 11px; }
+    .toast.visible { display: flex; animation: toastSlideIn 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .toast.error { border-left-color: var(--danger); }
+    .toast-badge { width: 30px; height: 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--safe-bg); color: var(--safe); }
     .toast.error .toast-badge { background: var(--danger-bg); color: var(--danger); }
+    .toast-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .toast-title { font-family: var(--font-display); font-size: 12.5px; font-weight: 700; color: var(--txt-main); line-height: 1.25; }
+    .toast-msg { font-size: 12.5px; color: var(--txt-label); line-height: 1.38; word-break: break-word; }
+    .toast-close { width: 26px; height: 26px; border-radius: 8px; border: none; background: transparent; color: var(--txt-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; padding: 0; transition: background 130ms ease, color 130ms ease; }
+    .toast-close:hover { background: var(--bg-soft); color: var(--txt-main); }
 
     .modal-backdrop { position: fixed; inset: 0; z-index: 320; background: rgba(15, 23, 42, 0.48); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 18px; }
     .modal-card { width: 100%; max-width: 380px; background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 22px; padding: 22px 22px 18px; box-shadow: 0 24px 56px rgba(15, 23, 42, 0.28); text-align: center; }
@@ -461,6 +468,7 @@ export function renderWebDashboardHtml(
     }
     @media (max-width: 760px) {
       .mobile-topbar, .mobile-bottom-nav { display: flex; }
+      .toast { top: 62px; }
       .left-sidebar { display: none; }
       .app-layout { padding: 12px 12px 84px; }
       .auth-page { padding: 14px 12px 24px; }
@@ -564,7 +572,16 @@ export function renderWebDashboardHtml(
     <div id="shellMount"></div>
     <div style="display:none;" aria-hidden="true">${navSsr}</div>
   </div>
-  <div id="flareToast" class="toast" role="status"><span id="flareToastIcon" class="toast-badge"></span><span id="flareToastMsg"></span></div>
+  <div id="flareToast" class="toast" role="status" aria-live="polite">
+    <span id="flareToastIcon" class="toast-badge"></span>
+    <div class="toast-body">
+      <div id="flareToastTitle" class="toast-title"></div>
+      <div id="flareToastMsg" class="toast-msg"></div>
+    </div>
+    <button type="button" class="toast-close" aria-label="Dismiss notification" onclick="window.flareApp && window.flareApp.dismissToast()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
 
   <script>
     window.__FLARE_INITIAL_STATE__ = ${initialJson};
@@ -823,13 +840,15 @@ export function renderWebDashboardHtml(
       }
 
       function toast(msg, err) {
-        const el = $('flareToast'), txt = $('flareToastMsg'), ico = $('flareToastIcon');
+        const el = $('flareToast'), ttl = $('flareToastTitle'), txt = $('flareToastMsg'), ico = $('flareToastIcon');
         if (!el || !txt) return;
-        txt.textContent = humanize(msg);
+        const clean = humanize(msg);
+        if (ttl) ttl.textContent = err ? 'Action needed' : 'Updated';
+        txt.textContent = clean;
         if (ico) ico.innerHTML = err ? IC.alert : IC.check;
         el.className = 'toast visible' + (err ? ' error' : '');
         if (toastT) clearTimeout(toastT);
-        toastT = setTimeout(() => { el.className = 'toast'; }, 3600);
+        toastT = setTimeout(() => { el.className = 'toast'; }, 4000);
       }
 
       async function api(method, path, body) {
@@ -2060,6 +2079,11 @@ export function renderWebDashboardHtml(
       }
 
       window.flareApp = {
+        dismissToast: () => {
+          const el = $('flareToast');
+          if (el) el.className = 'toast';
+          if (toastT) { clearTimeout(toastT); toastT = null; }
+        },
         setTab: (t) => { collectAuthDraft(); authTab = t; render(); },
         togglePw: () => {
           showPw = !showPw;
