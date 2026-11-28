@@ -16,15 +16,15 @@ jobs:
   # ── JOB 1: BUILD IOS IPA (FOR SIDELOADLY) ON GITHUB MACOS RUNNER ──
   build-ios:
     name: Build iOS IPA (For Sideloadly)
-    runs-on: macos-13
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 20 LTS
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 20
 
       - name: Install Monorepo Dependencies
         run: npm ci
@@ -38,9 +38,8 @@ jobs:
 
       - name: Install Native iOS Build Tools
         run: |
-          npm install -g eas-cli expo-cli
           cd apps/mobile
-          npm install --no-save expo@~52.0.0 react@18.3.1 react-native@0.76.6 @expo/metro-config
+          npm install --no-save expo@~52.0.0 react@18.3.1 react-native@0.76.6
 
       - name: Generate Native Xcode Project (Expo Prebuild)
         run: |
@@ -48,6 +47,7 @@ jobs:
           npx expo prebuild --platform ios --clean --no-install
         env:
           EXPO_PUBLIC_FLARE_API_URL: ${{ github.event.inputs.api_url || 'https://api.flare.app' }}
+          NODE_OPTIONS: '--max-old-space-size=4096'
 
       - name: Install CocoaPods
         run: |
@@ -67,6 +67,8 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES
+        env:
+          NODE_OPTIONS: '--max-old-space-size=4096'
 
       - name: Package Payload into Sideloadly IPA
         run: |
@@ -93,10 +95,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 20 LTS
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 20
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -116,9 +118,8 @@ jobs:
 
       - name: Install Native Android Build Tools
         run: |
-          npm install -g eas-cli expo-cli
           cd apps/mobile
-          npm install --no-save expo@~52.0.0 react@18.3.1 react-native@0.76.6 @expo/metro-config
+          npm install --no-save expo@~52.0.0 react@18.3.1 react-native@0.76.6
 
       - name: Generate Native Android Project (Expo Prebuild)
         run: |
@@ -126,12 +127,15 @@ jobs:
           npx expo prebuild --platform android --clean --no-install
         env:
           EXPO_PUBLIC_FLARE_API_URL: ${{ github.event.inputs.api_url || 'https://api.flare.app' }}
+          NODE_OPTIONS: '--max-old-space-size=4096'
 
       - name: Build Release Android APK
         run: |
           cd apps/mobile/android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
+        env:
+          NODE_OPTIONS: '--max-old-space-size=4096'
 
       - name: Locate and Move APK
         run: |
