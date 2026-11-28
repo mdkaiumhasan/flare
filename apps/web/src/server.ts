@@ -305,7 +305,7 @@ export function renderWebDashboardHtml(
     .sb-theme-btn, .sb-exit-btn { height: 36px; border-radius: 999px; border: 1px solid var(--bdr-input); background: var(--bg-input); color: var(--txt-label); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-family: var(--font-sans); font-size: 12.5px; font-weight: 600; transition: background 150ms ease, border-color 150ms ease, border-radius 240ms ease; }
     .sb-theme-btn:hover, .sb-exit-btn:hover { background: var(--bg-soft); border-color: var(--bdr-strong); color: var(--txt-main); }
     .sb-theme-btn { flex: 1; padding: 0 12px; }
-    .sb-exit-btn { padding: 0 13px; }
+    .sb-exit-btn { flex: 1; padding: 0 13px; }
     .left-sidebar.collapsed .sb-theme-btn, .left-sidebar.collapsed .sb-exit-btn { flex: none; width: 42px; height: 38px; padding: 0; border-radius: 12px; }
     .sb-act-lbl { display: inline-block; max-width: 64px; margin-left: 6px; opacity: 1; overflow: hidden; white-space: nowrap; transition: max-width 300ms cubic-bezier(0.22, 1, 0.36, 1), margin-left 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 190ms ease; }
     .left-sidebar.collapsed .sb-act-lbl { max-width: 0; margin-left: 0; opacity: 0; pointer-events: none; }
@@ -658,6 +658,7 @@ export function renderWebDashboardHtml(
         flame: svg('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>', 12, 2.1),
         back: svg('<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>', 16, 2.1),
         ban: svg('<circle cx="12" cy="12" r="9"/><line x1="5.7" y1="5.7" x2="18.3" y2="18.3"/>', 14, 2),
+        settings: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>', 15, 1.9),
         sidebar: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3.2"/><rect x="5.5" y="5.5" width="5" height="13" rx="1" fill="currentColor" stroke="none"/></svg>',
       };
 
@@ -1609,8 +1610,7 @@ export function renderWebDashboardHtml(
                 '<div class="prof-action-btns" style="display:flex;gap:7px;flex-wrap:wrap;padding-top:8px;align-items:center;">' +
                   (isMe
                     ? '<button type="button" class="btn ' + (profEditing ? '' : 'btn-primary') + ' btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">' + IC.pen + '<span>' + (profEditing ? 'Cancel Editing' : 'Edit Profile') + '</span></button>' +
-                      '<button type="button" class="btn btn-sm btn-pill theme-toggle-btn" onclick="window.flareApp.toggleTheme()" title="' + (isDay ? 'Switch to Dark Mode' : 'Switch to Light Mode') + '">' + (isDay ? IC.moon + '<span>Dark Mode</span>' : IC.sun + '<span>Light Mode</span>') + '</button>' +
-                      '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.logout()" title="Log out">' + IC.logout + '<span>Log Out</span></button>'
+                      '<button type="button" class="btn ' + (!profEditing && profTab === 'settings' ? 'btn-primary' : '') + ' btn-sm btn-pill" onclick="window.flareApp.setProfTab(\\'settings\\')">' + IC.settings + '<span>Settings</span></button>'
                     : '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.startTalkWith(\\'' + esc(p.handle) + '\\')">' + IC.chat + '<span>' + (p.viewerConnectionTier === 'INNER' || p.viewerConnectionTier === 'OUTER' ? 'Open Talk' : 'Send Knock') + '</span></button>' +
                       (p.viewerConnectionTier === 'INNER' || p.viewerConnectionTier === 'OUTER'
                         ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openDoor(\\'' + esc(p.userId) + '\\')">Meet Halfway</button>' +
@@ -1643,9 +1643,48 @@ export function renderWebDashboardHtml(
                 '<button type="button" class="seg-btn ' + (!profEditing && profTab === 'timeline' ? 'active' : '') + '" onclick="window.flareApp.setProfTab(\\'timeline\\')">Timeline</button>' +
                 '<button type="button" class="seg-btn ' + (!profEditing && profTab === 'about' ? 'active' : '') + '" onclick="window.flareApp.setProfTab(\\'about\\')">About</button>' +
                 (isMe ? '<button type="button" class="seg-btn ' + (profEditing ? 'active' : '') + '" onclick="window.flareApp.toggleEditProfile()">Edit Profile</button>' : '') +
+                (isMe ? '<button type="button" class="seg-btn ' + (!profEditing && profTab === 'settings' ? 'active' : '') + '" onclick="window.flareApp.setProfTab(\\'settings\\')">' + IC.settings + '<span>Settings</span></button>' : '') +
               '</div>' +
             '</div>' +
           '</div>';
+
+          if (isMe && !profEditing && profTab === 'settings') {
+            const settingsCard = '<div class="card">' +
+              '<div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">' +
+                '<span style="color:var(--pink);display:inline-flex;">' + IC.settings + '</span>' +
+                '<h3 style="margin:0;font-family:var(--font-display);font-size:17px;font-weight:800;">Settings &amp; Preferences</h3>' +
+              '</div>' +
+              '<div class="soft-box" style="margin-bottom:12px;">' +
+                '<div style="font-weight:700;font-size:14px;margin-bottom:4px;">Appearance &amp; Theme</div>' +
+                '<p style="margin:0 0 12px;font-size:13px;color:var(--txt-sub);">Choose your preferred display theme across Flare.</p>' +
+                '<div class="form-grid-2">' +
+                  '<button type="button" class="btn ' + (isDay ? 'btn-primary' : '') + '" style="height:44px;justify-content:space-between;border-radius:14px;padding:0 14px;" onclick="window.flareApp.setThemeMode(\\'day\\')">' +
+                    '<span style="display:inline-flex;align-items:center;gap:8px;">' + IC.sun + '<span>Light Mode</span></span>' +
+                    (isDay ? IC.check : '') +
+                  '</button>' +
+                  '<button type="button" class="btn ' + (!isDay ? 'btn-primary' : '') + '" style="height:44px;justify-content:space-between;border-radius:14px;padding:0 14px;" onclick="window.flareApp.setThemeMode(\\'night\\')">' +
+                    '<span style="display:inline-flex;align-items:center;gap:8px;">' + IC.moon + '<span>Dark Mode</span></span>' +
+                    (!isDay ? IC.check : '') +
+                  '</button>' +
+                '</div>' +
+              '</div>' +
+              '<div class="soft-box" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+                '<div>' +
+                  '<div style="font-weight:700;font-size:14px;">Profile Privacy</div>' +
+                  '<div style="font-size:12.5px;color:var(--txt-sub);margin-top:2px;">Currently set to <strong>' + (p.profileVisibility === 'connections-only' ? 'Close Circle Only' : 'Public') + '</strong> • Contact info ' + (p.showContactInfo ? 'visible' : 'hidden') + '</div>' +
+                '</div>' +
+                '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openEditSec(\\'privacy\\')">' + IC.shield + '<span>Manage Privacy</span></button>' +
+              '</div>' +
+              '<div class="soft-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+                '<div>' +
+                  '<div style="font-weight:700;font-size:14px;">Account Session</div>' +
+                  '<div style="font-size:12.5px;color:var(--txt-sub);margin-top:2px;">Signed in as <strong>@' + esc(p.handle) + '</strong> • ' + esc(p.cityLabel || 'Dhaka') + '</div>' +
+                '</div>' +
+                '<button type="button" class="btn btn-danger btn-sm" onclick="window.flareApp.logout()">' + IC.logout + '<span>Log Out</span></button>' +
+              '</div>' +
+            '</div>';
+            return searchBar + heroCard + settingsCard;
+          }
 
           if (isMe && profEditing) {
             if (!profEditDraft) initProfEditDraft(p);
@@ -1924,7 +1963,6 @@ export function renderWebDashboardHtml(
               '<div class="sb-user-meta"><div style="font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.displayName) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(s.handle) + '</div></div>' +
             '</div>' +
             '<div class="sb-foot-actions">' +
-              '<button type="button" class="sb-theme-btn has-tip theme-toggle-btn" data-tip="' + (isDay ? 'Light Mode' : 'Dark Mode') + '" onclick="window.flareApp.toggleTheme()">' + (isDay ? IC.sun + '<span class="sb-act-lbl">Light</span>' : IC.moon + '<span class="sb-act-lbl">Dark</span>') + '</button>' +
               '<button type="button" class="sb-exit-btn has-tip" data-tip="Exit" onclick="window.flareApp.logout()">' + IC.logout + '<span class="sb-act-lbl">Exit</span></button>' +
             '</div>' +
           '</div>';
@@ -2083,15 +2121,15 @@ export function renderWebDashboardHtml(
           state.theme = r.theme;
           document.documentElement.setAttribute('data-theme', state.theme);
           persistCachedState(state);
-          const isDay = state.theme !== 'night';
-          document.querySelectorAll('.theme-toggle-btn').forEach((btn) => {
-            const cls = btn.classList.contains('sb-theme-btn') ? 'sb-act-lbl' : '';
-            btn.innerHTML = (isDay ? IC.sun + '<span' + (cls ? ' class="' + cls + '"' : '') + '>Light</span>' : IC.moon + '<span' + (cls ? ' class="' + cls + '"' : '') + '>Dark</span>');
-            if (btn.hasAttribute('data-tip')) btn.setAttribute('data-tip', isDay ? 'Light Mode' : 'Dark Mode');
-          });
-          document.querySelectorAll('.theme-toggle-icon').forEach((btn) => {
-            btn.innerHTML = (isDay ? IC.sun : IC.moon);
-          });
+          render();
+        }),
+        setThemeMode: act(async (mode) => {
+          collectAuthDraft();
+          const r = await api('POST', '/api/theme/set', { mode: mode === 'night' ? 'night' : 'day' });
+          state.theme = r.theme;
+          document.documentElement.setAttribute('data-theme', state.theme);
+          persistCachedState(state);
+          render();
         }),
         nav: act(async (surfaceId) => { stopStreams(); await api('POST', '/api/navigate', { surfaceId }); await sync(); }),
         setMode: (m) => { stopStreams(); composerMode = m; render(); },
