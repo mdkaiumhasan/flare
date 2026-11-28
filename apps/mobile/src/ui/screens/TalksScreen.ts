@@ -15,7 +15,8 @@
  *   - Keyboard-aware message composer
  */
 
-import { View, Text, TouchableOpacity, TextInput, ScrollView, Image } from '../elements.js';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, Image, Icon } from '../elements.js';
+import { IC } from '../icons.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 import type { MobileTalkThread, MobileTalkMessage } from '../../mobile-app-client.js';
 
@@ -299,10 +300,11 @@ export function renderMobileTalksScreen(
               justifyContent: 'center',
             },
           },
-          Text(
-            { style: { color: '#FFF', fontSize: 12.5, fontWeight: '700' } },
-            'Send'
-          )
+          Icon({
+            name: IC.SEND,
+            size: 16,
+            color: '#FFFFFF',
+          })
         )
       )
     );

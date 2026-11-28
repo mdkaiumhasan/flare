@@ -1,6 +1,7 @@
 import React, { useState, useEffect, Component } from 'react';
 import * as ReactNative from 'react-native';
 import { registerRootComponent } from 'expo';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 // Polyfill btoa and atob for React Native Hermes runtime
 function safeBtoa(str) {
@@ -42,6 +43,59 @@ if (typeof globalThis !== 'undefined') {
 // Expose React and ReactNative for universal element bridge
 globalThis.React = React;
 globalThis.ReactNative = ReactNative;
+
+// Register Ionicons for the professional Icon component system
+globalThis.FlareIcons = { Ionicons };
+
+// Media bridge for native image picker, camera, and voice recording
+globalThis.FlareMediaBridge = {
+  pickImage: async (options = {}) => {
+    try {
+      const ImagePicker = require('expo-image-picker');
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        ReactNative.Alert.alert('Permission Required', 'Please grant photo library access in Settings.');
+        return null;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: options.aspect || [1, 1],
+        quality: options.quality || 0.7,
+        base64: true,
+      });
+      if (!result.canceled && result.assets && result.assets[0]) {
+        return 'data:image/jpeg;base64,' + result.assets[0].base64;
+      }
+      return null;
+    } catch (e) {
+      console.warn('Image picker unavailable:', e);
+      return null;
+    }
+  },
+  takePhoto: async () => {
+    try {
+      const ImagePicker = require('expo-image-picker');
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        ReactNative.Alert.alert('Permission Required', 'Please grant camera access in Settings.');
+        return null;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        quality: 0.7,
+        base64: true,
+      });
+      if (!result.canceled && result.assets && result.assets[0]) {
+        return 'data:image/jpeg;base64,' + result.assets[0].base64;
+      }
+      return null;
+    } catch (e) {
+      console.warn('Camera unavailable:', e);
+      return null;
+    }
+  },
+};
 
 import { getSharedFlareAppController } from './dist/ui/FlareMobileApp.js';
 import { renderNativeNode } from './dist/ui/elements.js';

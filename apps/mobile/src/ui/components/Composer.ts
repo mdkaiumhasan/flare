@@ -3,12 +3,13 @@
  * 42dp single-row compact composer with:
  * - Avatar thumbnail
  * - TextInput ("What's happening nearby?")
- * - Single horizontal action bar [Text, Voice, Camera | Post]
+ * - Single horizontal action bar with Ionicons: [Text, Voice, Camera | Post]
  * - Campus filter toggle
  * - Strict zero-emoji compliance
  */
 
-import { View, Text, TouchableOpacity, TextInput, Image } from '../elements.js';
+import { View, Text, TouchableOpacity, TextInput, Image, Icon } from '../elements.js';
+import { IC } from '../icons.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
 export function renderMobileComposer(state: MobileAppState, actions: MobileAppActions): FlareUiNode {
@@ -22,9 +23,9 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
   const user = state.currentUser;
 
   const modes = [
-    { id: 'LIVE_KEYSTROKE' as const, label: 'Text' },
-    { id: 'VOICE_WAVEFORM' as const, label: 'Voice' },
-    { id: 'DUAL_LIVE_LENS' as const, label: 'Camera' },
+    { id: 'LIVE_KEYSTROKE' as const, label: 'Text', icon: IC.TEXT },
+    { id: 'VOICE_WAVEFORM' as const, label: 'Voice', icon: IC.MIC },
+    { id: 'DUAL_LIVE_LENS' as const, label: 'Camera', icon: IC.CAMERA },
   ];
 
   const hasContent =
@@ -126,8 +127,15 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
                 borderColor: isActive ? '#EC297B' : inputBdr,
                 alignItems: 'center',
                 justifyContent: 'center',
+                flexDirection: 'row',
+                gap: 4,
               },
             },
+            Icon({
+              name: m.icon,
+              size: 14,
+              color: isActive ? '#FFFFFF' : subColor,
+            }),
             Text(
               {
                 testId: `composer_mode_${m.label.toLowerCase()}_text`,
@@ -159,8 +167,15 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
             backgroundColor: hasContent ? '#EC297B' : (isNight ? '#262F44' : '#CBD5E1'),
             alignItems: 'center',
             justifyContent: 'center',
+            flexDirection: 'row',
+            gap: 4,
           },
         },
+        Icon({
+          name: IC.SEND,
+          size: 13,
+          color: '#FFFFFF',
+        }),
         Text(
           {
             testId: 'composer_post_btn_text',

@@ -40,7 +40,7 @@ jobs:
       - name: Install Native iOS Build Tools
         run: |
           cd apps/mobile
-          npm install --no-save --legacy-peer-deps expo@~52.0.0 react@18.3.1 react-native@0.76.6
+          npm install --no-save --legacy-peer-deps expo@~52.0.0 react@18.3.1 react-native@0.76.6 @expo/vector-icons expo-image-picker
 
       - name: Generate Native Xcode Project (Expo Prebuild)
         run: |

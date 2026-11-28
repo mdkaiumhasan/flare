@@ -44,7 +44,10 @@ apps/mobile/android/app/build/
 *.p12
 *.mobileprovision
 
-# Infrastructure & Local Data Volumes
+# Local developer scratch scripts
+scripts/install-phone.mjs
+scripts/poll-ci.mjs
+*.zip
 infra/docker/.data/
 infra/terraform/.terraform/
 *.tfstate

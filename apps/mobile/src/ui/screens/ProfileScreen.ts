@@ -13,7 +13,8 @@
  *   - 'settings': Light/Dark theme toggle, privacy settings, and Logout button (triggers 2-step modal)
  */
 
-import { View, Text, TouchableOpacity, TextInput, ScrollView, Image } from '../elements.js';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, Image, Icon } from '../elements.js';
+import { IC } from '../icons.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 import type { MobileProfileLayoutSpec } from '../../mobile-ui-ux.js';
 
@@ -60,6 +61,7 @@ export function renderMobileProfileScreen(
           style: {
             height: 140,
             backgroundColor: '#EC297B',
+            position: 'relative',
           },
         },
         user?.profile.coverPhotoDataUrl
@@ -67,7 +69,35 @@ export function renderMobileProfileScreen(
               source: { uri: user.profile.coverPhotoDataUrl },
               style: { width: '100%', height: '100%' },
             })
-          : null
+          : null,
+        TouchableOpacity(
+          {
+            testId: 'profile_edit_cover_btn',
+            onPress: async () => {
+              const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
+              if (bridge && typeof bridge.pickImage === 'function') {
+                const dataUrl = await bridge.pickImage({ aspect: [16, 9], quality: 0.8 });
+                if (dataUrl) {
+                  await actions.updateProfile({ coverPhotoDataUrl: dataUrl });
+                }
+              }
+            },
+            style: {
+              position: 'absolute',
+              right: 12,
+              top: 12,
+              backgroundColor: 'rgba(0, 0, 0, 0.45)',
+              borderRadius: 16,
+              paddingHorizontal: 10,
+              height: 30,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+            },
+          },
+          Icon({ name: IC.IMAGE, size: 15, color: '#FFFFFF' }),
+          Text({ style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } }, 'Cover')
+        )
       ),
       // Avatar & Top Row
       View(
@@ -80,31 +110,64 @@ export function renderMobileProfileScreen(
             marginTop: -36,
           },
         },
-        // Rounded Avatar
+        // Rounded Avatar with Camera Upload Badge
         View(
           {
-            testId: 'profile_avatar_wrapper',
-            style: {
-              width: 76,
-              height: 76,
-              borderRadius: 38,
-              borderWidth: 3,
-              borderColor: cardBg,
-              backgroundColor: '#EC297B',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'hidden',
-            },
+            style: { position: 'relative' },
           },
-          user?.profile.avatarDataUrl
-            ? Image({
-                source: { uri: user.profile.avatarDataUrl },
-                style: { width: '100%', height: '100%' },
-              })
-            : Text(
-                { style: { color: '#FFF', fontSize: 28, fontWeight: '800' } },
-                user?.displayName?.[0] ?? 'Y'
-              )
+          View(
+            {
+              testId: 'profile_avatar_wrapper',
+              style: {
+                width: 76,
+                height: 76,
+                borderRadius: 38,
+                borderWidth: 3,
+                borderColor: cardBg,
+                backgroundColor: '#EC297B',
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'hidden',
+              },
+            },
+            user?.profile.avatarDataUrl
+              ? Image({
+                  source: { uri: user.profile.avatarDataUrl },
+                  style: { width: '100%', height: '100%' },
+                })
+              : Text(
+                  { style: { color: '#FFF', fontSize: 28, fontWeight: '800' } },
+                  user?.displayName?.[0] ?? 'Y'
+                )
+          ),
+          TouchableOpacity(
+            {
+              testId: 'profile_edit_avatar_btn',
+              onPress: async () => {
+                const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
+                if (bridge && typeof bridge.pickImage === 'function') {
+                  const dataUrl = await bridge.pickImage({ aspect: [1, 1], quality: 0.8 });
+                  if (dataUrl) {
+                    await actions.updateProfile({ avatarDataUrl: dataUrl });
+                  }
+                }
+              },
+              style: {
+                position: 'absolute',
+                bottom: 0,
+                right: 0,
+                width: 26,
+                height: 26,
+                borderRadius: 13,
+                backgroundColor: '#EC297B',
+                borderWidth: 2,
+                borderColor: cardBg,
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            },
+            Icon({ name: IC.CAMERA, size: 13, color: '#FFFFFF' })
+          )
         ),
         // Action Buttons: [Edit Profile | Settings]
         View(
@@ -125,8 +188,15 @@ export function renderMobileProfileScreen(
                 borderColor: subTab === 'edit' ? '#EC297B' : inputBdr,
                 alignItems: 'center',
                 justifyContent: 'center',
+                flexDirection: 'row',
+                gap: 5,
               },
             },
+            Icon({
+              name: IC.EDIT,
+              size: 14,
+              color: subTab === 'edit' ? '#FFFFFF' : txtColor,
+            }),
             Text(
               {
                 testId: 'profile_edit_btn_text',
@@ -152,8 +222,15 @@ export function renderMobileProfileScreen(
                 borderColor: subTab === 'settings' ? '#EC297B' : inputBdr,
                 alignItems: 'center',
                 justifyContent: 'center',
+                flexDirection: 'row',
+                gap: 5,
               },
             },
+            Icon({
+              name: subTab === 'settings' ? IC.SETTINGS_ACTIVE : IC.SETTINGS,
+              size: 14,
+              color: subTab === 'settings' ? '#FFFFFF' : txtColor,
+            }),
             Text(
               {
                 testId: 'profile_settings_btn_text',
@@ -312,8 +389,11 @@ export function renderMobileProfileScreen(
                 padding: 14,
                 alignItems: 'center',
                 justifyContent: 'center',
+                flexDirection: 'row',
+                gap: 8,
               },
             },
+            Icon({ name: IC.LOGOUT, size: 16, color: '#E11D48' }),
             Text(
               {
                 testId: 'settings_logout_btn_text',

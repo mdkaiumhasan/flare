@@ -1,14 +1,15 @@
 /**
  * Mobile Native BottomTabBar Component
- * Matches mobile web bottom navigation bar:
- * - 5 Tabs: [Home (radar), Talks (chat-icon), Live (pod), Close (orbits), Profile (attested shield)]
- * - Custom Alpha-Masked Talks PNG icon (assets/chat-icon.png) with dynamic currentColor tinting
+ * Professional 5-tab bottom navigation with Ionicons:
+ * - [Home, Talks, Live, Close, Profile]
+ * - Filled icon for active tab, outline for inactive
  * - Active tab color #EC297B, inactive color #64748B
  * - Unread count badge for Talks
  * - Safe area bottom inset support
  */
 
-import { View, Text, TouchableOpacity, Image } from '../elements.js';
+import { View, Text, TouchableOpacity, Icon } from '../elements.js';
+import { IC } from '../icons.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
 export function renderMobileBottomTabBar(state: MobileAppState, actions: MobileAppActions): FlareUiNode {
@@ -28,7 +29,8 @@ export function renderMobileBottomTabBar(state: MobileAppState, actions: MobileA
       testId: 'tab_home',
       isActive: state.activeSurface === 'radar',
       badge: '',
-      isCustomTalksIcon: false,
+      icon: IC.HOME,
+      activeIcon: IC.HOME_ACTIVE,
     },
     {
       id: 'talks' as const,
@@ -36,7 +38,8 @@ export function renderMobileBottomTabBar(state: MobileAppState, actions: MobileA
       testId: 'tab_talks',
       isActive: state.activeSurface === 'talks',
       badge: talksBadgeLabel,
-      isCustomTalksIcon: true,
+      icon: IC.CHAT,
+      activeIcon: IC.CHAT_ACTIVE,
     },
     {
       id: 'pod' as const,
@@ -44,7 +47,8 @@ export function renderMobileBottomTabBar(state: MobileAppState, actions: MobileA
       testId: 'tab_live',
       isActive: state.activeSurface === 'pod',
       badge: '',
-      isCustomTalksIcon: false,
+      icon: IC.RADIO,
+      activeIcon: IC.RADIO_ACTIVE,
     },
     {
       id: 'orbits' as const,
@@ -52,7 +56,8 @@ export function renderMobileBottomTabBar(state: MobileAppState, actions: MobileA
       testId: 'tab_close',
       isActive: state.activeSurface === 'orbits',
       badge: '',
-      isCustomTalksIcon: false,
+      icon: IC.PEOPLE,
+      activeIcon: IC.PEOPLE_ACTIVE,
     },
     {
       id: 'profile' as const,
@@ -60,7 +65,8 @@ export function renderMobileBottomTabBar(state: MobileAppState, actions: MobileA
       testId: 'tab_profile',
       isActive: state.activeSurface === 'profile',
       badge: '',
-      isCustomTalksIcon: false,
+      icon: IC.PERSON,
+      activeIcon: IC.PERSON_ACTIVE,
     },
   ];
 
@@ -93,26 +99,12 @@ export function renderMobileBottomTabBar(state: MobileAppState, actions: MobileA
             position: 'relative',
           },
         },
-        tab.isCustomTalksIcon
-          ? Image({
-              testId: 'tab_talks_custom_icon',
-              source: { uri: 'assets/chat-icon.png' },
-              style: {
-                width: 20,
-                height: 20,
-                tintColor: tab.isActive ? activeColor : inactiveColor,
-              },
-            })
-          : Text(
-              {
-                testId: `${tab.testId}_icon`,
-                style: {
-                  fontSize: 18,
-                  color: tab.isActive ? activeColor : inactiveColor,
-                },
-              },
-              tab.label[0]
-            ),
+        Icon({
+          testId: tab.id === 'talks' ? 'tab_talks_custom_icon' : `${tab.testId}_icon`,
+          name: tab.isActive ? tab.activeIcon : tab.icon,
+          size: 22,
+          color: tab.isActive ? activeColor : inactiveColor,
+        }),
         Text(
           {
             testId: `${tab.testId}_label`,

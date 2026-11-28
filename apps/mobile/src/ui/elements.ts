@@ -58,6 +58,9 @@ export const ScrollView = (props: Record<string, unknown> = {}, ...children: rea
 export const Image = (props: Record<string, unknown> = {}) =>
   createUiNode('Image', props);
 
+export const Icon = (props: Record<string, unknown> = {}) =>
+  createUiNode('Icon', props);
+
 export const Modal = (props: Record<string, unknown> = {}, ...children: readonly (FlareUiNode | string | number | null | undefined)[]) =>
   createUiNode('Modal', props, ...children);
 
@@ -162,6 +165,29 @@ export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, un
     nativeProps['style'] = [{ flex: 1, width: '100%', height: '100%' }, rawStyle];
   } else if (rawStyle !== undefined) {
     nativeProps['style'] = rawStyle;
+  }
+
+  // Resolve Icon nodes to @expo/vector-icons Ionicons (Expo runtime) or placeholder View (Node.js tests)
+  if (node.type === 'Icon') {
+    const FlareIcons = typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['FlareIcons'] as Record<string, unknown> | undefined : undefined;
+    if (FlareIcons && typeof FlareIcons['Ionicons'] === 'function') {
+      return createElement(FlareIcons['Ionicons'] as any, {
+        name: nativeProps['name'],
+        size: nativeProps['size'] ?? 22,
+        color: nativeProps['color'] ?? '#64748B',
+        style: nativeProps['style'],
+        testID: nativeProps['testID'],
+      });
+    }
+    // Fallback for test environments: render as a View placeholder
+    if (reactNative && reactNative.View) {
+      const sz = (nativeProps['size'] as number) ?? 22;
+      return createElement(reactNative.View, {
+        testID: nativeProps['testID'],
+        style: { width: sz, height: sz },
+      });
+    }
+    return node;
   }
 
   // Protect against invalid local URIs (e.g. { uri: 'assets/logo.png' }) which crash RCTImageLoader on iOS and OkHttp on Android

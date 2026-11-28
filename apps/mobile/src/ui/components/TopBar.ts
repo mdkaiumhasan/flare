@@ -1,13 +1,14 @@
 /**
  * Mobile Native TopBar Component
- * Matches mobile web layout:
- * - Brand title ("Flare") + Flame Logo Emblem
- * - Right actions: [Search trigger, Notifications bell with unread badge count]
- * - Non-duplicated: Talks is in the bottom bar, Notifications is exclusively in the TopBar!
+ * Professional top navigation with Ionicons:
+ * - Brand Flame Logo (base64 PNG) + "Flare" title
+ * - Right actions: [Search icon, Notifications bell icon with unread badge]
  * - Safe Area Top Inset padding
  */
 
-import { View, Text, TouchableOpacity, Image } from '../elements.js';
+import { View, Text, TouchableOpacity, Image, Icon } from '../elements.js';
+import { IC } from '../icons.js';
+import { FLARE_OFFICIAL_LOGO_DATA_URI } from '../assets-base64.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
 export function renderMobileTopBar(state: MobileAppState, actions: MobileAppActions): FlareUiNode {
@@ -44,7 +45,7 @@ export function renderMobileTopBar(state: MobileAppState, actions: MobileAppActi
       },
       Image({
         testId: 'topbar_brand_logo',
-        source: { uri: 'assets/logo.png' },
+        source: { uri: FLARE_OFFICIAL_LOGO_DATA_URI },
         style: { width: 34, height: 34, borderRadius: 9 },
       }),
       Text(
@@ -82,13 +83,12 @@ export function renderMobileTopBar(state: MobileAppState, actions: MobileAppActi
             justifyContent: 'center',
           },
         },
-        Text(
-          {
-            testId: 'topbar_search_icon',
-            style: { fontSize: 16, color: subColor },
-          },
-          'Search'
-        )
+        Icon({
+          testId: 'topbar_search_icon',
+          name: state.topSearchOpen ? IC.SEARCH_ACTIVE : IC.SEARCH,
+          size: 20,
+          color: subColor,
+        })
       ),
       // Notifications Bell Button
       TouchableOpacity(
@@ -109,16 +109,12 @@ export function renderMobileTopBar(state: MobileAppState, actions: MobileAppActi
             position: 'relative',
           },
         },
-        Text(
-          {
-            testId: 'topbar_notifications_icon',
-            style: {
-              fontSize: 16,
-              color: state.activeSurface === 'notifications' ? '#FFFFFF' : subColor,
-            },
-          },
-          'Bell'
-        ),
+        Icon({
+          testId: 'topbar_notifications_icon',
+          name: state.activeSurface === 'notifications' ? IC.BELL_ACTIVE : IC.BELL,
+          size: 20,
+          color: state.activeSurface === 'notifications' ? '#FFFFFF' : subColor,
+        }),
         // Unread Badge
         badgeLabel !== ''
           ? View(

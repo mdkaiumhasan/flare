@@ -8,7 +8,8 @@
  * - Day / Night theme toggle button
  */
 
-import { View, Text, TouchableOpacity, TextInput, ScrollView, Image } from '../elements.js';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, Image, Icon } from '../elements.js';
+import { IC } from '../icons.js';
 import { FLARE_OFFICIAL_LOGO_DATA_URI } from '../assets-base64.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
@@ -92,13 +93,12 @@ export function renderMobileAuthScreen(
             justifyContent: 'center',
           },
         },
-        Text(
-          {
+        Icon({
             testId: 'auth_theme_toggle_text',
-            style: { fontSize: 18, color: txtColor },
-          },
-          isNight ? '\u263D' : '\u2600'
-        )
+            name: isNight ? IC.MOON : IC.SUN,
+            size: 20,
+            color: txtColor,
+          })
       )
     ),
     // Auth Card
@@ -332,7 +332,7 @@ export function renderMobileAuthScreen(
                 },
               },
               authLocal.over18Confirmed
-                ? Text({ style: { color: '#FFF', fontSize: 11, fontWeight: '700' } }, 'OK')
+                ? Icon({ name: IC.CHECK, size: 14, color: '#FFFFFF' })
                 : null
             ),
             Text(

@@ -10,7 +10,8 @@
  * - Mutual Curiosity Gate when empty
  */
 
-import { View, Text, TouchableOpacity, ScrollView, Image } from '../elements.js';
+import { View, Text, TouchableOpacity, ScrollView, Image, Icon } from '../elements.js';
+import { IC } from '../icons.js';
 import { renderMobileComposer } from '../components/Composer.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 import type { MobileCapsule } from '../../mobile-app-client.js';
@@ -331,7 +332,11 @@ export function renderMobileHomeScreen(
                           justifyContent: 'center',
                         },
                       },
-                      Text({ style: { color: '#FFF', fontSize: 12 } }, 'Play')
+                      Icon({
+                        name: IC.PLAY,
+                        size: 16,
+                        color: '#FFFFFF',
+                      })
                     ),
                     Text(
                       { style: { fontSize: 12, color: subColor } },
