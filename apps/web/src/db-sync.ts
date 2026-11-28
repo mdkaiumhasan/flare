@@ -146,10 +146,12 @@ export class WebPostgresPersistence {
 
   constructor(databaseUrl?: string) {
     const url = databaseUrl ?? process.env['DATABASE_URL'] ?? DEFAULT_PG_URL;
+    const isLocal = url.includes('localhost') || url.includes('127.0.0.1');
     this.pool = new Pool({
       connectionString: url,
+      ssl: isLocal ? undefined : { rejectUnauthorized: false },
       max: 15,
-      connectionTimeoutMillis: 3000,
+      connectionTimeoutMillis: 10000,
     });
   }
 
@@ -160,6 +162,215 @@ export class WebPostgresPersistence {
     try {
       await this.pool.query('SELECT 1');
       await this.pool.query(`
+        -- 0. Required Extensions & Schemas
+        CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+        CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+        CREATE SCHEMA IF NOT EXISTS core;
+        CREATE SCHEMA IF NOT EXISTS governance;
+        CREATE SCHEMA IF NOT EXISTS spatial;
+        CREATE SCHEMA IF NOT EXISTS billing;
+
+        -- 1. Core Users Table
+        CREATE TABLE IF NOT EXISTS core.users (
+          user_id                    UUID PRIMARY KEY,
+          display_name               VARCHAR(48) NOT NULL,
+          home_metro_cell_r5         VARCHAR(40) NOT NULL DEFAULT '',
+          is_verified_adult          BOOLEAN NOT NULL DEFAULT FALSE,
+          age_assurance_receipt_hash VARCHAR(64),
+          campus_domain              VARCHAR(80),
+          trust_aura                 NUMERIC(5, 2) NOT NULL DEFAULT 65.00,
+          resonate_pods_seen         INTEGER NOT NULL DEFAULT 0,
+          resonate_cast_count        INTEGER NOT NULL DEFAULT 0,
+          wrapped_user_master_dek    TEXT NOT NULL DEFAULT '',
+          is_crypto_shredded         BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at                 TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          shredded_at                TIMESTAMPTZ
+        );
+
+        -- 2. Real Web Account Credentials
+        CREATE TABLE IF NOT EXISTS core.web_accounts (
+          handle             TEXT PRIMARY KEY,
+          user_id            UUID NOT NULL UNIQUE REFERENCES core.users(user_id) ON DELETE CASCADE,
+          password_salt      TEXT NOT NULL,
+          password_hash      TEXT NOT NULL,
+          bio_status         TEXT NOT NULL DEFAULT '',
+          city_label         TEXT NOT NULL DEFAULT 'Dhaka',
+          lat                DOUBLE PRECISION NOT NULL DEFAULT 23.8103,
+          lng                DOUBLE PRECISION NOT NULL DEFAULT 90.4125,
+          created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        -- 3. Multi-User Web Sessions
+        CREATE TABLE IF NOT EXISTS core.web_sessions (
+          token_sha256       TEXT PRIMARY KEY,
+          user_id            UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          active_surface     TEXT NOT NULL DEFAULT 'radar',
+          theme_mode         TEXT NOT NULL DEFAULT 'night',
+          campus_ring_active BOOLEAN NOT NULL DEFAULT FALSE,
+          curiosity_unlocked BOOLEAN NOT NULL DEFAULT FALSE,
+          active_pod_id      TEXT,
+          expires_at         TIMESTAMPTZ NOT NULL,
+          created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        -- 4. Live Flare Capsules (Audio Voice & Photo Moments)
+        CREATE TABLE IF NOT EXISTS core.live_flare_capsules (
+          capsule_id          TEXT PRIMARY KEY,
+          pod_id              TEXT NOT NULL,
+          cell_id             TEXT NOT NULL,
+          kind                TEXT NOT NULL DEFAULT 'pod',
+          title               TEXT NOT NULL,
+          masked_preview      TEXT NOT NULL DEFAULT '',
+          unlocked_topic      TEXT NOT NULL DEFAULT '',
+          participant_count   INTEGER NOT NULL DEFAULT 1,
+          distance_miles      NUMERIC(5,2) NOT NULL DEFAULT 0.10,
+          campus_only         BOOLEAN NOT NULL DEFAULT FALSE,
+          modality            TEXT NOT NULL DEFAULT 'LIVE_KEYSTROKE',
+          author_user_id      UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          author_display_name TEXT NOT NULL,
+          author_handle       TEXT NOT NULL,
+          city_label          TEXT NOT NULL DEFAULT 'Dhaka',
+          audio_data_url      TEXT,
+          audio_duration_sec  INTEGER NOT NULL DEFAULT 0,
+          media_data_url      TEXT,
+          created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        -- 5. Active Campfire Pod Rooms
+        CREATE TABLE IF NOT EXISTS core.active_pod_rooms (
+          pod_id                    TEXT PRIMARY KEY,
+          title                     TEXT NOT NULL,
+          spatial_cell_id           TEXT NOT NULL,
+          host_user_id              UUID REFERENCES core.users(user_id) ON DELETE SET NULL,
+          quorum_locked             BOOLEAN NOT NULL DEFAULT FALSE,
+          expires_at                TIMESTAMPTZ NOT NULL,
+          last_binary_heartbeat_hex TEXT NOT NULL DEFAULT '',
+          created_at                TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at                TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        -- 6. Pod Room Participants
+        CREATE TABLE IF NOT EXISTS core.pod_participants (
+          pod_id        TEXT NOT NULL REFERENCES core.active_pod_rooms(pod_id) ON DELETE CASCADE,
+          user_id       UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          joined_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (pod_id, user_id)
+        );
+
+        -- 7. Pod Ephemeral Chat Stream
+        CREATE TABLE IF NOT EXISTS core.pod_chat_messages (
+          message_id          TEXT PRIMARY KEY,
+          pod_id              TEXT NOT NULL REFERENCES core.active_pod_rooms(pod_id) ON DELETE CASCADE,
+          sender_user_id      UUID REFERENCES core.users(user_id) ON DELETE CASCADE,
+          sender_name         TEXT NOT NULL,
+          sender_role         TEXT NOT NULL DEFAULT 'member',
+          message_text        TEXT NOT NULL,
+          kinematics_verified BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        -- 8. Double-Blind Resonate Ballots
+        CREATE TABLE IF NOT EXISTS core.pod_resonate_ballots (
+          pod_id         TEXT NOT NULL REFERENCES core.active_pod_rooms(pod_id) ON DELETE CASCADE,
+          voter_user_id  UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          target_user_id UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          cast_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (pod_id, voter_user_id, target_user_id)
+        );
+
+        -- 9. Soundtrack Synchronicity
+        CREATE TABLE IF NOT EXISTS core.soundtrack_sync_checks (
+          check_id           TEXT PRIMARY KEY,
+          user_id            UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          music_service      TEXT NOT NULL DEFAULT 'spotify',
+          track_id           TEXT NOT NULL,
+          track_title        TEXT NOT NULL,
+          artist_name        TEXT NOT NULL,
+          playback_offset_ms INTEGER NOT NULL DEFAULT 0,
+          is_broadcasting    BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        -- 10. City Showdowns
+        CREATE TABLE IF NOT EXISTS core.city_showdown_sessions (
+          showdown_id        TEXT PRIMARY KEY,
+          metro_cell_id      TEXT NOT NULL,
+          topic_title        TEXT NOT NULL,
+          option_a_label     TEXT NOT NULL,
+          option_b_label     TEXT NOT NULL,
+          votes_a            INTEGER NOT NULL DEFAULT 0,
+          votes_b            INTEGER NOT NULL DEFAULT 0,
+          is_active          BOOLEAN NOT NULL DEFAULT TRUE,
+          expires_at         TIMESTAMPTZ NOT NULL,
+          created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS core.city_showdown_votes (
+          showdown_id        TEXT NOT NULL REFERENCES core.city_showdown_sessions(showdown_id) ON DELETE CASCADE,
+          user_id            UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          selected_choice    TEXT NOT NULL,
+          voted_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (showdown_id, user_id)
+        );
+
+        -- 11. Ephemeral Pod Passes (Partner Venues)
+        CREATE TABLE IF NOT EXISTS core.ephemeral_pod_passes (
+          pass_id            TEXT PRIMARY KEY,
+          venue_id           TEXT NOT NULL,
+          user_id            UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          blind_token_hash   TEXT NOT NULL,
+          expires_at         TIMESTAMPTZ NOT NULL,
+          is_redeemed        BOOLEAN NOT NULL DEFAULT FALSE,
+          redeemed_at        TIMESTAMPTZ,
+          created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        -- 12. Constellation Encrypted Memories
+        CREATE TABLE IF NOT EXISTS core.constellation_memory_vault (
+          memory_id          TEXT PRIMARY KEY,
+          user_id            UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          peer_user_id       UUID REFERENCES core.users(user_id) ON DELETE SET NULL,
+          topic_label        TEXT NOT NULL,
+          ciphertext_b64     TEXT NOT NULL,
+          iv_hex             TEXT NOT NULL,
+          tag_hex            TEXT NOT NULL,
+          created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        -- 13. Dunbar Orbit Connections
+        CREATE TABLE IF NOT EXISTS core.orbit_connections (
+          connection_id      TEXT PRIMARY KEY,
+          user_a_id          UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          user_b_id          UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          orbit_tier         TEXT NOT NULL DEFAULT 'close_15',
+          created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          CONSTRAINT uq_orbit_pair UNIQUE (user_a_id, user_b_id)
+        );
+
+        -- 14. Subscriptions
+        CREATE TABLE IF NOT EXISTS core.flare_plus_subscriptions (
+          subscription_id    TEXT PRIMARY KEY,
+          user_id            TEXT NOT NULL,
+          tier               TEXT NOT NULL DEFAULT 'free',
+          is_active          BOOLEAN NOT NULL DEFAULT TRUE,
+          expires_at         TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '30 days',
+          created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        -- 15. Spatial Partner Venues
+        CREATE TABLE IF NOT EXISTS spatial.partner_venues (
+          venue_id           TEXT PRIMARY KEY,
+          name               TEXT NOT NULL,
+          category           TEXT NOT NULL DEFAULT 'cafe',
+          city_label         TEXT NOT NULL DEFAULT 'Dhaka',
+          address            TEXT NOT NULL DEFAULT '',
+          lat                DOUBLE PRECISION NOT NULL DEFAULT 23.8103,
+          lng                DOUBLE PRECISION NOT NULL DEFAULT 90.4125,
+          is_verified        BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        -- 16. User Profiles (Parity with Web & Mobile)
         CREATE TABLE IF NOT EXISTS core.user_profiles (
           user_id               UUID PRIMARY KEY REFERENCES core.users(user_id) ON DELETE CASCADE,
           avatar_data_url       TEXT,
@@ -183,6 +394,8 @@ export class WebPostgresPersistence {
           show_contact_info     BOOLEAN NOT NULL DEFAULT FALSE,
           updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        -- 17. User Notifications
         CREATE TABLE IF NOT EXISTS core.user_notifications (
           notification_id   TEXT PRIMARY KEY,
           recipient_user_id UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
@@ -200,6 +413,7 @@ export class WebPostgresPersistence {
         ALTER TABLE core.user_notifications
           DROP CONSTRAINT IF EXISTS user_notifications_kind_check;
 
+        -- 18. Enterprise Talks & Direct Messaging
         CREATE TABLE IF NOT EXISTS core.dm_threads (
           thread_id             TEXT PRIMARY KEY,
           participant_low_id    UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
@@ -223,6 +437,7 @@ export class WebPostgresPersistence {
           CONSTRAINT chk_dm_canonical_pair CHECK (participant_low_id < participant_high_id),
           CONSTRAINT uq_dm_canonical_pair UNIQUE (participant_low_id, participant_high_id)
         );
+
         CREATE TABLE IF NOT EXISTS core.dm_participants (
           thread_id             TEXT NOT NULL REFERENCES core.dm_threads(thread_id) ON DELETE CASCADE,
           user_id               UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
@@ -239,6 +454,7 @@ export class WebPostgresPersistence {
           updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           PRIMARY KEY (thread_id, user_id)
         );
+
         CREATE TABLE IF NOT EXISTS core.dm_messages (
           message_id            TEXT PRIMARY KEY,
           thread_id             TEXT NOT NULL REFERENCES core.dm_threads(thread_id) ON DELETE CASCADE,
@@ -265,6 +481,7 @@ export class WebPostgresPersistence {
           CONSTRAINT uq_dm_thread_seq UNIQUE (thread_id, seq),
           CONSTRAINT uq_dm_client_idempotency UNIQUE (thread_id, sender_user_id, client_msg_id)
         );
+
         CREATE TABLE IF NOT EXISTS core.dm_message_reactions (
           message_id            TEXT NOT NULL REFERENCES core.dm_messages(message_id) ON DELETE CASCADE,
           user_id               UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
@@ -272,6 +489,7 @@ export class WebPostgresPersistence {
           created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           PRIMARY KEY (message_id, user_id)
         );
+
         CREATE INDEX IF NOT EXISTS idx_dm_participants_inbox
           ON core.dm_participants (user_id, folder, is_pinned DESC, updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_dm_participants_unread
