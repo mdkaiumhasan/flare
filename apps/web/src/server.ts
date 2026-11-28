@@ -161,6 +161,12 @@ export function renderWebDashboardHtml(
   <meta name="description" content="FLARE CONSUMER WEB &amp; B2B EXCHANGE" />
   <link rel="icon" type="image/png" href="/logo.png" />
   <link rel="apple-touch-icon" href="/logo.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#F8F9FD" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Flare" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -218,7 +224,8 @@ export function renderWebDashboardHtml(
       --info-bg: rgba(99, 102, 241, 0.15);
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    body { margin: 0; background: var(--bg-page); color: var(--txt-main); font-family: var(--font-sans); line-height: 1.45; -webkit-font-smoothing: antialiased; min-height: 100vh; overflow-x: hidden; }
+    button, .btn, .mob-tab, .nav-item, .seg-btn, .prof-link, .talks-thread-item, .talks-icon-btn { touch-action: manipulation; }
+    body { margin: 0; background: var(--bg-page); color: var(--txt-main); font-family: var(--font-sans); line-height: 1.45; -webkit-font-smoothing: antialiased; min-height: 100vh; min-height: 100dvh; overflow-x: hidden; overscroll-behavior-y: contain; }
     .ambient-bg { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
     .blob-tl { position: absolute; top: -150px; left: -130px; width: 440px; height: 400px; border-radius: 50%; background: var(--blob-tl); }
     .blob-br { position: absolute; bottom: -160px; right: -130px; width: 500px; height: 460px; border-radius: 50%; background: var(--blob-br); }
@@ -455,9 +462,10 @@ export function renderWebDashboardHtml(
     .modal-backdrop { position: fixed; inset: 0; z-index: 320; background: rgba(15, 23, 42, 0.48); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 18px; }
     .modal-card { width: 100%; max-width: 380px; background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 22px; padding: 22px 22px 18px; box-shadow: 0 24px 56px rgba(15, 23, 42, 0.28); text-align: center; }
 
-    .mobile-topbar { display: none; position: sticky; top: 0; z-index: 90; background: var(--bg-card); border-bottom: 1px solid var(--bdr-input); padding: 10px 14px; align-items: center; justify-content: space-between; }
-    .mobile-bottom-nav { display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 95; background: var(--bg-card); border-top: 1px solid var(--bdr-input); padding: 5px 8px calc(5px + env(safe-area-inset-bottom)); justify-content: space-around; }
-    .mob-tab { border: none; background: transparent; color: var(--txt-sub); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 600; padding: 4px 6px; cursor: pointer; }
+    .mobile-topbar { display: none; position: sticky; top: 0; z-index: 90; background: var(--bg-card); border-bottom: 1px solid var(--bdr-input); padding: calc(10px + env(safe-area-inset-top)) 14px 10px; align-items: center; justify-content: space-between; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+    .mobile-bottom-nav { display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 95; background: var(--bg-card); border-top: 1px solid var(--bdr-input); padding: 4px 6px calc(5px + env(safe-area-inset-bottom)); min-height: calc(56px + env(safe-area-inset-bottom)); align-items: center; justify-content: space-around; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+    .mob-tab { flex: 1; min-height: 44px; border: none; background: transparent; color: var(--txt-sub); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; font-weight: 600; padding: 4px 4px; cursor: pointer; transition: color 140ms ease, transform 120ms ease; }
+    .mob-tab:active { transform: scale(0.94); }
     .mob-tab.active { color: var(--pink); font-weight: 700; }
 
     @media (max-width: 1100px) {
@@ -468,11 +476,12 @@ export function renderWebDashboardHtml(
     }
     @media (max-width: 760px) {
       .mobile-topbar, .mobile-bottom-nav { display: flex; }
-      .toast { top: 62px; }
+      .toast { top: calc(62px + env(safe-area-inset-top)); }
       .left-sidebar { display: none; }
-      .app-layout { padding: 12px 12px 84px; }
-      .auth-page { padding: 14px 12px 24px; }
+      .app-layout { padding: 12px 12px calc(82px + env(safe-area-inset-bottom)); }
+      .auth-page { padding: calc(14px + env(safe-area-inset-top)) 12px calc(24px + env(safe-area-inset-bottom)); }
       .auth-card { padding: 22px 18px 18px; }
+      .input, .select:not(.composer-aud-select), .textarea { font-size: 16px; }
     }
     @media (max-width: 620px) {
       .prof-split-card { grid-template-columns: 1fr; }
@@ -554,7 +563,7 @@ export function renderWebDashboardHtml(
       .talks-shell { grid-template-columns: 270px minmax(0, 1fr); }
     }
     @media (max-width: 760px) {
-      .talks-shell { grid-template-columns: 1fr; height: calc(100vh - 142px); min-height: 440px; border-radius: 18px; }
+      .talks-shell { grid-template-columns: 1fr; height: calc(100vh - 142px); height: calc(100dvh - 138px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 360px; border-radius: 18px; }
       .talks-shell.mobile-chat-open .talks-list-pane { display: none; }
       .talks-shell:not(.mobile-chat-open) .talks-chat-pane { display: none; }
       .talks-back-btn { display: inline-flex; }
@@ -562,7 +571,7 @@ export function renderWebDashboardHtml(
       .talks-msg-row .talks-msg-tools { opacity: 1; }
       .talks-composer-wrap { padding: 8px 10px; }
       .talks-composer-bar { gap: 5px; }
-      .talks-icon-btn { width: 33px; height: 33px; }
+      .talks-icon-btn { width: 35px; height: 35px; }
     }
   </style>
 </head>
@@ -3820,6 +3829,27 @@ export function createFlareWebServer(
         return sendJson(res, 429, { error: 'Too many requests. Please wait a moment before trying again.' }, { 'retry-after': String(rateLimit.resetSec) });
       }
 
+      if (req.method === 'GET' && url === '/manifest.webmanifest') {
+        return sendJson(
+          res,
+          200,
+          {
+            name: 'Flare',
+            short_name: 'Flare',
+            description: 'Live social pods, spatial moments, and encrypted Talks nearby.',
+            start_url: '/',
+            display: 'standalone',
+            orientation: 'portrait',
+            background_color: '#F8F9FD',
+            theme_color: '#EC297B',
+            icons: [
+              { src: '/logo.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+              { src: '/logo.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+            ],
+          },
+          { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'public, max-age=3600' },
+        );
+      }
       if (req.method === 'GET' && (url === '/logo.png' || url === '/favicon.ico' || url === '/favicon.png' || url === '/assets/logo.png')) {
         if (OFFICIAL_LOGO_BUFFER) {
           const etag = '"flr_logo_v1"';

@@ -46,8 +46,8 @@ test('theme resolver and CSS variable serializer include Showdown and surface va
   assert.equal(cssVars['--flare-accent-showdown'], '#7E22CE');
 });
 
-test('unified icon render planner switches cleanly between Lucide stroke and Phosphor active weights', () => {
-  assert.equal(Object.keys(FLARE_ICON_REGISTRY).length, 28);
+test('unified icon render planner switches cleanly between Lucide stroke and Phosphor active weights', async () => {
+  assert.equal(Object.keys(FLARE_ICON_REGISTRY).length, 29);
 
   const inactivePlan = resolveFlareIconRenderPlan({ name: 'heartbeat-quorum', active: false });
   assert.equal(inactivePlan.library, 'lucide');
@@ -58,6 +58,16 @@ test('unified icon render planner switches cleanly between Lucide stroke and Pho
   assert.equal(activePlan.componentName, 'Heartbeat');
   assert.equal(activePlan.phosphorWeight, 'fill');
   assert.equal(activePlan.size, 20);
+
+  const { resolveTalksCustomIconTint, FLARE_TALKS_ICON_PATH } = await import('./index.js');
+  const inactiveTalks = resolveTalksCustomIconTint({ theme: 'day', active: false });
+  const activeTalks = resolveTalksCustomIconTint({ theme: 'day', active: true });
+  const primaryBtnTalks = resolveTalksCustomIconTint({ theme: 'day', onPrimaryButton: true });
+  assert.equal(inactiveTalks.assetPath, FLARE_TALKS_ICON_PATH);
+  assert.equal(inactiveTalks.renderMode, 'template-alpha-mask');
+  assert.equal(inactiveTalks.tintColor, '#64748B');
+  assert.equal(activeTalks.tintColor, '#EC297B');
+  assert.equal(primaryBtnTalks.tintColor, '#FFFFFF');
 });
 
 test('official FLARE brand logo SVG renders with precision flame path', async () => {

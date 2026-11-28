@@ -1,54 +1,70 @@
 /**
  * Flare Mobile Client Application Engine (React Native / Expo New Architecture)
- * Unified Multi-Platform Client Logic — 100% Feature Parity with Consumer Web:
- * - Brand Identity: Industry-grade geometric Flare Flame logo
- * - Design System: Light-first (Day mode default), Coral-to-Magenta palette, non-destructive theme toggle
- * - Zero Mock Data: Pure production multi-user registration, sessions, and live capsules
- * - Email Flexibility: Personal (@gmail.com) + Academic (.edu, .ac.bd) auto-detection
- * - Clean UX: Anti-paste keystroke kinematics, username '@' guard, input draft preservation
- * - Human Copy: Meta / X / Google standard microcopy (0 screaming snake case errors)
- * - Multimodal: Real 15s audio waveforms, vision camera proofs, binary haptics, CallKit alibi, App Clip & Dynamic Island
+ * Unified Multi-Platform Client Logic — 100% Feature & UI/UX Parity with Consumer Web:
+ * - Brand Identity: Industry-grade geometric Flare Flame logo + custom masked Talks PNG icon (assets/chat-icon.png)
+ * - Mobile Navigation Chrome: TopBar ([Search, Notifications]) + 5-Tab Bottom Bar ([Home, Talks, Live, Close, Profile])
+ * - Profile & Settings UX: 1x4 Horizontal Stats, Clean [Timeline | About] Tabs, Settings Screen & 2-Step Logout Modal
+ * - Structured Toast Cards: Non-oval 14dp rounded card with 62dp topbar clearance, status badge & dismiss button
+ * - Compact Single-Row Composer: 42dp input + single horizontal [Text, Voice, Camera | Post] bar
+ * - Enterprise Sovereign Talks: Circle & Knocks, AES-256-GCM envelope encryption, SHA-256 MAC, Receipts, Reactions, Reply, Edit, Unsend, Pin & Typing
  */
 
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import {
-  latLngToHexCell,
-  computeCampfireSeatPosition,
-  computeGoldenSplitBalance,
-  sealConstellationMemory,
-  openConstellationMemory,
-  computeBlindPairToken,
-  deriveEpochSlot,
-  createEphemeralPodPass,
-  verifyPodPassRedemption,
-  validateDualAttestation,
-  validateCpaBid,
   verifyKeystrokeKinematics,
-  DUNBAR_INNER_ORBIT_MAX,
-  DUNBAR_OUTER_ORBIT_MAX,
   type KeystrokeSample,
-  type ConstellationMemoryPayload,
 } from '@flare/shared';
 import {
   FLARE_BRAND_LOGO_PATH,
+  FLARE_OFFICIAL_LOGO_FILENAME,
+  FLARE_OFFICIAL_LOGO_PATH,
+  FLARE_TALKS_ICON_PATH,
   renderFlareBrandLogoSvg,
   resolveSemanticTheme,
-  type ThemeMode,
+  resolveTalksCustomIconTint,
   type FlareSemanticTheme,
+  type ThemeMode,
 } from '@flare/ui-tokens';
 import {
+  MOBILE_ALLOWED_REACTIONS,
+  MOBILE_KNOCK_MAX_INTRO_MESSAGES,
+  buildMobileToastCard,
+  computeMobileMessageMac,
+  openMobileTalkEnvelope,
+  resolveMobileProfileLayout,
+  resolveMobileShellChrome,
+  sealMobileTalkEnvelope,
+  type MobileLogoutConfirmationState,
+  type MobilePrimarySurface,
+  type MobileProfileLayoutSpec,
+  type MobileProfileSubTab,
+  type MobileTalkReactionCode,
+  type MobileToastCardState,
+} from './mobile-ui-ux.js';
+import {
+  MobileCallKitAlibiController,
+  MobileCoreHapticsController,
   MobileSkiaRadarController,
   MobileVisionCameraController,
-  MobileCoreHapticsController,
-  MobileCallKitAlibiController,
 } from './native-engine.js';
 import {
-  IosInstantAppClipController,
   IosDynamicIslandController,
+  IosInstantAppClipController,
   type DynamicIslandAttributes,
 } from './viral-targets.js';
 
-export { FLARE_BRAND_LOGO_PATH, renderFlareBrandLogoSvg, FLARE_OFFICIAL_LOGO_PATH, FLARE_OFFICIAL_LOGO_FILENAME } from '@flare/ui-tokens';
+export {
+  FLARE_BRAND_LOGO_PATH,
+  renderFlareBrandLogoSvg,
+  FLARE_OFFICIAL_LOGO_PATH,
+  FLARE_OFFICIAL_LOGO_FILENAME,
+  FLARE_TALKS_ICON_PATH,
+  resolveTalksCustomIconTint,
+};
+
+const MOBILE_TALKS_MASTER_KEY =
+  process.env['CONSTELLATION_KMS_MASTER_KEY'] ??
+  'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
 
 export interface MobileUserProfileDetails {
   readonly avatarDataUrl: string | null;
@@ -121,7 +137,14 @@ export interface MobileCapsule {
 export interface MobileNotificationItem {
   readonly notificationId: string;
   readonly recipientUserId: string;
-  readonly kind: 'mutual_spark' | 'pod_join' | 'open_door' | 'inner_circle' | 'music_sync' | 'dm_knock' | 'dm_accepted';
+  readonly kind:
+    | 'mutual_spark'
+    | 'pod_join'
+    | 'open_door'
+    | 'inner_circle'
+    | 'music_sync'
+    | 'dm_knock'
+    | 'dm_accepted';
   readonly title: string;
   readonly body: string;
   readonly isRead: boolean;
@@ -137,12 +160,21 @@ export interface MobileTalkMessage {
   readonly recipientUserId: string;
   readonly kind: 'TEXT' | 'VOICE' | 'PHOTO';
   readonly text: string;
+  readonly cipherPayloadB64: string | null;
+  readonly cipherIvHex: string | null;
+  readonly cipherTagHex: string | null;
+  readonly integrityHash: string;
+  readonly envelopeVerified: boolean;
+  readonly replyToMessageId: string | null;
+  readonly replyPreview: string | null;
+  readonly reactions: Readonly<Record<MobileTalkReactionCode, readonly string[]>>;
   readonly audioDataUrl: string | null;
   readonly audioDurationSec: number;
   readonly mediaDataUrl: string | null;
   readonly deliveryState: 'SENT' | 'DELIVERED' | 'READ';
   readonly isEdited: boolean;
   readonly isUnsent: boolean;
+  readonly isPinned: boolean;
   readonly createdAtUnixMs: number;
 }
 
@@ -151,17 +183,35 @@ export interface MobileTalkThread {
   readonly lowUserId: string;
   readonly highUserId: string;
   readonly initiatorUserId: string;
+  readonly blockedByUserId: string | null;
+  readonly pinnedMessageId: string | null;
   readonly status: 'CIRCLE_ACTIVE' | 'KNOCK_PENDING' | 'DECLINED' | 'BLOCKED';
   readonly knockCount: number;
   readonly lastSeq: number;
+  readonly updatedAtUnixMs: number;
   readonly messages: MobileTalkMessage[];
+}
+
+export interface MobileMemberSearchHit {
+  readonly userId: string;
+  readonly handle: string;
+  readonly displayName: string;
+  readonly cityLabel: string;
+  readonly campusDomain: string | null;
+  readonly headline: string;
+  readonly avatarDataUrl: string | null;
 }
 
 export class MobileAppClientEngine {
   private themeMode: ThemeMode;
   private currentUser: MobileUserAccount | null = null;
   private authToken: string | null = null;
-  private currentSurface: 'radar' | 'talks' | 'notifications' | 'pod' | 'sync' | 'showdown' | 'vault' | 'orbits' | 'cafes' | 'profile' = 'radar';
+  private currentSurface: MobilePrimarySurface = 'radar';
+  private profileSubTab: MobileProfileSubTab = 'posts';
+  private topSearchOpen = false;
+  private topSearchQuery = '';
+  private logoutConfirmOpen = false;
+  private activeToast: MobileToastCardState | null = null;
   private curiosityUnlocked = false;
   private campusFilterActive = false;
 
@@ -178,11 +228,14 @@ export class MobileAppClientEngine {
 
   // In-memory zero-mock stores for standalone mobile offline/local execution
   private registeredUsers = new Map<string, MobileUserAccount & { pwSalt: string; pwHash: string }>();
+  private usersById = new Map<string, MobileUserAccount>();
   private capsules: MobileCapsule[] = [];
   private podMembers = new Map<string, string[]>();
   private resonateBallots = new Set<string>();
   private notifications: MobileNotificationItem[] = [];
   private talkThreads = new Map<string, MobileTalkThread>();
+  private talkThreadsById = new Map<string, string>(); // threadId -> pairKey
+  private typingState = new Map<string, number>(); // `${threadId}:${userId}` -> expiresAtUnixMs
 
   // Integrated native controllers
   public readonly radarController: MobileSkiaRadarController;
@@ -202,7 +255,7 @@ export class MobileAppClientEngine {
     this.islandController = new IosDynamicIslandController();
   }
 
-  // ── THEME MANAGEMENT (Non-destructive, Light-First default) ──
+  // ── THEME MANAGEMENT (Non-destructive, Light-First default, Accessed in Profile -> Settings) ──
 
   public getTheme(): ThemeMode {
     return this.themeMode;
@@ -216,6 +269,169 @@ export class MobileAppClientEngine {
     this.themeMode = this.themeMode === 'day' ? 'night' : 'day';
     this.radarController.setThemeMode(this.themeMode);
     return this.themeMode;
+  }
+
+  // ── MOBILE NAVIGATION, TOPBAR SEARCH, PROFILE SETTINGS & TOAST CHROME ──
+
+  public navigate(surface: MobilePrimarySurface): MobilePrimarySurface {
+    this.currentSurface = surface;
+    this.topSearchOpen = false;
+    return this.currentSurface;
+  }
+
+  public getActiveSurface(): MobilePrimarySurface {
+    return this.currentSurface;
+  }
+
+  public openTopSearch(): void {
+    this.topSearchOpen = true;
+  }
+
+  public closeTopSearch(): void {
+    this.topSearchOpen = false;
+    this.topSearchQuery = '';
+  }
+
+  public searchMembers(query: string): readonly MobileMemberSearchHit[] {
+    this.topSearchOpen = true;
+    this.topSearchQuery = query;
+    const q = query.trim().replace(/^@+/, '').toLowerCase();
+    if (!q) return [];
+    const results: MobileMemberSearchHit[] = [];
+    for (const u of this.registeredUsers.values()) {
+      if (this.currentUser && u.userId === this.currentUser.userId) continue;
+      const hay = [
+        u.handle,
+        u.displayName,
+        u.cityLabel,
+        u.campusDomain ?? '',
+        u.profile.headline,
+        u.profile.workplace,
+        u.profile.education,
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (hay.includes(q)) {
+        results.push({
+          userId: u.userId,
+          handle: u.handle,
+          displayName: u.displayName,
+          cityLabel: u.cityLabel,
+          campusDomain: u.campusDomain,
+          headline:
+            u.profile.headline ||
+            (u.profile.jobTitle && u.profile.workplace
+              ? `${u.profile.jobTitle} at ${u.profile.workplace}`
+              : u.profile.workplace || u.profile.education || u.cityLabel),
+          avatarDataUrl: u.profile.avatarDataUrl,
+        });
+      }
+    }
+    return results.slice(0, 20);
+  }
+
+  public setProfileSubTab(subTab: MobileProfileSubTab): MobileProfileSubTab {
+    this.profileSubTab = subTab;
+    this.currentSurface = 'profile';
+    return this.profileSubTab;
+  }
+
+  public getShellChrome() {
+    const unreadNotifications = this.getNotifications().unreadCount;
+    const talksInbox = this.getTalksInbox('circle');
+    const knocksInbox = this.getTalksInbox('knocks');
+    return resolveMobileShellChrome({
+      theme: this.themeMode,
+      activeSurface: this.currentSurface,
+      searchOpen: this.topSearchOpen,
+      searchQuery: this.topSearchQuery,
+      unreadNotifications,
+      unreadTalks: talksInbox.unreadCount + knocksInbox.unreadCount,
+    });
+  }
+
+  public getProfileLayout(targetHandle?: string): MobileProfileLayoutSpec {
+    if (!this.currentUser) {
+      throw new Error('Sign in to view profiles.');
+    }
+    const clean = (targetHandle ?? this.currentUser.handle).trim().replace(/^@+/, '').toLowerCase();
+    const target = this.registeredUsers.get(clean);
+    if (!target) {
+      throw new Error('User profile not found.');
+    }
+    const isOwnProfile = target.userId === this.currentUser.userId;
+    const isMutualCircle =
+      !isOwnProfile &&
+      this.resonateBallots.has(`${this.currentUser.userId}->${target.userId}`) &&
+      this.resonateBallots.has(`${target.userId}->${this.currentUser.userId}`);
+
+    let circleCount = 0;
+    for (const candidate of this.registeredUsers.values()) {
+      if (candidate.userId === target.userId) continue;
+      if (
+        this.resonateBallots.has(`${target.userId}->${candidate.userId}`) &&
+        this.resonateBallots.has(`${candidate.userId}->${target.userId}`)
+      ) {
+        circleCount += 1;
+      }
+    }
+    const postsCount = this.capsules.filter((c) => c.authorUserId === target.userId).length;
+    const trustAura = Math.min(99, 85 + (target.campusDomain ? 7 : 0) + Math.min(7, postsCount));
+
+    return resolveMobileProfileLayout({
+      theme: this.themeMode,
+      isOwnProfile,
+      isMutualCircle,
+      activeSubTab: this.profileSubTab,
+      postsCount,
+      circleCount,
+      close15Count: Math.min(15, circleCount),
+      trustAura,
+    });
+  }
+
+  public showToast(message: string, isError = false, nowMs = Date.now()): MobileToastCardState {
+    this.activeToast = buildMobileToastCard(message, isError, this.themeMode, nowMs);
+    return this.activeToast;
+  }
+
+  public dismissToast(): void {
+    this.activeToast = null;
+  }
+
+  public getActiveToast(): MobileToastCardState | null {
+    return this.activeToast;
+  }
+
+  // ── 2-STEP LOGOUT CONFIRMATION MODAL (Prevents Accidental Instant Logout) ──
+
+  public requestLogout(): MobileLogoutConfirmationState {
+    if (!this.currentUser) {
+      throw new Error('You are already signed out.');
+    }
+    this.logoutConfirmOpen = true;
+    return this.getLogoutConfirmationState();
+  }
+
+  public cancelLogout(): MobileLogoutConfirmationState {
+    this.logoutConfirmOpen = false;
+    return this.getLogoutConfirmationState();
+  }
+
+  public confirmLogout(): void {
+    this.logoutConfirmOpen = false;
+    this.logout();
+  }
+
+  public getLogoutConfirmationState(): MobileLogoutConfirmationState {
+    const handle = this.currentUser?.handle ?? 'account';
+    return {
+      isOpen: this.logoutConfirmOpen,
+      title: 'Log out of Flare?',
+      message: `Are you sure you want to log out of @${handle} on this device? You can sign back in anytime.`,
+      cancelLabel: 'Cancel',
+      confirmLabel: 'Log Out',
+    };
   }
 
   // ── AUTHENTICATION & FORM DRAFT PRESERVATION ──
@@ -312,12 +528,22 @@ export class MobileAppClientEngine {
     };
 
     this.registeredUsers.set(handle, { ...user, pwSalt, pwHash });
+    this.usersById.set(userId, user);
     const token = `flr_mob_${randomBytes(20).toString('hex')}`;
     this.currentUser = user;
     this.authToken = token;
+    this.logoutConfirmOpen = false;
 
     // Reset draft on successful registration
-    this.authDraft = { displayName: '', handle: '', password: '', city: 'Dhaka', campusEmail: '', bio: '', over18: true };
+    this.authDraft = {
+      displayName: '',
+      handle: '',
+      password: '',
+      city: 'Dhaka',
+      campusEmail: '',
+      bio: '',
+      over18: true,
+    };
     return { token, user };
   }
 
@@ -339,6 +565,7 @@ export class MobileAppClientEngine {
     const token = `flr_mob_${randomBytes(20).toString('hex')}`;
     this.currentUser = stored;
     this.authToken = token;
+    this.logoutConfirmOpen = false;
     return { token, user: stored };
   }
 
@@ -346,6 +573,8 @@ export class MobileAppClientEngine {
     this.currentUser = null;
     this.authToken = null;
     this.curiosityUnlocked = false;
+    this.logoutConfirmOpen = false;
+    this.topSearchOpen = false;
   }
 
   public getCurrentUser(): MobileUserAccount | null {
@@ -354,11 +583,13 @@ export class MobileAppClientEngine {
 
   // ── SOVEREIGN USER PROFILE UPDATE & PUBLIC VISITING ──
 
-  public updateProfile(patch: Partial<MobileUserProfileDetails> & {
-    displayName?: string;
-    cityLabel?: string;
-    bioStatus?: string;
-  }): MobileUserAccount {
+  public updateProfile(
+    patch: Partial<MobileUserProfileDetails> & {
+      displayName?: string;
+      cityLabel?: string;
+      bioStatus?: string;
+    },
+  ): MobileUserAccount {
     if (!this.currentUser) {
       throw new Error('Sign in to update your profile.');
     }
@@ -384,24 +615,28 @@ export class MobileAppClientEngine {
     const curProf = this.currentUser.profile;
     const updatedProfile: MobileUserProfileDetails = {
       avatarDataUrl: patch.avatarDataUrl !== undefined ? patch.avatarDataUrl : curProf.avatarDataUrl,
-      coverPhotoDataUrl: patch.coverPhotoDataUrl !== undefined ? patch.coverPhotoDataUrl : curProf.coverPhotoDataUrl,
+      coverPhotoDataUrl:
+        patch.coverPhotoDataUrl !== undefined ? patch.coverPhotoDataUrl : curProf.coverPhotoDataUrl,
       headline: patch.headline !== undefined ? patch.headline.trim().slice(0, 120) : curProf.headline,
       bio: patch.bio !== undefined ? patch.bio.trim().slice(0, 600) : curProf.bio,
       gender: patch.gender !== undefined ? patch.gender : curProf.gender,
       pronouns: patch.pronouns !== undefined ? patch.pronouns.trim().slice(0, 32) : curProf.pronouns,
       birthday: patch.birthday !== undefined ? patch.birthday : curProf.birthday,
-      relationshipStatus: patch.relationshipStatus !== undefined ? patch.relationshipStatus : curProf.relationshipStatus,
+      relationshipStatus:
+        patch.relationshipStatus !== undefined ? patch.relationshipStatus : curProf.relationshipStatus,
       workplace: patch.workplace !== undefined ? patch.workplace.trim().slice(0, 100) : curProf.workplace,
       jobTitle: patch.jobTitle !== undefined ? patch.jobTitle.trim().slice(0, 100) : curProf.jobTitle,
       education: patch.education !== undefined ? patch.education.trim().slice(0, 120) : curProf.education,
-      highSchool: patch.highSchool !== undefined ? patch.highSchool.trim().slice(0, 120) : curProf.highSchool,
+      highSchool:
+        patch.highSchool !== undefined ? patch.highSchool.trim().slice(0, 120) : curProf.highSchool,
       hometown: patch.hometown !== undefined ? patch.hometown.trim().slice(0, 80) : curProf.hometown,
       website: nextWebsite.slice(0, 200),
       phone: patch.phone !== undefined ? patch.phone.trim().slice(0, 32) : curProf.phone,
       languages: patch.languages !== undefined ? patch.languages.trim().slice(0, 140) : curProf.languages,
       interests: patch.interests !== undefined ? patch.interests.trim().slice(0, 240) : curProf.interests,
       profileVisibility: patch.profileVisibility ?? curProf.profileVisibility,
-      showContactInfo: patch.showContactInfo !== undefined ? Boolean(patch.showContactInfo) : curProf.showContactInfo,
+      showContactInfo:
+        patch.showContactInfo !== undefined ? Boolean(patch.showContactInfo) : curProf.showContactInfo,
     };
 
     const updatedUser: MobileUserAccount = {
@@ -416,6 +651,7 @@ export class MobileAppClientEngine {
       pwSalt: stored.pwSalt,
       pwHash: stored.pwHash,
     });
+    this.usersById.set(updatedUser.userId, updatedUser);
     this.currentUser = updatedUser;
     return updatedUser;
   }
@@ -491,10 +727,16 @@ export class MobileAppClientEngine {
         throw new Error('Unusual typing pattern detected. Type naturally without pasting.');
       }
     }
-    if (input.modality === 'VOICE_WAVEFORM' && (!input.audioDataUrl || !input.audioDataUrl.startsWith('data:audio/'))) {
+    if (
+      input.modality === 'VOICE_WAVEFORM' &&
+      (!input.audioDataUrl || !input.audioDataUrl.startsWith('data:audio/'))
+    ) {
       throw new Error('Record a voice note before posting.');
     }
-    if (input.modality === 'DUAL_LIVE_LENS' && (!input.mediaDataUrl || !input.mediaDataUrl.startsWith('data:image/'))) {
+    if (
+      input.modality === 'DUAL_LIVE_LENS' &&
+      (!input.mediaDataUrl || !input.mediaDataUrl.startsWith('data:image/'))
+    ) {
       throw new Error('Capture a live camera photo before posting.');
     }
     if (input.modality === 'LIVE_KEYSTROKE' && input.topicText.trim().length < 4) {
@@ -541,7 +783,9 @@ export class MobileAppClientEngine {
 
   public castResonate(podId: string, targetUserId: string): { isMutualSpark: boolean } {
     if (!this.currentUser) throw new Error('Sign in to cast a spark.');
-    if (targetUserId === this.currentUser.userId) throw new Error('Select another pod member to spark with.');
+    if (targetUserId === this.currentUser.userId) {
+      throw new Error('Select another pod member to spark with.');
+    }
     this.resonateBallots.add(`${this.currentUser.userId}->${targetUserId}`);
     const isMutual = this.resonateBallots.has(`${targetUserId}->${this.currentUser.userId}`);
     if (isMutual) {
@@ -582,20 +826,42 @@ export class MobileAppClientEngine {
   public markNotificationsRead(notificationId?: string): { unreadCount: number } {
     if (!this.currentUser) return { unreadCount: 0 };
     this.notifications = this.notifications.map((n) =>
-      n.recipientUserId === this.currentUser!.userId && (!notificationId || n.notificationId === notificationId)
+      n.recipientUserId === this.currentUser!.userId &&
+      (!notificationId || n.notificationId === notificationId)
         ? { ...n, isRead: true }
         : n,
     );
     return { unreadCount: this.getNotifications().unreadCount };
   }
 
-  // ── ENTERPRISE DIRECT MESSAGING ("TALKS": CIRCLE & KNOCKS) ──
+  // ── ENTERPRISE DIRECT MESSAGING ("TALKS": CIRCLE & KNOCKS + AES-256-GCM) ──
+
+  private hydrateDecryptedMessage(msg: MobileTalkMessage): MobileTalkMessage {
+    if (msg.isUnsent) {
+      return { ...msg, text: '', envelopeVerified: true };
+    }
+    const opened = openMobileTalkEnvelope(
+      MOBILE_TALKS_MASTER_KEY,
+      msg.threadId,
+      msg.seq,
+      msg.cipherPayloadB64,
+      msg.cipherIvHex,
+      msg.cipherTagHex,
+      msg.text,
+    );
+    return {
+      ...msg,
+      text: opened.text,
+      envelopeVerified: opened.verified,
+    };
+  }
 
   public sendTalkMessage(input: {
     recipientHandle: string;
     clientMsgId?: string;
     kind?: 'TEXT' | 'VOICE' | 'PHOTO';
     text?: string;
+    replyToMessageId?: string | null;
     audioDataUrl?: string | null;
     audioDurationSec?: number;
     mediaDataUrl?: string | null;
@@ -604,7 +870,9 @@ export class MobileAppClientEngine {
     const cleanHandle = input.recipientHandle.trim().replace(/^@+/, '').toLowerCase();
     const target = this.registeredUsers.get(cleanHandle);
     if (!target) throw new Error('Member not found.');
-    if (target.userId === this.currentUser.userId) throw new Error('Choose another member to message.');
+    if (target.userId === this.currentUser.userId) {
+      throw new Error('Choose another member to message.');
+    }
 
     const [lowUserId, highUserId] =
       this.currentUser.userId < target.userId
@@ -616,27 +884,36 @@ export class MobileAppClientEngine {
       this.resonateBallots.has(`${target.userId}->${this.currentUser.userId}`);
 
     let thread = this.talkThreads.get(pairKey);
+    const isFirstKnock = !thread && !isMutual;
     if (!thread) {
+      const threadId = `tlk_mob_${randomBytes(6).toString('hex')}`;
       thread = {
-        threadId: `tlk_mob_${randomBytes(6).toString('hex')}`,
+        threadId,
         lowUserId,
         highUserId,
         initiatorUserId: this.currentUser.userId,
+        blockedByUserId: null,
+        pinnedMessageId: null,
         status: isMutual ? 'CIRCLE_ACTIVE' : 'KNOCK_PENDING',
         knockCount: 0,
         lastSeq: 0,
+        updatedAtUnixMs: Date.now(),
         messages: [],
       };
+      this.talkThreadsById.set(threadId, pairKey);
     }
 
     const clientMsgId = input.clientMsgId?.trim() || `cm_${randomBytes(6).toString('hex')}`;
     const dup = thread.messages.find(
       (m) => m.senderUserId === this.currentUser!.userId && m.clientMsgId === clientMsgId,
     );
-    if (dup) return dup;
+    if (dup) return this.hydrateDecryptedMessage(dup);
 
     if (thread.status === 'BLOCKED') {
       throw new Error('Messages cannot be sent in this blocked conversation.');
+    }
+    if (thread.status === 'DECLINED' && thread.initiatorUserId === this.currentUser.userId) {
+      throw new Error('This Knock request was declined.');
     }
 
     let nextStatus = thread.status;
@@ -645,18 +922,51 @@ export class MobileAppClientEngine {
       if (isMutual || thread.initiatorUserId !== this.currentUser.userId) {
         nextStatus = 'CIRCLE_ACTIVE';
       } else {
-        if (nextKnockCount >= 3) {
+        if (nextKnockCount >= MOBILE_KNOCK_MAX_INTRO_MESSAGES) {
           throw new Error('Wait for them to accept your Knock before sending more messages.');
         }
         nextKnockCount += 1;
       }
+    } else if (nextStatus === 'DECLINED' && thread.initiatorUserId !== this.currentUser.userId) {
+      nextStatus = 'CIRCLE_ACTIVE';
     }
 
     const kind = input.kind ?? 'TEXT';
     const cleanText = (input.text ?? '').trim();
     if (kind === 'TEXT' && !cleanText) throw new Error('Write a message before sending.');
+    if (kind === 'VOICE' && (!input.audioDataUrl || !input.audioDataUrl.startsWith('data:audio/'))) {
+      throw new Error('Record a voice note before sending.');
+    }
+    if (kind === 'PHOTO' && (!input.mediaDataUrl || !input.mediaDataUrl.startsWith('data:image/'))) {
+      throw new Error('Select a valid photo before sending.');
+    }
+
+    let replyPreview: string | null = null;
+    if (input.replyToMessageId) {
+      const parent = thread.messages.find((m) => m.messageId === input.replyToMessageId);
+      if (parent && !parent.isUnsent) {
+        const parentHydrated = this.hydrateDecryptedMessage(parent);
+        replyPreview =
+          parentHydrated.text.slice(0, 72) ||
+          (parentHydrated.kind === 'VOICE' ? 'Voice note' : 'Photo');
+      }
+    }
 
     const seq = thread.lastSeq + 1;
+    const sealed = cleanText
+      ? sealMobileTalkEnvelope(MOBILE_TALKS_MASTER_KEY, thread.threadId, seq, cleanText)
+      : { cipherPayloadB64: null, cipherIvHex: null, cipherTagHex: null };
+    const integrityHash = computeMobileMessageMac(
+      thread.threadId,
+      seq,
+      this.currentUser.userId,
+      kind,
+      cleanText,
+      Boolean(input.audioDataUrl),
+      Boolean(input.mediaDataUrl),
+    );
+    const now = Date.now();
+
     const msg: MobileTalkMessage = {
       messageId: `dm_mob_${randomBytes(6).toString('hex')}`,
       threadId: thread.threadId,
@@ -666,13 +976,22 @@ export class MobileAppClientEngine {
       recipientUserId: target.userId,
       kind,
       text: cleanText,
+      cipherPayloadB64: sealed.cipherPayloadB64,
+      cipherIvHex: sealed.cipherIvHex,
+      cipherTagHex: sealed.cipherTagHex,
+      integrityHash,
+      envelopeVerified: true,
+      replyToMessageId: input.replyToMessageId ?? null,
+      replyPreview,
+      reactions: { spark: [], heart: [], fire: [], agree: [] },
       audioDataUrl: input.audioDataUrl ?? null,
       audioDurationSec: input.audioDurationSec ?? 0,
       mediaDataUrl: input.mediaDataUrl ?? null,
       deliveryState: 'SENT',
       isEdited: false,
       isUnsent: false,
-      createdAtUnixMs: Date.now(),
+      isPinned: false,
+      createdAtUnixMs: now,
     };
 
     const updatedThread: MobileTalkThread = {
@@ -680,10 +999,294 @@ export class MobileAppClientEngine {
       status: nextStatus,
       knockCount: nextKnockCount,
       lastSeq: seq,
+      updatedAtUnixMs: now,
       messages: [...thread.messages, msg],
     };
     this.talkThreads.set(pairKey, updatedThread);
-    return msg;
+    this.typingState.delete(`${thread.threadId}:${this.currentUser.userId}`);
+
+    if (isFirstKnock) {
+      this.notifications.unshift({
+        notificationId: `ntf_${randomBytes(5).toString('hex')}`,
+        recipientUserId: target.userId,
+        kind: 'dm_knock',
+        title: `New Knock from ${this.currentUser.displayName}`,
+        body: `@${this.currentUser.handle} sent a polite Knock in Talks.`,
+        isRead: false,
+        createdAtUnixMs: now,
+      });
+    }
+
+    return this.hydrateDecryptedMessage(msg);
+  }
+
+  public getTalksInbox(folder: 'circle' | 'knocks' = 'circle'): {
+    readonly folder: 'circle' | 'knocks';
+    readonly unreadCount: number;
+    readonly threads: readonly MobileTalkThread[];
+  } {
+    if (!this.currentUser) {
+      return { folder, unreadCount: 0, threads: [] };
+    }
+    const uid = this.currentUser.userId;
+    const matched: MobileTalkThread[] = [];
+    let unreadCount = 0;
+
+    for (const t of this.talkThreads.values()) {
+      if (t.lowUserId !== uid && t.highUserId !== uid) continue;
+      if (t.status === 'DECLINED' || t.status === 'BLOCKED') continue;
+
+      const inKnocks = t.status === 'KNOCK_PENDING' && t.initiatorUserId !== uid;
+      const targetFolder = inKnocks ? 'knocks' : 'circle';
+      if (targetFolder !== folder) continue;
+
+      const unreadInThread = t.messages.filter(
+        (m) => m.recipientUserId === uid && m.deliveryState !== 'READ' && !m.isUnsent,
+      ).length;
+      unreadCount += unreadInThread;
+      matched.push({
+        ...t,
+        messages: t.messages.map((m) => this.hydrateDecryptedMessage(m)),
+      });
+    }
+
+    matched.sort((a, b) => b.updatedAtUnixMs - a.updatedAtUnixMs);
+    return { folder, unreadCount, threads: matched };
+  }
+
+  public acceptKnock(threadId: string): MobileTalkThread {
+    if (!this.currentUser) throw new Error('Sign in first.');
+    const pairKey = this.talkThreadsById.get(threadId);
+    const thread = pairKey ? this.talkThreads.get(pairKey) : undefined;
+    if (!thread) throw new Error('Conversation not found.');
+    if (thread.lowUserId !== this.currentUser.userId && thread.highUserId !== this.currentUser.userId) {
+      throw new Error('Access denied.');
+    }
+    const updated: MobileTalkThread = {
+      ...thread,
+      status: 'CIRCLE_ACTIVE',
+      updatedAtUnixMs: Date.now(),
+    };
+    this.talkThreads.set(pairKey!, updated);
+    this.notifications.unshift({
+      notificationId: `ntf_${randomBytes(5).toString('hex')}`,
+      recipientUserId: thread.initiatorUserId,
+      kind: 'dm_accepted',
+      title: `${this.currentUser.displayName} accepted your Knock`,
+      body: `Your conversation with @${this.currentUser.handle} is now in Circle.`,
+      isRead: false,
+      createdAtUnixMs: Date.now(),
+    });
+    return updated;
+  }
+
+  public declineKnock(threadId: string): MobileTalkThread {
+    if (!this.currentUser) throw new Error('Sign in first.');
+    const pairKey = this.talkThreadsById.get(threadId);
+    const thread = pairKey ? this.talkThreads.get(pairKey) : undefined;
+    if (!thread) throw new Error('Conversation not found.');
+    const updated: MobileTalkThread = {
+      ...thread,
+      status: 'DECLINED',
+      updatedAtUnixMs: Date.now(),
+    };
+    this.talkThreads.set(pairKey!, updated);
+    return updated;
+  }
+
+  public blockTalkPeer(peerHandle: string): void {
+    if (!this.currentUser) throw new Error('Sign in first.');
+    const target = this.registeredUsers.get(peerHandle.trim().replace(/^@+/, '').toLowerCase());
+    if (!target) throw new Error('Member not found.');
+    const [lowUserId, highUserId] =
+      this.currentUser.userId < target.userId
+        ? [this.currentUser.userId, target.userId]
+        : [target.userId, this.currentUser.userId];
+    const pairKey = `${lowUserId}:${highUserId}`;
+    const existing = this.talkThreads.get(pairKey);
+    const threadId = existing?.threadId ?? `tlk_mob_${randomBytes(6).toString('hex')}`;
+    this.talkThreadsById.set(threadId, pairKey);
+    this.talkThreads.set(pairKey, {
+      threadId,
+      lowUserId,
+      highUserId,
+      initiatorUserId: existing?.initiatorUserId ?? this.currentUser.userId,
+      blockedByUserId: this.currentUser.userId,
+      pinnedMessageId: existing?.pinnedMessageId ?? null,
+      status: 'BLOCKED',
+      knockCount: existing?.knockCount ?? 0,
+      lastSeq: existing?.lastSeq ?? 0,
+      updatedAtUnixMs: Date.now(),
+      messages: existing?.messages ?? [],
+    });
+  }
+
+  public unblockTalkPeer(peerHandle: string): void {
+    if (!this.currentUser) throw new Error('Sign in first.');
+    const target = this.registeredUsers.get(peerHandle.trim().replace(/^@+/, '').toLowerCase());
+    if (!target) throw new Error('Member not found.');
+    const [lowUserId, highUserId] =
+      this.currentUser.userId < target.userId
+        ? [this.currentUser.userId, target.userId]
+        : [target.userId, this.currentUser.userId];
+    const pairKey = `${lowUserId}:${highUserId}`;
+    const existing = this.talkThreads.get(pairKey);
+    if (existing && existing.blockedByUserId === this.currentUser.userId) {
+      this.talkThreads.set(pairKey, {
+        ...existing,
+        blockedByUserId: null,
+        status: 'CIRCLE_ACTIVE',
+        updatedAtUnixMs: Date.now(),
+      });
+    }
+  }
+
+  public reactToTalkMessage(
+    threadId: string,
+    messageId: string,
+    reaction: MobileTalkReactionCode,
+  ): MobileTalkMessage {
+    if (!this.currentUser) throw new Error('Sign in first.');
+    if (!MOBILE_ALLOWED_REACTIONS.has(reaction)) {
+      throw new Error('Unsupported reaction.');
+    }
+    const pairKey = this.talkThreadsById.get(threadId);
+    const thread = pairKey ? this.talkThreads.get(pairKey) : undefined;
+    if (!thread) throw new Error('Conversation not found.');
+
+    let updatedMsg: MobileTalkMessage | null = null;
+    const uid = this.currentUser.userId;
+    const nextMessages = thread.messages.map((m) => {
+      if (m.messageId !== messageId) return m;
+      const curList = m.reactions[reaction] ?? [];
+      const nextList = curList.includes(uid)
+        ? curList.filter((id) => id !== uid)
+        : [...curList, uid];
+      updatedMsg = {
+        ...m,
+        reactions: { ...m.reactions, [reaction]: nextList },
+      };
+      return updatedMsg;
+    });
+    if (!updatedMsg) throw new Error('Message not found.');
+    this.talkThreads.set(pairKey!, { ...thread, messages: nextMessages });
+    return this.hydrateDecryptedMessage(updatedMsg);
+  }
+
+  public editTalkMessage(threadId: string, messageId: string, newText: string): MobileTalkMessage {
+    if (!this.currentUser) throw new Error('Sign in first.');
+    const clean = newText.trim();
+    if (!clean) throw new Error('Edited message cannot be empty.');
+    const pairKey = this.talkThreadsById.get(threadId);
+    const thread = pairKey ? this.talkThreads.get(pairKey) : undefined;
+    if (!thread) throw new Error('Conversation not found.');
+
+    let updatedMsg: MobileTalkMessage | null = null;
+    const nextMessages = thread.messages.map((m) => {
+      if (m.messageId !== messageId) return m;
+      if (m.senderUserId !== this.currentUser!.userId) {
+        throw new Error('You can only edit your own messages.');
+      }
+      if (m.isUnsent) {
+        throw new Error('Unsent messages cannot be edited.');
+      }
+      const sealed = sealMobileTalkEnvelope(MOBILE_TALKS_MASTER_KEY, thread.threadId, m.seq, clean);
+      const integrityHash = computeMobileMessageMac(
+        thread.threadId,
+        m.seq,
+        m.senderUserId,
+        m.kind,
+        clean,
+        Boolean(m.audioDataUrl),
+        Boolean(m.mediaDataUrl),
+      );
+      updatedMsg = {
+        ...m,
+        text: clean,
+        cipherPayloadB64: sealed.cipherPayloadB64,
+        cipherIvHex: sealed.cipherIvHex,
+        cipherTagHex: sealed.cipherTagHex,
+        integrityHash,
+        isEdited: true,
+      };
+      return updatedMsg;
+    });
+    if (!updatedMsg) throw new Error('Message not found.');
+    this.talkThreads.set(pairKey!, { ...thread, messages: nextMessages });
+    return this.hydrateDecryptedMessage(updatedMsg);
+  }
+
+  public unsendTalkMessage(threadId: string, messageId: string): MobileTalkMessage {
+    if (!this.currentUser) throw new Error('Sign in first.');
+    const pairKey = this.talkThreadsById.get(threadId);
+    const thread = pairKey ? this.talkThreads.get(pairKey) : undefined;
+    if (!thread) throw new Error('Conversation not found.');
+
+    let updatedMsg: MobileTalkMessage | null = null;
+    const nextMessages = thread.messages.map((m) => {
+      if (m.messageId !== messageId) return m;
+      if (m.senderUserId !== this.currentUser!.userId) {
+        throw new Error('You can only unsend your own messages.');
+      }
+      updatedMsg = {
+        ...m,
+        text: '',
+        cipherPayloadB64: null,
+        cipherIvHex: null,
+        cipherTagHex: null,
+        audioDataUrl: null,
+        mediaDataUrl: null,
+        isUnsent: true,
+        isPinned: false,
+      };
+      return updatedMsg;
+    });
+    if (!updatedMsg) throw new Error('Message not found.');
+    this.talkThreads.set(pairKey!, {
+      ...thread,
+      pinnedMessageId: thread.pinnedMessageId === messageId ? null : thread.pinnedMessageId,
+      messages: nextMessages,
+    });
+    return updatedMsg;
+  }
+
+  public pinTalkMessage(threadId: string, messageId: string | null): MobileTalkThread {
+    if (!this.currentUser) throw new Error('Sign in first.');
+    const pairKey = this.talkThreadsById.get(threadId);
+    const thread = pairKey ? this.talkThreads.get(pairKey) : undefined;
+    if (!thread) throw new Error('Conversation not found.');
+    const nextMessages = thread.messages.map((m) => ({
+      ...m,
+      isPinned: messageId !== null && m.messageId === messageId,
+    }));
+    const updated: MobileTalkThread = {
+      ...thread,
+      pinnedMessageId: messageId,
+      messages: nextMessages,
+    };
+    this.talkThreads.set(pairKey!, updated);
+    return updated;
+  }
+
+  public setTalkTyping(threadId: string, isTyping: boolean, nowMs = Date.now()): void {
+    if (!this.currentUser) return;
+    const key = `${threadId}:${this.currentUser.userId}`;
+    if (isTyping) {
+      this.typingState.set(key, nowMs + 8_000);
+    } else {
+      this.typingState.delete(key);
+    }
+  }
+
+  public isPeerTypingInThread(threadId: string, nowMs = Date.now()): boolean {
+    if (!this.currentUser) return false;
+    const pairKey = this.talkThreadsById.get(threadId);
+    const thread = pairKey ? this.talkThreads.get(pairKey) : undefined;
+    if (!thread) return false;
+    const peerId =
+      thread.lowUserId === this.currentUser.userId ? thread.highUserId : thread.lowUserId;
+    const exp = this.typingState.get(`${threadId}:${peerId}`) ?? 0;
+    return exp > nowMs;
   }
 
   public markTalkThreadDeliveredAndRead(peerHandle: string, markRead = true): MobileTalkThread | null {
@@ -707,7 +1310,10 @@ export class MobileAppClientEngine {
       ),
     };
     this.talkThreads.set(pairKey, updated);
-    return updated;
+    return {
+      ...updated,
+      messages: updated.messages.map((m) => this.hydrateDecryptedMessage(m)),
+    };
   }
 
   // ── DYNAMIC ISLAND & APP CLIP INTEGRATION ──

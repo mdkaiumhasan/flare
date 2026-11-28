@@ -306,10 +306,94 @@ test('11.4 apps/mobile: Unified Client Engine (Flame Logo, Day-First Theme, Gmai
 
   // Recipient logs in: acknowledges Delivered, then Read, and replies (auto-promoting Knock to Circle!)
   app.login('nabila_mob', 'password789');
+  const knocksBeforeAccept = app.getTalksInbox('knocks');
+  assert.equal(knocksBeforeAccept.threads.length, 1);
+  assert.equal(knocksBeforeAccept.unreadCount, 3);
+
   const afterDeliv = app.markTalkThreadDeliveredAndRead('kaium', false);
   assert.equal(afterDeliv?.messages[0]?.deliveryState, 'DELIVERED');
   const afterRead = app.markTalkThreadDeliveredAndRead('kaium', true);
   assert.equal(afterRead?.messages[0]?.deliveryState, 'READ');
-  const replyMsg = app.sendTalkMessage({ recipientHandle: 'kaium', text: 'Accepted! Happy to talk.' });
+  const replyMsg = app.sendTalkMessage({
+    recipientHandle: 'kaium',
+    text: 'Accepted! Happy to talk.',
+    replyToMessageId: dm1.messageId,
+  });
   assert.equal(replyMsg.seq, 4);
+  assert.ok(replyMsg.cipherPayloadB64 && replyMsg.cipherPayloadB64.length > 0);
+  assert.equal(replyMsg.envelopeVerified, true);
+  assert.ok(replyMsg.replyPreview?.includes('sending a polite Knock'));
+
+  // Reactions, Edit, Pin, Typing & Unsend parity
+  const reacted = app.reactToTalkMessage(replyMsg.threadId, replyMsg.messageId, 'spark');
+  assert.equal(reacted.reactions.spark.length, 1);
+  const edited = app.editTalkMessage(replyMsg.threadId, replyMsg.messageId, 'Accepted! Excited to chat.');
+  assert.equal(edited.isEdited, true);
+  assert.equal(edited.text, 'Accepted! Excited to chat.');
+  const pinnedThread = app.pinTalkMessage(replyMsg.threadId, replyMsg.messageId);
+  assert.equal(pinnedThread.pinnedMessageId, replyMsg.messageId);
+
+  app.setTalkTyping(replyMsg.threadId, true, 10_000);
+  app.login('kaium', 'password123');
+  assert.equal(app.isPeerTypingInThread(replyMsg.threadId, 12_000), true);
+  assert.equal(app.isPeerTypingInThread(replyMsg.threadId, 20_000), false);
+
+  // 11. Mobile UI/UX Chrome Parity: Non-duplicated TopBar/BottomBar, Custom Talks Icon Tint, 1x4 Profile Stats, Settings & 2-Step Logout, Structured Toast Card
+  const homeChrome = app.getShellChrome();
+  assert.deepEqual(
+    homeChrome.topBar.rightActions.map((a) => a.id),
+    ['search', 'notifications'],
+  );
+  assert.equal(homeChrome.bottomTabBar.tabCount, 5);
+  assert.deepEqual(
+    homeChrome.bottomTabBar.tabs.map((t) => t.label),
+    ['Home', 'Talks', 'Live', 'Close', 'Profile'],
+  );
+  // Inactive Talks tab uses slate tint on template-alpha-mask; switching to Talks turns it active magenta!
+  assert.equal(homeChrome.bottomTabBar.tabs[1].customMaskedAsset?.renderMode, 'template-alpha-mask');
+  assert.equal(homeChrome.bottomTabBar.tabs[1].customMaskedAsset?.tintColor, '#94A3B8'); // night mode inactive
+  app.toggleTheme(); // switch back to day mode
+  app.navigate('talks');
+  const talksChrome = app.getShellChrome();
+  assert.equal(talksChrome.bottomTabBar.tabs[1].isActive, true);
+  assert.equal(talksChrome.bottomTabBar.tabs[1].customMaskedAsset?.tintColor, '#EC297B');
+  // Compact single-row mobile composer spec
+  assert.equal(talksChrome.composer.inputHeightDp, 42);
+  assert.equal(talksChrome.composer.actionRowWrap, 'nowrap');
+
+  // Global Topbar Member Search
+  const hits = app.searchMembers('nabila');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0]?.handle, 'nabila_mob');
+  app.closeTopSearch();
+
+  // Profile 1x4 Horizontal Stats, No Duplicate Edit/Settings in Segmented Tabs, Dedicated Settings & 2-Step Logout Modal
+  app.setProfileSubTab('settings');
+  const profLayout = app.getProfileLayout();
+  assert.equal(profLayout.statsGridColumns, 4);
+  assert.deepEqual(
+    profLayout.contentSegmentTabs.map((t) => t.label),
+    ['Timeline', 'About'],
+  );
+  assert.equal(profLayout.settingsSection.visible, true);
+
+  const modalState = app.requestLogout();
+  assert.equal(modalState.isOpen, true);
+  assert.ok(app.getCurrentUser() !== null); // NOT logged out until confirmed!
+  app.cancelLogout();
+  assert.equal(app.getLogoutConfirmationState().isOpen, false);
+  assert.ok(app.getCurrentUser() !== null);
+
+  // Structured Non-Oval Toast Card (14dp rounded rectangle, 62dp offset below topbar, dismissible)
+  const errToast = app.showToast('Could not connect. Check your internet connection and try again.', true);
+  assert.equal(errToast.shape, 'rounded-card');
+  assert.equal(errToast.borderRadiusDp, 14);
+  assert.equal(errToast.topOffsetDp, 62);
+  assert.equal(errToast.dismissible, true);
+  app.dismissToast();
+  assert.equal(app.getActiveToast(), null);
+
+  app.requestLogout();
+  app.confirmLogout();
+  assert.equal(app.getCurrentUser(), null);
 });

@@ -1,5 +1,7 @@
 export const FLARE_OFFICIAL_LOGO_PATH = 'assets/logo.png';
 export const FLARE_OFFICIAL_LOGO_FILENAME = 'Gradient Flame F Logo Emblem.png';
+export const FLARE_TALKS_ICON_PATH = 'assets/chat-icon.png';
+export const FLARE_TALKS_ICON_WEB_URL = '/chat-icon.png?v=2';
 
 export type IconLibrarySource = 'lucide' | 'phosphor';
 export type OpticalIconSize = 14 | 16 | 18 | 20 | 24 | 28;
@@ -42,7 +44,8 @@ export type FlareIconName =
   | 'oracle-terminal'
   | 'nuclear-two-key'
   | 'merkle-audit'
-  | 'kill-switch';
+  | 'kill-switch'
+  | 'talks-chat';
 
 export const FLARE_ICON_REGISTRY: Readonly<Record<FlareIconName, EnterpriseIconDescriptor>> = {
   'flare-emit': {
@@ -269,6 +272,14 @@ export const FLARE_ICON_REGISTRY: Readonly<Record<FlareIconName, EnterpriseIconD
     activeWeight: 'bold',
     description: 'SRE regional or feature-level emergency circuit breaker',
   },
+  'talks-chat': {
+    semanticId: 'talks-chat',
+    lucideComponent: 'MessageCircle',
+    phosphorComponent: 'ChatCircleText',
+    defaultStrokeWidth: 1.75,
+    activeWeight: 'fill',
+    description: 'Sovereign Talks direct messaging inbox and encrypted chat bubble',
+  },
 };
 
 export function getEnterpriseIconSpec(name: FlareIconName): EnterpriseIconDescriptor {
@@ -301,6 +312,41 @@ export interface ResolvedIconRenderPlan {
   readonly strokeWidth: 1.5 | 1.75 | 2.0;
   readonly phosphorWeight: PhosphorWeight;
   readonly ariaLabel: string;
+}
+
+export interface TalksCustomIconTintPlan {
+  readonly assetPath: string;
+  readonly webMaskUrl: string;
+  readonly renderMode: 'template-alpha-mask';
+  readonly tintColor: string;
+  readonly sizeDp: OpticalIconSize;
+}
+
+/**
+ * Resolves dynamic template-alpha tinting for the custom Talks PNG asset (massage_icon.png)
+ * across React Native (<Image style={{ tintColor }} />) and Web (CSS mask-image + currentColor).
+ */
+export function resolveTalksCustomIconTint(options: {
+  readonly theme: 'day' | 'night';
+  readonly active?: boolean;
+  readonly onPrimaryButton?: boolean;
+  readonly size?: OpticalIconSize;
+}): TalksCustomIconTintPlan {
+  let tintColor: string;
+  if (options.onPrimaryButton) {
+    tintColor = '#FFFFFF';
+  } else if (options.active) {
+    tintColor = options.theme === 'night' ? '#F02E7A' : '#EC297B';
+  } else {
+    tintColor = options.theme === 'night' ? '#94A3B8' : '#64748B';
+  }
+  return {
+    assetPath: FLARE_TALKS_ICON_PATH,
+    webMaskUrl: FLARE_TALKS_ICON_WEB_URL,
+    renderMode: 'template-alpha-mask',
+    tintColor,
+    sizeDp: options.size ?? 18,
+  };
 }
 
 /**
