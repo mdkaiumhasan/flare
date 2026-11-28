@@ -10,12 +10,11 @@
  */
 
 import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  createHmac,
-  randomBytes,
-} from 'node:crypto';
+  encryptTalkPayload,
+  decryptTalkPayload,
+  computeSha256Hex,
+  generateRandomHex,
+} from './crypto-bridge.js';
 import {
   resolveSemanticTheme,
   resolveTalksCustomIconTint,
@@ -269,7 +268,7 @@ export function buildMobileToastCard(
 ): MobileToastCardState {
   const semantic = resolveSemanticTheme(theme, 'consumer');
   return {
-    id: `toast_${randomBytes(4).toString('hex')}`,
+    id: `toast_${generateRandomHex(4)}`,
     shape: 'rounded-card',
     borderRadiusDp: 14,
     minWidthDp: 300,
@@ -358,18 +357,7 @@ export function sealMobileTalkEnvelope(
   readonly cipherIvHex: string;
   readonly cipherTagHex: string;
 } {
-  const key = createHmac('sha256', Buffer.from(masterKeyHex, 'utf8'))
-    .update(`flare:talks:v1:${threadId}`, 'utf8')
-    .digest();
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(Buffer.from(`${threadId}:${seq}`, 'utf8'));
-  const enc = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-  return {
-    cipherPayloadB64: enc.toString('base64'),
-    cipherIvHex: iv.toString('hex'),
-    cipherTagHex: cipher.getAuthTag().toString('hex'),
-  };
+  return encryptTalkPayload(masterKeyHex, threadId, seq, plaintext);
 }
 
 export function openMobileTalkEnvelope(
@@ -381,24 +369,7 @@ export function openMobileTalkEnvelope(
   cipherTagHex: string | null,
   fallback = '',
 ): { readonly text: string; readonly verified: boolean } {
-  if (!cipherPayloadB64 || !cipherIvHex || !cipherTagHex) {
-    return { text: fallback, verified: true };
-  }
-  try {
-    const key = createHmac('sha256', Buffer.from(masterKeyHex, 'utf8'))
-      .update(`flare:talks:v1:${threadId}`, 'utf8')
-      .digest();
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(cipherIvHex, 'hex'));
-    decipher.setAAD(Buffer.from(`${threadId}:${seq}`, 'utf8'));
-    decipher.setAuthTag(Buffer.from(cipherTagHex, 'hex'));
-    const dec = Buffer.concat([
-      decipher.update(Buffer.from(cipherPayloadB64, 'base64')),
-      decipher.final(),
-    ]);
-    return { text: dec.toString('utf8'), verified: true };
-  } catch {
-    return { text: fallback, verified: false };
-  }
+  return decryptTalkPayload(masterKeyHex, threadId, seq, cipherPayloadB64, cipherIvHex, cipherTagHex, fallback);
 }
 
 export function computeMobileMessageMac(
@@ -410,10 +381,7 @@ export function computeMobileMessageMac(
   hasAudio: boolean,
   hasMedia: boolean,
 ): string {
-  return createHash('sha256')
-    .update(
-      `${threadId}|${seq}|${senderUserId}|${kind}|${bodyText}|${hasAudio ? 1 : 0}|${hasMedia ? 1 : 0}`,
-      'utf8',
-    )
-    .digest('hex');
+  return computeSha256Hex(
+    `${threadId}|${seq}|${senderUserId}|${kind}|${bodyText}|${hasAudio ? 1 : 0}|${hasMedia ? 1 : 0}`,
+  );
 }

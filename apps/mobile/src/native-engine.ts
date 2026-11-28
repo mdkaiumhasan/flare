@@ -9,8 +9,11 @@
  * - CallKit Alibi incoming rescue emergency call cryptographic verifier & persona router
  */
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import { performance } from 'node:perf_hooks';
+import {
+  computeHmacSha256Hex,
+  timingSafeCompare,
+  getHighResolutionTimeMs,
+} from './crypto-bridge.js';
 import { AlibiPersona, type AlibiPersonaCode } from '@flare/proto';
 import {
   resolveSemanticTheme,
@@ -63,14 +66,14 @@ export class MobileSkiaRadarController {
   }
 
   public updatePosition(lat: number, lng: number): MobileRadarState {
-    const t0 = performance.now();
+    const t0 = getHighResolutionTimeMs();
     const fuzzed = fuzzCoordinates(lat, lng, 120);
     this.currentLat = fuzzed.fuzzedLat;
     this.currentLng = fuzzed.fuzzedLng;
     const cell = latLngToHexCell(this.currentLat, this.currentLng, 9);
     const ring = hexKRing(cell, 1);
     const shaderTheme = resolveSemanticTheme(this.themeMode, 'consumer');
-    const measuredRenderPrepMs = Math.round((performance.now() - t0) * 1000) / 1000;
+    const measuredRenderPrepMs = Math.round((getHighResolutionTimeMs() - t0) * 1000) / 1000;
     return {
       currentCell: cell,
       ringCellCount: ring.length,
@@ -115,12 +118,10 @@ export class MobileVisionCameraController {
 
     let enclaveShieldToken: string | undefined;
     if (passesCoreMlShield && enclaveSecretHex && /^[0-9a-fA-F]{64,}$/.test(enclaveSecretHex)) {
-      enclaveShieldToken = createHmac('sha256', Buffer.from(enclaveSecretHex, 'hex'))
-        .update(
-          `nsfw-shield:v1:${userId}:${frameSha256}:${modelVersion}:${coreMlScore.toFixed(4)}:${inferenceLatencyMs.toFixed(2)}:${captureTimestampMs}`,
-          'utf8',
-        )
-        .digest('hex');
+      enclaveShieldToken = computeHmacSha256Hex(
+        enclaveSecretHex,
+        `nsfw-shield:v1:${userId}:${frameSha256}:${modelVersion}:${coreMlScore.toFixed(4)}:${inferenceLatencyMs.toFixed(2)}:${captureTimestampMs}`,
+      );
     }
 
     return {
@@ -236,9 +237,10 @@ export class MobileCallKitAlibiController {
     expiresAtUnixMs: number,
     delaySeconds = 10,
   ): string {
-    return createHmac('sha256', Buffer.from(signingSecretHex, 'hex'))
-      .update(`alibi-callkit:v1:${callUuid}:${userId}:${persona}:${delaySeconds}:${expiresAtUnixMs}`, 'utf8')
-      .digest('hex');
+    return computeHmacSha256Hex(
+      signingSecretHex,
+      `alibi-callkit:v1:${callUuid}:${userId}:${persona}:${delaySeconds}:${expiresAtUnixMs}`,
+    );
   }
 
   public verifyAndBuildIncomingCall(params: {
@@ -266,9 +268,7 @@ export class MobileCallKitAlibiController {
       expiresAt,
       delaySec,
     );
-    const a = Buffer.from(params.signatureHex.toLowerCase(), 'hex');
-    const b = Buffer.from(expected, 'hex');
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    if (!timingSafeCompare(params.signatureHex.toLowerCase(), expected.toLowerCase())) {
       throw new Error('INVALID_OR_EXPIRED_ALIBI_CALLKIT_TOKEN');
     }
 

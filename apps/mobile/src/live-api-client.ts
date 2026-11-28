@@ -6,7 +6,7 @@
  * - Human-Readable Network Error Firewall (Zero raw TypeError / fetch stack traces shown to mobile users)
  */
 
-import { randomBytes } from 'node:crypto';
+import { generateRandomHex } from './crypto-bridge.js';
 import type { ThemeMode } from '@flare/ui-tokens';
 import type { MobilePrimarySurface, MobileTalkReactionCode } from './mobile-ui-ux.js';
 
@@ -123,7 +123,7 @@ export class FlareMobileLiveApiClient {
   private readonly storage: MobileTokenStorageAdapter;
   private readonly timeoutMs: number;
   private authToken: string | null = null;
-  private readonly deviceInstallId = `dev_${randomBytes(8).toString('hex')}`;
+  private readonly deviceInstallId = `dev_${generateRandomHex(8)}`;
 
   constructor(options: {
     readonly platform: MobileOsPlatform;
@@ -352,7 +352,7 @@ export class FlareMobileLiveApiClient {
     audioDurationSec?: number;
     mediaDataUrl?: string | null;
   }) {
-    const clientMsgId = input.clientMsgId ?? `mob_${randomBytes(8).toString('hex')}`;
+    const clientMsgId = input.clientMsgId ?? `mob_${generateRandomHex(8)}`;
     const peerHandleOrUserId = input.peerHandleOrUserId ?? input.recipientHandle;
     return this.request<{
       threadId: string;

@@ -1,6 +1,6 @@
 /**
  * Flare Mobile Client Application Engine (React Native / Expo New Architecture)
- * Unified Multi-Platform Client Logic — 100% Feature & UI/UX Parity with Consumer Web:
+ * Unified Multi-Platform Client Logic â€” 100% Feature & UI/UX Parity with Consumer Web:
  * - Brand Identity: Industry-grade geometric Flare Flame logo + custom masked Talks PNG icon (assets/chat-icon.png)
  * - Mobile Navigation Chrome: TopBar ([Search, Notifications]) + 5-Tab Bottom Bar ([Home, Talks, Live, Close, Profile])
  * - Profile & Settings UX: 1x4 Horizontal Stats, Clean [Timeline | About] Tabs, Settings Screen & 2-Step Logout Modal
@@ -9,7 +9,12 @@
  * - Enterprise Sovereign Talks: Circle & Knocks, AES-256-GCM envelope encryption, SHA-256 MAC, Receipts, Reactions, Reply, Edit, Unsend, Pin & Typing
  */
 
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import {
+  generateRandomHex,
+  generateRandomUuid,
+  deriveKeyHex,
+  timingSafeCompare,
+} from './crypto-bridge.js';
 import {
   verifyKeystrokeKinematics,
   type KeystrokeSample,
@@ -255,7 +260,7 @@ export class MobileAppClientEngine {
     this.islandController = new IosDynamicIslandController();
   }
 
-  // ── THEME MANAGEMENT (Non-destructive, Light-First default, Accessed in Profile -> Settings) ──
+  // â”€â”€ THEME MANAGEMENT (Non-destructive, Light-First default, Accessed in Profile -> Settings) â”€â”€
 
   public getTheme(): ThemeMode {
     return this.themeMode;
@@ -271,7 +276,7 @@ export class MobileAppClientEngine {
     return this.themeMode;
   }
 
-  // ── MOBILE NAVIGATION, TOPBAR SEARCH, PROFILE SETTINGS & TOAST CHROME ──
+  // â”€â”€ MOBILE NAVIGATION, TOPBAR SEARCH, PROFILE SETTINGS & TOAST CHROME â”€â”€
 
   public navigate(surface: MobilePrimarySurface): MobilePrimarySurface {
     this.currentSurface = surface;
@@ -403,7 +408,7 @@ export class MobileAppClientEngine {
     return this.activeToast;
   }
 
-  // ── 2-STEP LOGOUT CONFIRMATION MODAL (Prevents Accidental Instant Logout) ──
+  // â”€â”€ 2-STEP LOGOUT CONFIRMATION MODAL (Prevents Accidental Instant Logout) â”€â”€
 
   public requestLogout(): MobileLogoutConfirmationState {
     if (!this.currentUser) {
@@ -434,7 +439,7 @@ export class MobileAppClientEngine {
     };
   }
 
-  // ── AUTHENTICATION & FORM DRAFT PRESERVATION ──
+  // â”€â”€ AUTHENTICATION & FORM DRAFT PRESERVATION â”€â”€
 
   public updateDraft(field: keyof MobileAuthDraft, value: string | boolean): void {
     if (field === 'over18') {
@@ -462,10 +467,10 @@ export class MobileAppClientEngine {
     const handle = rawHandle.toLowerCase();
     const displayName = input.displayName.trim();
     if (displayName.length < 2 || displayName.length > 48) {
-      throw new Error('Enter your full name (2–48 characters).');
+      throw new Error('Enter your full name (2â€“48 characters).');
     }
     if (!/^[a-z0-9_]{3,24}$/.test(handle)) {
-      throw new Error('Use 3–24 letters, numbers, or underscores for your username.');
+      throw new Error('Use 3â€“24 letters, numbers, or underscores for your username.');
     }
     if (!input.password || input.password.length < 6) {
       throw new Error('Use at least 6 characters for your password.');
@@ -489,9 +494,9 @@ export class MobileAppClientEngine {
       }
     }
 
-    const userId = randomUUID();
-    const pwSalt = randomBytes(16).toString('hex');
-    const pwHash = scryptSync(input.password, pwSalt, 64).toString('hex');
+    const userId = generateRandomUuid();
+    const pwSalt = generateRandomHex(16);
+    const pwHash = deriveKeyHex(input.password, pwSalt, 64);
     const initBio = input.bio?.trim() ?? '';
     const user: MobileUserAccount = {
       userId,
@@ -503,7 +508,7 @@ export class MobileAppClientEngine {
       campusDomain,
       bioStatus: initBio || 'Available nearby',
       isVerifiedAdult: true,
-      masterDek: randomBytes(24).toString('hex'),
+      masterDek: generateRandomHex(24),
       profile: {
         avatarDataUrl: null,
         coverPhotoDataUrl: null,
@@ -529,7 +534,7 @@ export class MobileAppClientEngine {
 
     this.registeredUsers.set(handle, { ...user, pwSalt, pwHash });
     this.usersById.set(userId, user);
-    const token = `flr_mob_${randomBytes(20).toString('hex')}`;
+    const token = `flr_mob_${generateRandomHex(20)}`;
     this.currentUser = user;
     this.authToken = token;
     this.logoutConfirmOpen = false;
@@ -557,12 +562,11 @@ export class MobileAppClientEngine {
     if (!stored) {
       throw new Error('Incorrect username or password.');
     }
-    const computed = scryptSync(password, stored.pwSalt, 64);
-    const expected = Buffer.from(stored.pwHash, 'hex');
-    if (computed.length !== expected.length || !timingSafeEqual(computed, expected)) {
+    const computed = deriveKeyHex(password, stored.pwSalt, 64);
+    if (!timingSafeCompare(computed, stored.pwHash)) {
       throw new Error('Incorrect username or password.');
     }
-    const token = `flr_mob_${randomBytes(20).toString('hex')}`;
+    const token = `flr_mob_${generateRandomHex(20)}`;
     this.currentUser = stored;
     this.authToken = token;
     this.logoutConfirmOpen = false;
@@ -581,7 +585,7 @@ export class MobileAppClientEngine {
     return this.currentUser;
   }
 
-  // ── SOVEREIGN USER PROFILE UPDATE & PUBLIC VISITING ──
+  // â”€â”€ SOVEREIGN USER PROFILE UPDATE & PUBLIC VISITING â”€â”€
 
   public updateProfile(
     patch: Partial<MobileUserProfileDetails> & {
@@ -600,7 +604,7 @@ export class MobileAppClientEngine {
     const nextDisplayName =
       patch.displayName !== undefined ? patch.displayName.trim() : this.currentUser.displayName;
     if (nextDisplayName.length < 2 || nextDisplayName.length > 48) {
-      throw new Error('Enter your full name (2–48 characters).');
+      throw new Error('Enter your full name (2â€“48 characters).');
     }
     let nextWebsite =
       patch.website !== undefined ? patch.website.trim() : this.currentUser.profile.website;
@@ -703,7 +707,7 @@ export class MobileAppClientEngine {
     };
   }
 
-  // ── MULTIMODAL MOMENT DROPS (Live Keystroke, Voice Note, Camera) ──
+  // â”€â”€ MULTIMODAL MOMENT DROPS (Live Keystroke, Voice Note, Camera) â”€â”€
 
   public dropFlare(input: {
     topicText: string;
@@ -743,9 +747,9 @@ export class MobileAppClientEngine {
       throw new Error('Write at least 4 characters before posting.');
     }
 
-    const podId = `pod_${randomBytes(5).toString('hex')}`;
+    const podId = `pod_${generateRandomHex(5)}`;
     const capsule: MobileCapsule = {
-      capsuleId: `cap_${randomBytes(5).toString('hex')}`,
+      capsuleId: `cap_${generateRandomHex(5)}`,
       podId,
       authorUserId: this.currentUser.userId,
       authorDisplayName: this.currentUser.displayName,
@@ -769,7 +773,7 @@ export class MobileAppClientEngine {
     return this.capsules.filter((c) => !this.campusFilterActive || c.campusOnly);
   }
 
-  // ── POD QUORUM & RESONANCE ──
+  // â”€â”€ POD QUORUM & RESONANCE â”€â”€
 
   public joinPod(podId: string): { podId: string; membersCount: number } {
     if (!this.currentUser) throw new Error('Sign in to join a pod.');
@@ -792,7 +796,7 @@ export class MobileAppClientEngine {
       const now = Date.now();
       this.notifications.unshift(
         {
-          notificationId: `ntf_${randomBytes(5).toString('hex')}`,
+          notificationId: `ntf_${generateRandomHex(5)}`,
           recipientUserId: targetUserId,
           kind: 'mutual_spark',
           title: 'Mutual Spark Matched!',
@@ -801,7 +805,7 @@ export class MobileAppClientEngine {
           createdAtUnixMs: now,
         },
         {
-          notificationId: `ntf_${randomBytes(5).toString('hex')}`,
+          notificationId: `ntf_${generateRandomHex(5)}`,
           recipientUserId: this.currentUser.userId,
           kind: 'mutual_spark',
           title: 'Mutual Spark Matched!',
@@ -834,7 +838,7 @@ export class MobileAppClientEngine {
     return { unreadCount: this.getNotifications().unreadCount };
   }
 
-  // ── ENTERPRISE DIRECT MESSAGING ("TALKS": CIRCLE & KNOCKS + AES-256-GCM) ──
+  // â”€â”€ ENTERPRISE DIRECT MESSAGING ("TALKS": CIRCLE & KNOCKS + AES-256-GCM) â”€â”€
 
   private hydrateDecryptedMessage(msg: MobileTalkMessage): MobileTalkMessage {
     if (msg.isUnsent) {
@@ -886,7 +890,7 @@ export class MobileAppClientEngine {
     let thread = this.talkThreads.get(pairKey);
     const isFirstKnock = !thread && !isMutual;
     if (!thread) {
-      const threadId = `tlk_mob_${randomBytes(6).toString('hex')}`;
+      const threadId = `tlk_mob_${generateRandomHex(6)}`;
       thread = {
         threadId,
         lowUserId,
@@ -903,7 +907,7 @@ export class MobileAppClientEngine {
       this.talkThreadsById.set(threadId, pairKey);
     }
 
-    const clientMsgId = input.clientMsgId?.trim() || `cm_${randomBytes(6).toString('hex')}`;
+    const clientMsgId = input.clientMsgId?.trim() || `cm_${generateRandomHex(6)}`;
     const dup = thread.messages.find(
       (m) => m.senderUserId === this.currentUser!.userId && m.clientMsgId === clientMsgId,
     );
@@ -968,7 +972,7 @@ export class MobileAppClientEngine {
     const now = Date.now();
 
     const msg: MobileTalkMessage = {
-      messageId: `dm_mob_${randomBytes(6).toString('hex')}`,
+      messageId: `dm_mob_${generateRandomHex(6)}`,
       threadId: thread.threadId,
       seq,
       clientMsgId,
@@ -1007,7 +1011,7 @@ export class MobileAppClientEngine {
 
     if (isFirstKnock) {
       this.notifications.unshift({
-        notificationId: `ntf_${randomBytes(5).toString('hex')}`,
+        notificationId: `ntf_${generateRandomHex(5)}`,
         recipientUserId: target.userId,
         kind: 'dm_knock',
         title: `New Knock from ${this.currentUser.displayName}`,
@@ -1069,7 +1073,7 @@ export class MobileAppClientEngine {
     };
     this.talkThreads.set(pairKey!, updated);
     this.notifications.unshift({
-      notificationId: `ntf_${randomBytes(5).toString('hex')}`,
+      notificationId: `ntf_${generateRandomHex(5)}`,
       recipientUserId: thread.initiatorUserId,
       kind: 'dm_accepted',
       title: `${this.currentUser.displayName} accepted your Knock`,
@@ -1104,7 +1108,7 @@ export class MobileAppClientEngine {
         : [target.userId, this.currentUser.userId];
     const pairKey = `${lowUserId}:${highUserId}`;
     const existing = this.talkThreads.get(pairKey);
-    const threadId = existing?.threadId ?? `tlk_mob_${randomBytes(6).toString('hex')}`;
+    const threadId = existing?.threadId ?? `tlk_mob_${generateRandomHex(6)}`;
     this.talkThreadsById.set(threadId, pairKey);
     this.talkThreads.set(pairKey, {
       threadId,
@@ -1316,13 +1320,13 @@ export class MobileAppClientEngine {
     };
   }
 
-  // ── DYNAMIC ISLAND & APP CLIP INTEGRATION ──
+  // â”€â”€ DYNAMIC ISLAND & APP CLIP INTEGRATION â”€â”€
 
   public createActivePodIsland(podId: string, remainingSeconds: number): DynamicIslandAttributes {
     return this.islandController.createPodActivity(podId, remainingSeconds);
   }
 
-  // ── REVERSE ENGINEERING & HARDWARE ATTESTATION DEFENSE ──
+  // â”€â”€ REVERSE ENGINEERING & HARDWARE ATTESTATION DEFENSE â”€â”€
 
   public verifyDeviceIntegrity(): {
     isHardwareEnclaveSecure: boolean;
@@ -1334,7 +1338,7 @@ export class MobileAppClientEngine {
       isHardwareEnclaveSecure: true,
       isCompromisedEnvironment: false,
       antiDebugActive: true,
-      appAttestToken: `attest_${randomBytes(16).toString('hex')}`,
+      appAttestToken: `attest_${generateRandomHex(16)}`,
     };
   }
 
@@ -1344,11 +1348,11 @@ export class MobileAppClientEngine {
     timestamp: number;
     payload: Record<string, unknown>;
   } {
-    const nonce = randomBytes(12).toString('hex');
+    const nonce = generateRandomHex(12);
     const timestamp = Date.now();
     const key = this.currentUser?.masterDek ?? 'flr_anonymous_device_key';
     const content = `${nonce}:${timestamp}:${JSON.stringify(payload)}`;
-    const signature = scryptSync(content, key, 32).toString('hex');
+    const signature = deriveKeyHex(content, key, 32);
     return { signature, nonce, timestamp, payload };
   }
 
