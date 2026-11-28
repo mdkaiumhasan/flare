@@ -1,6 +1,12 @@
 name: Build Android APK (Release)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-android.yml'
+      - 'apps/mobile/**'
+      - 'packages/**'
   workflow_dispatch:
     inputs:
       api_url:
@@ -50,20 +56,35 @@ jobs:
           EXPO_PUBLIC_FLARE_API_URL: ${{ github.event.inputs.api_url || 'https://api.flare.app' }}
           NODE_OPTIONS: '--max-old-space-size=4096'
 
+      - name: Configure Kotlin and Compose Compatibility
+        run: |
+          cd apps/mobile/android
+          # Upgrade Kotlin version across all generated files
+          find . -type f \( -name "*.gradle" -o -name "*.properties" -o -name "*.kts" \) -exec sed -i 's/1.9.24/1.9.25/g' {} +
+          echo "android.kotlinVersion=1.9.25" >> gradle.properties
+          echo "kotlinVersion=1.9.25" >> gradle.properties
+          # Inject suppressKotlinVersionCompatibilityCheck to root build.gradle
+          cat << 'EOF' >> build.gradle
+
+          allprojects {
+              tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+                  kotlinOptions {
+                      freeCompilerArgs += [
+                          "-P",
+                          "plugin:androidx.compose.compiler.plugins.kotlin:suppressKotlinVersionCompatibilityCheck=true"
+                      ]
+                  }
+              }
+          }
+          EOF
+
       - name: Build Release Android APK
         run: |
           cd apps/mobile/android
           chmod +x gradlew
-          # Suppress Kotlin/Compose version mismatch that occurs on ubuntu-latest
-          echo "android.kotlinVersion=1.9.25" >> gradle.properties
-          echo "kotlinVersion=1.9.25" >> gradle.properties
-          echo "android.suppressKotlinVersionCompatibilityCheck=true" >> gradle.properties
-          echo "android.suppressKotlinVersionCompatibilityCheck=1.9.24" >> gradle.properties
           ./gradlew assembleRelease --no-daemon --stacktrace \
             -Pandroid.kotlinVersion=1.9.25 \
-            -PkotlinVersion=1.9.25 \
-            -Pandroid.suppressKotlinVersionCompatibilityCheck=1.9.24 \
-            -Pandroid.suppressKotlinVersionCompatibilityCheck=true
+            -PkotlinVersion=1.9.25
         env:
           NODE_OPTIONS: '--max-old-space-size=4096'
 
