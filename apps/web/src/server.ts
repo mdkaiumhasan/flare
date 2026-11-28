@@ -1971,7 +1971,7 @@ export function renderWebDashboardHtml(
           { id: 'partner-portal', label: 'Partner Cafes', icon: IC.cafe, badge: 0, badgeTxt: '' },
           { id: 'profile', label: 'Profile', icon: IC.user, badge: 0, badgeTxt: '' },
         ];
-        const mobNavs = [navs[0], navs[1], navs[3], navs[7], navs[9]];
+        const mobNavs = [navs[0], navs[2], navs[3], navs[7], navs[9]];
         const sbFooter =
           '<div class="profile-footer">' +
             '<div class="sb-user-row prof-link has-tip" data-tip="' + esc(s.displayName) + ' (@' + esc(s.handle) + ')" onclick="window.flareApp.openMyProfile()">' +
@@ -2019,7 +2019,7 @@ export function renderWebDashboardHtml(
                   ) +
                 '</div>'
               : '')
-          : '<header class="mobile-topbar"><div class="brand prof-link" onclick="window.flareApp.nav(\\'radar\\')"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;align-items:center;"><button type="button" class="btn btn-sm btn-pill" title="Search people" onclick="window.flareApp.openTopSearch()">' + IC.search + '</button><button type="button" class="btn btn-sm btn-pill" style="position:relative;" title="Notifications" onclick="window.flareApp.nav(\\'notifications\\')">' + IC.bell + (unreadCnt > 0 ? '<span class="nav-badge" style="position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;font-size:10px;padding:0 4px;">' + badgeLabel + '</span>' : '') + '</button></div></header>';
+          : '<header class="mobile-topbar"><div class="brand prof-link" onclick="window.flareApp.nav(\\'radar\\')"><div class="brand-logo" style="width:32px;height:32px;">' + IC.mark + '</div><span class="brand-title" style="font-size:19px;">Flare</span></div><div style="display:flex;gap:6px;align-items:center;"><button type="button" class="btn btn-sm btn-pill" title="Search people" onclick="window.flareApp.openTopSearch()">' + IC.search + '</button><button type="button" class="btn btn-sm btn-pill ' + (surf === 'talks' ? 'btn-primary' : '') + '" style="position:relative;" title="Talks" onclick="window.flareApp.nav(\\'talks\\')">' + IC.chat + (talksUnreadCnt > 0 ? '<span class="nav-badge" style="position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;font-size:10px;padding:0 4px;">' + talksBadgeLabel + '</span>' : '') + '</button><button type="button" class="btn btn-sm btn-pill ' + (surf === 'notifications' ? 'btn-primary' : '') + '" style="position:relative;" title="Notifications" onclick="window.flareApp.nav(\\'notifications\\')">' + IC.bell + (unreadCnt > 0 ? '<span class="nav-badge" style="position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;font-size:10px;padding:0 4px;">' + badgeLabel + '</span>' : '') + '</button></div></header>';
         mount.innerHTML =
           topbarHtml +
           '<div id="flareAppLayout" class="app-layout ' + (sidebarExpanded ? '' : 'rail') + '">' +
