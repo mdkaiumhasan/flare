@@ -1,10 +1,6 @@
-name: Build Mobile Apps (iOS & Android)
+name: Build Android APK (Release)
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       api_url:
@@ -13,81 +9,6 @@ on:
         default: 'https://api.flare.app'
 
 jobs:
-  # ── JOB 1: BUILD IOS IPA (FOR SIDELOADLY) ON GITHUB MACOS RUNNER ──
-  build-ios:
-    name: Build iOS IPA (For Sideloadly)
-    runs-on: macos-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 20 LTS
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Install Monorepo Dependencies
-        run: npm ci --engine-strict=false
-
-      - name: Build Monorepo TypeScript Packages
-        run: |
-          npm run build -w @flare/proto
-          npm run build -w @flare/shared
-          npm run build -w @flare/ui-tokens
-          npm run build -w @flare/mobile
-
-      - name: Install Native iOS Build Tools
-        run: |
-          cd apps/mobile
-          npm install --no-save --legacy-peer-deps expo@~52.0.0 react@18.3.1 react-native@0.76.6
-
-      - name: Generate Native Xcode Project (Expo Prebuild)
-        run: |
-          cd apps/mobile
-          npx expo prebuild --platform ios --clean --no-install
-        env:
-          EXPO_PUBLIC_FLARE_API_URL: ${{ github.event.inputs.api_url || 'https://api.flare.app' }}
-          NODE_OPTIONS: '--max-old-space-size=4096'
-
-      - name: Install CocoaPods
-        run: |
-          cd apps/mobile/ios
-          pod install
-
-      - name: Build iOS Application Archive (Unsigned for Sideloadly)
-        run: |
-          cd apps/mobile/ios
-          xcodebuild build \
-            -workspace Flare.xcworkspace \
-            -scheme Flare \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=YES
-        env:
-          NODE_OPTIONS: '--max-old-space-size=4096'
-
-      - name: Package Payload into Sideloadly IPA
-        run: |
-          cd apps/mobile/ios
-          APP_PATH=$(find build/Build/Products/Release-iphoneos -name "*.app" | head -n 1)
-          echo "Found compiled app at: $APP_PATH"
-          mkdir -p Payload
-          cp -r "$APP_PATH" Payload/
-          zip -r Flare-iOS-Sideloadly.ipa Payload
-          mv Flare-iOS-Sideloadly.ipa ../../../Flare-iOS-Sideloadly.ipa
-
-      - name: Upload iOS Sideloadly IPA Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Flare-iOS-Sideloadly
-          path: Flare-iOS-Sideloadly.ipa
-          retention-days: 14
-
-  # ── JOB 2: BUILD ANDROID APK ON GITHUB UBUNTU RUNNER ──
   build-android:
     name: Build Android APK
     runs-on: ubuntu-latest
@@ -134,7 +55,6 @@ jobs:
           cd apps/mobile/android
           chmod +x gradlew
           # Suppress Kotlin/Compose version mismatch that occurs on ubuntu-latest
-          # (expo-modules-core Compose Compiler 1.5.15 requires Kotlin 1.9.25 or compatibility suppression)
           echo "android.kotlinVersion=1.9.25" >> gradle.properties
           echo "kotlinVersion=1.9.25" >> gradle.properties
           echo "android.suppressKotlinVersionCompatibilityCheck=true" >> gradle.properties
