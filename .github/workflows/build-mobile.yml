@@ -134,11 +134,16 @@ jobs:
           cd apps/mobile/android
           chmod +x gradlew
           # Suppress Kotlin/Compose version mismatch that occurs on ubuntu-latest
-          # (expo-modules-core Compose Compiler 1.5.15 wants Kotlin 1.9.25)
-          echo "kotlin.version=1.9.25" >> gradle.properties
-          echo "android.suppressKotlinVersionCompatibilityCheck=1.9.25" >> gradle.properties
+          # (expo-modules-core Compose Compiler 1.5.15 requires Kotlin 1.9.25 or compatibility suppression)
+          echo "android.kotlinVersion=1.9.25" >> gradle.properties
+          echo "kotlinVersion=1.9.25" >> gradle.properties
+          echo "android.suppressKotlinVersionCompatibilityCheck=true" >> gradle.properties
+          echo "android.suppressKotlinVersionCompatibilityCheck=1.9.24" >> gradle.properties
           ./gradlew assembleRelease --no-daemon --stacktrace \
-            -Pkotlin_version=1.9.25
+            -Pandroid.kotlinVersion=1.9.25 \
+            -PkotlinVersion=1.9.25 \
+            -Pandroid.suppressKotlinVersionCompatibilityCheck=1.9.24 \
+            -Pandroid.suppressKotlinVersionCompatibilityCheck=true
         env:
           NODE_OPTIONS: '--max-old-space-size=4096'
 
