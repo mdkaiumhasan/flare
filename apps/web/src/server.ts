@@ -563,7 +563,7 @@ export function renderWebDashboardHtml(
       .talks-shell { grid-template-columns: 270px minmax(0, 1fr); }
     }
     @media (max-width: 760px) {
-      .talks-shell { grid-template-columns: 1fr; height: calc(100vh - 142px); height: calc(100dvh - 138px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 360px; border-radius: 18px; }
+      .talks-shell { grid-template-columns: 1fr; height: calc(100vh - 142px); height: calc(var(--vvh, 100dvh) - 138px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 260px; border-radius: 18px; }
       .talks-shell.mobile-chat-open .talks-list-pane { display: none; }
       .talks-shell:not(.mobile-chat-open) .talks-chat-pane { display: none; }
       .talks-back-btn { display: inline-flex; }
@@ -2739,6 +2739,28 @@ export function renderWebDashboardHtml(
         }),
       };
 
+      // Native iPhone / Android Virtual Keyboard & Hardware Back-Gesture Adapter + PWA Service Worker
+      if (window.visualViewport) {
+        const syncVvh = () => {
+          document.documentElement.style.setProperty('--vvh', Math.round(window.visualViewport.height) + 'px');
+        };
+        window.visualViewport.addEventListener('resize', syncVvh);
+        syncVvh();
+      }
+      window.addEventListener('popstate', () => {
+        if (logoutConfirmOpen) { logoutConfirmOpen = false; render(); return; }
+        if (topSearchOpen) { topSearchOpen = false; topSearchQuery = ''; topSearchResults = null; render(); return; }
+        if (state && state.activeSurface === 'talks' && talkThreadId && window.innerWidth <= 760) {
+          talkThreadId = null; render(); return;
+        }
+        if (state && state.authenticated && state.activeSurface && state.activeSurface !== 'radar') {
+          window.flareApp.nav('radar');
+        }
+      });
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      }
+
       if (!authToken) {
         render();
       } else if (state.authenticated && state.session) {
@@ -3810,6 +3832,18 @@ export function createFlareWebServer(
       for (const [k, v] of Object.entries(WEB_SECURITY_HEADERS)) {
         res.setHeader(k, v);
       }
+      const reqOrigin = typeof req.headers['origin'] === 'string' ? req.headers['origin'] : '*';
+      res.setHeader('access-control-allow-origin', reqOrigin);
+      res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+      res.setHeader(
+        'access-control-allow-headers',
+        'Content-Type, Authorization, X-Flare-Token, X-Flare-Client, X-Flare-Platform, X-Flare-Device-Id',
+      );
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
 
       const parsedReqUrl = new URL(req.url ?? '/', 'http://localhost');
       const url = parsedReqUrl.pathname || '/';
@@ -3829,6 +3863,18 @@ export function createFlareWebServer(
         return sendJson(res, 429, { error: 'Too many requests. Please wait a moment before trying again.' }, { 'retry-after': String(rateLimit.resetSec) });
       }
 
+      if (req.method === 'GET' && url === '/sw.js') {
+        const swSource =
+          "const CACHE='flare-mobile-v2';" +
+          "self.addEventListener('install',(e)=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then((c)=>c.addAll(['/logo.png','/chat-icon.png?v=2'])).catch(()=>{}));});" +
+          "self.addEventListener('activate',(e)=>{e.waitUntil(self.clients.claim());});" +
+          "self.addEventListener('fetch',(e)=>{if(e.request.method!=='GET'||e.request.url.includes('/api/'))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});";
+        res.setHeader('content-type', 'application/javascript; charset=utf-8');
+        res.setHeader('cache-control', 'no-cache');
+        res.writeHead(200);
+        res.end(swSource);
+        return;
+      }
       if (req.method === 'GET' && url === '/manifest.webmanifest') {
         return sendJson(
           res,
