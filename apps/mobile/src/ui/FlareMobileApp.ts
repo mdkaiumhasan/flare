@@ -403,7 +403,34 @@ export function getSharedFlareAppController(): FlareMobileAppController {
  * Expo Root Component registered with registerRootComponent(FlareExpoRoot)
  */
 export function FlareExpoRoot(props?: Record<string, unknown>): unknown {
+  let react: any = typeof globalThis !== 'undefined' ? (globalThis as any).React : null;
+  let reactNative: any = typeof globalThis !== 'undefined' ? (globalThis as any).ReactNative : null;
+
+  if (!react) {
+    try {
+      react = typeof require !== 'undefined' ? require('react') : null;
+    } catch {}
+  }
+  if (!reactNative) {
+    try {
+      reactNative = typeof require !== 'undefined' ? require('react-native') : null;
+    } catch {}
+  }
+
   const controller = getSharedFlareAppController();
+
+  if (react && typeof react.useState === 'function') {
+    const [, setTick] = react.useState(0);
+    if (typeof react.useEffect === 'function') {
+      react.useEffect(() => {
+        const unsub = controller.subscribe(() => {
+          setTick((t: number) => t + 1);
+        });
+        return unsub;
+      }, []);
+    }
+  }
+
   const tree = controller.render();
-  return renderNativeNode(tree);
+  return renderNativeNode(tree, react, reactNative);
 }

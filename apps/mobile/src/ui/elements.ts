@@ -116,19 +116,49 @@ export function extractTextFromUiNode(node: FlareUiNode): string {
  * When executed inside Expo / Hermes, converts FlareUiNode into native React elements.
  */
 export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, unknown>, ReactNativeRef?: Record<string, unknown>): unknown {
-  const react = ReactRef ?? (typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['React'] : null);
-  const reactNative = ReactNativeRef ?? (typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['ReactNative'] : null);
+  let react: any = ReactRef ?? (typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['React'] : null);
+  let reactNative: any = ReactNativeRef ?? (typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['ReactNative'] : null);
 
-  if (!react || typeof (react as Record<string, (...args: unknown[]) => unknown>)['createElement'] !== 'function') {
+  if (!react) {
+    try {
+      react = (globalThis as any).React || (typeof require !== 'undefined' ? require('react') : null);
+    } catch {}
+  }
+  if (!reactNative) {
+    try {
+      reactNative = (globalThis as any).ReactNative || (typeof require !== 'undefined' ? require('react-native') : null);
+    } catch {}
+  }
+
+  if (!react || typeof react.createElement !== 'function') {
     // If running in Node.js test environment without React, return the pure AST node
     return node;
   }
 
-  const createElement = (react as Record<string, (...args: unknown[]) => unknown>)['createElement']!;
-  const componentTarget = reactNative && typeof reactNative === 'object' && node.type in reactNative
-    ? (reactNative as Record<string, unknown>)[node.type]
-    : node.type;
+  const createElement = react.createElement;
+  let componentTarget: any = node.type;
 
-  const childElements = node.children.map((c) => renderNativeNode(c, react as Record<string, unknown>, reactNative as Record<string, unknown>));
-  return createElement(componentTarget, { ...node.props, key: node.key, testID: node.testId }, ...childElements);
+  if (reactNative && typeof reactNative === 'object') {
+    if (node.type in reactNative) {
+      componentTarget = reactNative[node.type];
+    } else if (node.type === 'SafeAreaView') {
+      componentTarget = reactNative.SafeAreaView || reactNative.View;
+    }
+  }
+
+  const childElements = node.children.map((c) => renderNativeNode(c, react, reactNative));
+  const { testId, key, children: propChildren, ...restProps } = node.props;
+  const nativeProps: Record<string, unknown> = {
+    ...restProps,
+    testID: testId,
+  };
+  if (key !== undefined) {
+    nativeProps['key'] = key;
+  }
+
+  if (propChildren !== undefined && childElements.length === 0) {
+    return createElement(componentTarget, nativeProps, propChildren);
+  }
+
+  return createElement(componentTarget, nativeProps, ...childElements);
 }
