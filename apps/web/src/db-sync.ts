@@ -145,7 +145,7 @@ export class WebPostgresPersistence {
   private checkedConnection = false;
 
   constructor(databaseUrl?: string) {
-    const url = databaseUrl ?? process.env['DATABASE_URL'] ?? DEFAULT_PG_URL;
+    const url = databaseUrl ?? process.env['FLARE_DATABASE_URL'] ?? process.env['DATABASE_URL'] ?? DEFAULT_PG_URL;
     const isLocal = url.includes('localhost') || url.includes('127.0.0.1');
     this.pool = new Pool({
       connectionString: url,

@@ -29,7 +29,7 @@ export class OverwatchPostgresPersistence {
     ) {
       return;
     }
-    const url = databaseUrl ?? process.env['DATABASE_URL'] ?? DEFAULT_PG_URL;
+    const url = databaseUrl ?? process.env['FLARE_DATABASE_URL'] ?? process.env['DATABASE_URL'] ?? DEFAULT_PG_URL;
     this.pool = new Pool({
       connectionString: url,
       max: 10,
