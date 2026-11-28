@@ -1,0 +1,354 @@
+/**
+ * Mobile Native Home Screen Component (Radar & Spatial Feed)
+ * - Top Filter Pills: [Everyone | Campus]
+ * - Active Stories Carousel with Flare Gradient Rings
+ * - Compact 42dp Multimodal Composer
+ * - Live Feed stream of Capsules / Moments:
+ *   - Live Keystroke Text moments
+ *   - 15s Voice Waveform moments with play/pause
+ *   - Dual Live Lens camera moments
+ * - Mutual Curiosity Gate when empty
+ */
+
+import { View, Text, TouchableOpacity, ScrollView, Image } from '../elements.js';
+import { renderMobileComposer } from '../components/Composer.js';
+import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
+import type { MobileCapsule } from '../../mobile-app-client.js';
+
+export function renderMobileHomeScreen(
+  state: MobileAppState,
+  actions: MobileAppActions,
+  feedCapsules: readonly MobileCapsule[]
+): FlareUiNode {
+  const isNight = state.theme === 'night';
+  const pageBg = isNight ? '#0A0D14' : '#F8F9FD';
+  const cardBg = isNight ? '#121621' : '#FFFFFF';
+  const bdrColor = isNight ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.05)';
+  const txtColor = isNight ? '#F8FAFC' : '#0F172A';
+  const subColor = isNight ? '#94A3B8' : '#64748B';
+
+  const user = state.currentUser;
+
+  return ScrollView(
+    {
+      testId: 'mobile_home_screen',
+      style: { flex: 1, backgroundColor: pageBg },
+      contentContainerStyle: { padding: 14, paddingBottom: 80 },
+    },
+    // Top Filter Bar: [Everyone | Campus]
+    View(
+      {
+        testId: 'home_filter_bar',
+        style: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: 12,
+        },
+      },
+      Text(
+        {
+          testId: 'home_screen_title',
+          style: { fontSize: 20, fontWeight: '800', color: txtColor },
+        },
+        'Home'
+      ),
+      View(
+        {
+          testId: 'home_filter_track',
+          style: {
+            flexDirection: 'row',
+            backgroundColor: isNight ? '#1B2132' : '#F4F5FA',
+            borderRadius: 999,
+            padding: 2,
+          },
+        },
+        TouchableOpacity(
+          {
+            testId: 'home_filter_everyone',
+            onPress: () => actions.setComposerCampusOnly(false),
+            style: {
+              paddingHorizontal: 12,
+              height: 28,
+              borderRadius: 999,
+              backgroundColor: !state.composerCampusOnly ? '#EC297B' : 'transparent',
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text(
+            {
+              style: {
+                fontSize: 12,
+                fontWeight: !state.composerCampusOnly ? '700' : '500',
+                color: !state.composerCampusOnly ? '#FFFFFF' : subColor,
+              },
+            },
+            'Everyone'
+          )
+        ),
+        TouchableOpacity(
+          {
+            testId: 'home_filter_campus',
+            onPress: () => actions.setComposerCampusOnly(true),
+            style: {
+              paddingHorizontal: 12,
+              height: 28,
+              borderRadius: 999,
+              backgroundColor: state.composerCampusOnly ? '#EC297B' : 'transparent',
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text(
+            {
+              style: {
+                fontSize: 12,
+                fontWeight: state.composerCampusOnly ? '700' : '500',
+                color: state.composerCampusOnly ? '#FFFFFF' : subColor,
+              },
+            },
+            'Campus'
+          )
+        )
+      )
+    ),
+    // Stories Ring Carousel
+    View(
+      {
+        testId: 'home_stories_carousel',
+        style: {
+          flexDirection: 'row',
+          gap: 12,
+          backgroundColor: cardBg,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: bdrColor,
+          padding: 12,
+          marginBottom: 14,
+        },
+      },
+      // Current User Story
+      TouchableOpacity(
+        {
+          testId: 'story_item_self',
+          style: { alignItems: 'center', gap: 4 },
+        },
+        View(
+          {
+            style: {
+              width: 52,
+              height: 52,
+              borderRadius: 26,
+              borderWidth: 2,
+              borderColor: '#EC297B',
+              padding: 2,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          user?.profile.avatarDataUrl
+            ? Image({
+                source: { uri: user.profile.avatarDataUrl },
+                style: { width: 44, height: 44, borderRadius: 22 },
+              })
+            : View(
+                {
+                  style: {
+                    width: 44,
+                    height: 44,
+                    borderRadius: 22,
+                    backgroundColor: '#EC297B',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  },
+                },
+                Text({ style: { color: '#FFF', fontSize: 16, fontWeight: '700' } }, 'You')
+              )
+        ),
+        Text(
+          { style: { fontSize: 11, fontWeight: '600', color: txtColor } },
+          'You'
+        )
+      )
+    ),
+    // Multimodal Moment Composer
+    renderMobileComposer(state, actions),
+    // Live Feed Capsules Stream
+    feedCapsules.length === 0
+      ? View(
+          {
+            testId: 'home_empty_feed',
+            style: {
+              backgroundColor: cardBg,
+              borderRadius: 18,
+              borderWidth: 1,
+              borderColor: bdrColor,
+              padding: 28,
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginTop: 10,
+            },
+          },
+          Text(
+            {
+              testId: 'home_empty_title',
+              style: {
+                fontSize: 16,
+                fontWeight: '700',
+                color: txtColor,
+                marginBottom: 6,
+                textAlign: 'center',
+              },
+            },
+            'No live posts nearby'
+          ),
+          Text(
+            {
+              testId: 'home_empty_subtitle',
+              style: {
+                fontSize: 13,
+                color: subColor,
+                textAlign: 'center',
+                lineHeight: 18,
+              },
+            },
+            `Share a moment above to open the first pod in ${user?.cityLabel ?? 'Dhaka'}.`
+          )
+        )
+      : View(
+          {
+            testId: 'home_feed_list',
+            style: { flexDirection: 'column', gap: 12 },
+          },
+          ...feedCapsules.map((capsule) =>
+            View(
+              {
+                key: capsule.capsuleId,
+                testId: `capsule_card_${capsule.capsuleId}`,
+                style: {
+                  backgroundColor: cardBg,
+                  borderRadius: 18,
+                  borderWidth: 1,
+                  borderColor: bdrColor,
+                  padding: 16,
+                },
+              },
+              // Header
+              View(
+                {
+                  style: {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 10,
+                  },
+                },
+                View(
+                  { style: { flexDirection: 'row', alignItems: 'center', gap: 10 } },
+                  View(
+                    {
+                      style: {
+                        width: 36,
+                        height: 36,
+                        borderRadius: 18,
+                        backgroundColor: '#EC297B',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      },
+                    },
+                    Text(
+                      { style: { color: '#FFF', fontSize: 13, fontWeight: '700' } },
+                      capsule.authorDisplayName[0] ?? 'U'
+                    )
+                  ),
+                  View(
+                    {},
+                    Text(
+                      { style: { fontSize: 14, fontWeight: '700', color: txtColor } },
+                      capsule.authorDisplayName
+                    ),
+                    Text(
+                      { style: { fontSize: 11.5, color: subColor } },
+                      `@${capsule.authorHandle}`
+                    )
+                  )
+                ),
+                capsule.campusOnly
+                  ? View(
+                      {
+                        style: {
+                          paddingHorizontal: 8,
+                          height: 22,
+                          borderRadius: 999,
+                          backgroundColor: isNight ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        },
+                      },
+                      Text(
+                        { style: { color: '#4F46E5', fontSize: 10.5, fontWeight: '700' } },
+                        'Campus'
+                      )
+                    )
+                  : null
+              ),
+              // Body Content
+              Text(
+                {
+                  testId: `capsule_text_${capsule.capsuleId}`,
+                  style: {
+                    fontSize: 14,
+                    color: txtColor,
+                    lineHeight: 20,
+                    marginBottom: capsule.audioDataUrl || capsule.mediaDataUrl ? 10 : 0,
+                  },
+                },
+                capsule.topicText
+              ),
+              // Voice Waveform Player
+              capsule.audioDataUrl
+                ? View(
+                    {
+                      testId: `capsule_voice_${capsule.capsuleId}`,
+                      style: {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        backgroundColor: isNight ? '#171C2A' : '#F4F5FA',
+                        borderRadius: 12,
+                        padding: 8,
+                        gap: 10,
+                      },
+                    },
+                    View(
+                      {
+                        style: {
+                          width: 32,
+                          height: 32,
+                          borderRadius: 16,
+                          backgroundColor: '#EC297B',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        },
+                      },
+                      Text({ style: { color: '#FFF', fontSize: 12 } }, 'Play')
+                    ),
+                    Text(
+                      { style: { fontSize: 12, color: subColor } },
+                      `Voice note (${capsule.audioDurationSec}s)`
+                    )
+                  )
+                : null,
+              // Live Photo
+              capsule.mediaDataUrl
+                ? Image({
+                    testId: `capsule_image_${capsule.capsuleId}`,
+                    source: { uri: capsule.mediaDataUrl },
+                    style: { width: '100%', height: 180, borderRadius: 12, marginTop: 4 },
+                  })
+                : null
+            )
+          )
+        )
+  );
+}

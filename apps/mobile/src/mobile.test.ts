@@ -9,7 +9,19 @@ import {
   MobileCallKitAlibiController,
   IosInstantAppClipController,
   IosDynamicIslandController,
+  FlareMobileLiveApiClient,
+  resolvePlatformApiBaseUrl,
+  toMobileHumanNetworkError,
+  InMemoryMobileTokenStorage,
+  FlareMobileAppController,
+  getSharedFlareAppController,
+  FlareExpoRoot,
+  findFirstUiNodeByTestId,
+  findUiNodesByTestId,
+  extractTextFromUiNode,
 } from './index.js';
+// @ts-ignore
+import { runMobileProductionDoctor } from '../scripts/setup-native-sdk.mjs';
 
 const TEST_ENCLAVE_SECRET = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
 const TEST_ALIBI_SECRET = 'bbccddeeff00112233445566778899aabbccddeeff00112233445566778899aa';
@@ -396,4 +408,200 @@ test('11.4 apps/mobile: Unified Client Engine (Flame Logo, Day-First Theme, Gmai
   app.requestLogout();
   app.confirmLogout();
   assert.equal(app.getCurrentUser(), null);
+});
+
+test('11.5 apps/mobile: Live Network Client, Android Emulator URL Mapping, Token Storage & Network Firewall', async () => {
+  // 1. Android Emulator loopback mapping: localhost -> 10.0.2.2
+  const androidUrl = resolvePlatformApiBaseUrl({ platform: 'android', configuredUrl: 'http://localhost:3000', isEmulator: true });
+  assert.equal(androidUrl, 'http://10.0.2.2:3000');
+
+  const iosUrl = resolvePlatformApiBaseUrl({ platform: 'ios', configuredUrl: 'http://localhost:3000', isEmulator: true });
+  assert.equal(iosUrl, 'http://localhost:3000');
+
+  const remoteHttpsUrl = resolvePlatformApiBaseUrl({ platform: 'android', configuredUrl: 'https://api.flare.app', isEmulator: true });
+  assert.equal(remoteHttpsUrl, 'https://api.flare.app');
+
+  // 2. Human-Readable Network Error Firewall
+  assert.equal(
+    toMobileHumanNetworkError(new Error('fetch failed: ECONNREFUSED 127.0.0.1:3000')),
+    'Could not connect. Check your internet connection and try again.',
+  );
+  assert.equal(
+    toMobileHumanNetworkError(new Error('The operation was aborted due to timeout')),
+    'Could not connect. Check your internet connection and try again.',
+  );
+  assert.equal(
+    toMobileHumanNetworkError(new Error('ERR_INTERNAL_DB_UNAVAILABLE')),
+    'Could not complete that action right now. Please try again.',
+  );
+  assert.equal(
+    toMobileHumanNetworkError(new Error('That username is already taken.')),
+    'That username is already taken.',
+  );
+
+  // 3. Token Storage Adapter
+  const tokenStore = new InMemoryMobileTokenStorage();
+  await tokenStore.setItem('flare_mobile_auth_token_v1', 'flr_tok_live_123');
+  assert.equal(await tokenStore.getItem('flare_mobile_auth_token_v1'), 'flr_tok_live_123');
+  await tokenStore.removeItem('flare_mobile_auth_token_v1');
+  assert.equal(await tokenStore.getItem('flare_mobile_auth_token_v1'), null);
+
+  // 4. Live API Client Construction & Base URL Switching
+  const client = new FlareMobileLiveApiClient({ platform: 'android', isEmulator: true, storage: tokenStore });
+  assert.equal(client.getBaseUrl(), 'http://10.0.2.2:3000');
+  client.setBaseUrl('http://192.168.1.50:3000', false);
+  assert.equal(client.getBaseUrl(), 'http://192.168.1.50:3000');
+
+  // 5. Mobile Production Doctor Check (Android & iOS Production Manifests)
+  const doctor = runMobileProductionDoctor();
+  assert.equal(doctor.ok, true);
+  assert.equal(doctor.checks.length, 4);
+  assert.ok(doctor.checks.every((c: { ok: boolean }) => c.ok));
+});
+
+test('11.6 apps/mobile: Native UI Components, Expo Root Tree, Navigation Chrome, Multimodal Composer & Screens Parity', async () => {
+  const appCtrl = new FlareMobileAppController('android');
+  const actions = appCtrl.getActions();
+
+  // 1. Initial State: Unauthenticated -> Renders Auth Screen with Segmented Tabs
+  let tree = appCtrl.render();
+  assert.equal(tree.type, 'SafeAreaView');
+  const authScreen = findFirstUiNodeByTestId(tree, 'mobile_auth_screen');
+  assert.ok(authScreen !== null);
+
+  // Theme Toggle on Auth Screen
+  assert.equal(appCtrl.getState().theme, 'day');
+  actions.toggleTheme();
+  assert.equal(appCtrl.getState().theme, 'night');
+  actions.toggleTheme();
+  assert.equal(appCtrl.getState().theme, 'day');
+
+  // Registration Flow
+  await actions.register({
+    displayName: 'Ayesha Rahman',
+    handle: 'ayesha',
+    password: 'password123',
+    city: 'Dhaka',
+    campusEmail: 'ayesha@du.ac.bd',
+    bio: 'CS Student & Builder',
+    over18Confirmed: true,
+  });
+  assert.equal(appCtrl.getState().isAuthenticated, true);
+  assert.equal(appCtrl.getState().currentUser?.handle, 'ayesha');
+
+  // 2. Authenticated State: Renders TopBar + HomeScreen + 5-Tab BottomBar
+  tree = appCtrl.render();
+  const topBar = findFirstUiNodeByTestId(tree, 'mobile_topbar');
+  assert.ok(topBar !== null);
+  const bottomNav = findFirstUiNodeByTestId(tree, 'mobile_bottom_nav');
+  assert.ok(bottomNav !== null);
+
+  // Bottom Tabs Count & Labels
+  const tabs = findUiNodesByTestId(tree, 'tab_home')
+    .concat(findUiNodesByTestId(tree, 'tab_talks'))
+    .concat(findUiNodesByTestId(tree, 'tab_live'))
+    .concat(findUiNodesByTestId(tree, 'tab_close'))
+    .concat(findUiNodesByTestId(tree, 'tab_profile'));
+  assert.equal(tabs.length, 5);
+
+  // Talks Custom Icon Asset exists in the Talks tab
+  const talksCustomIcon = findFirstUiNodeByTestId(tree, 'tab_talks_custom_icon');
+  assert.ok(talksCustomIcon !== null);
+
+  // 3. Multimodal Composer: Text, Voice, Camera modes & Posting
+  const composer = findFirstUiNodeByTestId(tree, 'mobile_composer');
+  assert.ok(composer !== null);
+  actions.setComposerText('Testing live moment from mobile native client');
+  assert.equal(appCtrl.getState().composerText, 'Testing live moment from mobile native client');
+  await actions.submitPost();
+  assert.equal(appCtrl.getState().composerText, ''); // cleared after successful post
+
+  // Toast confirmation appears
+  assert.ok(appCtrl.getState().activeToast !== null);
+  assert.equal(appCtrl.getState().activeToast?.variant, 'success');
+  tree = appCtrl.render();
+  const toastCard = findFirstUiNodeByTestId(tree, 'mobile_toast_card');
+  assert.ok(toastCard !== null);
+  actions.dismissToast();
+  assert.equal(appCtrl.getState().activeToast, null);
+
+  // 4. Navigation to Direct Messaging ("Talks") Screen
+  actions.navigate('talks');
+  assert.equal(appCtrl.getState().activeSurface, 'talks');
+  tree = appCtrl.render();
+  const talksScreen = findFirstUiNodeByTestId(tree, 'talks_inbox_screen');
+  assert.ok(talksScreen !== null);
+
+  // Folders: Circle & Knocks
+  actions.setTalksFolder('knocks');
+  assert.equal(appCtrl.getState().talksFolder, 'knocks');
+  actions.setTalksFolder('circle');
+  assert.equal(appCtrl.getState().talksFolder, 'circle');
+
+  // 5. Navigation to Live Pod Screen
+  actions.navigate('pod');
+  assert.equal(appCtrl.getState().activeSurface, 'pod');
+  tree = appCtrl.render();
+  const podScreen = findFirstUiNodeByTestId(tree, 'mobile_pod_screen');
+  assert.ok(podScreen !== null);
+  await actions.joinPod('pod_dhaka_central');
+
+  // 6. Navigation to Close Circle Orbits Screen
+  actions.navigate('orbits');
+  assert.equal(appCtrl.getState().activeSurface, 'orbits');
+  tree = appCtrl.render();
+  const orbitsScreen = findFirstUiNodeByTestId(tree, 'mobile_orbits_screen');
+  assert.ok(orbitsScreen !== null);
+
+  // 7. Navigation to Notifications Screen
+  actions.navigate('notifications');
+  assert.equal(appCtrl.getState().activeSurface, 'notifications');
+  tree = appCtrl.render();
+  const notifScreen = findFirstUiNodeByTestId(tree, 'mobile_notifications_screen');
+  assert.ok(notifScreen !== null);
+
+  // 8. Navigation to Profile Screen (1x4 Stats, Timeline | About, Settings & Logout)
+  actions.navigate('profile');
+  assert.equal(appCtrl.getState().activeSurface, 'profile');
+  tree = appCtrl.render();
+  const profScreen = findFirstUiNodeByTestId(tree, 'mobile_profile_screen');
+  assert.ok(profScreen !== null);
+
+  // 1x4 horizontal stats bar
+  const statsBar = findFirstUiNodeByTestId(tree, 'profile_stats_bar');
+  assert.ok(statsBar !== null);
+  assert.ok(findFirstUiNodeByTestId(tree, 'stat_posts') !== null);
+  assert.ok(findFirstUiNodeByTestId(tree, 'stat_circle') !== null);
+  assert.ok(findFirstUiNodeByTestId(tree, 'stat_close15') !== null);
+  assert.ok(findFirstUiNodeByTestId(tree, 'stat_trustAura') !== null);
+
+  // Switch to Settings
+  actions.setProfileSubTab('settings');
+  tree = appCtrl.render();
+  const settingsPanel = findFirstUiNodeByTestId(tree, 'profile_settings_panel');
+  assert.ok(settingsPanel !== null);
+
+  // 9. 2-Step Logout Confirmation Modal
+  actions.requestLogout();
+  assert.equal(appCtrl.getState().logoutModal.isOpen, true);
+  tree = appCtrl.render();
+  const logoutModal = findFirstUiNodeByTestId(tree, 'logout_modal');
+  assert.ok(logoutModal !== null);
+
+  // Cancel logout preserves session
+  actions.cancelLogout();
+  assert.equal(appCtrl.getState().logoutModal.isOpen, false);
+  assert.equal(appCtrl.getState().isAuthenticated, true);
+
+  // Confirm logout clears session and returns to Auth Screen
+  actions.requestLogout();
+  actions.confirmLogout();
+  assert.equal(appCtrl.getState().isAuthenticated, false);
+  assert.equal(appCtrl.getState().currentUser, null);
+  tree = appCtrl.render();
+  assert.ok(findFirstUiNodeByTestId(tree, 'mobile_auth_screen') !== null);
+
+  // 10. Verify Expo Root Component renders valid AST
+  const rootNode = FlareExpoRoot();
+  assert.ok(rootNode !== null && typeof rootNode === 'object');
 });

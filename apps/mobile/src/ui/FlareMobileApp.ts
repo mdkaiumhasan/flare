@@ -1,0 +1,409 @@
+/**
+ * Flare Mobile Root App Controller & Expo Root Component
+ * Connects all screens, navigation chrome, state management,
+ * and live API client into a unified production-ready mobile application.
+ */
+
+import { View, SafeAreaView, StatusBar, renderNativeNode } from './elements.js';
+import { renderMobileTopBar } from './components/TopBar.js';
+import { renderMobileBottomTabBar } from './components/BottomTabBar.js';
+import { renderMobileToastCard } from './components/ToastCard.js';
+import { renderMobileLogoutModal } from './components/LogoutModal.js';
+import { renderMobileSearchOverlay } from './components/SearchOverlay.js';
+import { renderMobileAuthScreen, type MobileAuthScreenLocalState } from './screens/AuthScreen.js';
+import { renderMobileHomeScreen } from './screens/HomeScreen.js';
+import { renderMobileTalksScreen } from './screens/TalksScreen.js';
+import { renderMobilePodScreen } from './screens/PodScreen.js';
+import { renderMobileOrbitsScreen } from './screens/OrbitsScreen.js';
+import { renderMobileNotificationsScreen } from './screens/NotificationsScreen.js';
+import { renderMobileProfileScreen } from './screens/ProfileScreen.js';
+import type { FlareUiNode, MobileAppState, MobileAppActions } from './types.js';
+import { MobileAppClientEngine } from '../mobile-app-client.js';
+import { FlareMobileLiveApiClient } from '../live-api-client.js';
+import type {
+  MobilePrimarySurface,
+  MobileProfileSubTab,
+  MobileTalkReactionCode,
+  MobileToastCardState,
+} from '../mobile-ui-ux.js';
+
+export class FlareMobileAppController {
+  public readonly localEngine: MobileAppClientEngine;
+  public readonly liveApiClient: FlareMobileLiveApiClient;
+  private state: MobileAppState;
+  private listeners: Set<() => void> = new Set();
+
+  // Local screen states
+  public authLocal: MobileAuthScreenLocalState = {
+    mode: 'signin',
+    displayName: '',
+    handle: '',
+    password: '',
+    city: 'Dhaka',
+    campusEmail: '',
+    bio: '',
+    over18Confirmed: true,
+    errorMessage: null,
+    isSubmitting: false,
+  };
+  public localTalkMessageText = '';
+  public notificationsFilter: 'all' | 'unread' = 'all';
+  public profileEditDraft: Record<string, string> = {};
+
+  constructor(platform: 'ios' | 'android' = 'android', apiUrl?: string) {
+    this.localEngine = new MobileAppClientEngine('day');
+    this.liveApiClient = new FlareMobileLiveApiClient({ platform, configuredUrl: apiUrl });
+
+    this.state = {
+      theme: this.localEngine.getTheme(),
+      semanticTheme: this.localEngine.getSemanticTheme(),
+      isAuthenticated: false,
+      currentUser: null,
+      activeSurface: 'radar',
+      profileSubTab: 'posts',
+      visitingHandle: null,
+      topSearchOpen: false,
+      topSearchQuery: '',
+      searchHits: [],
+      activeToast: null,
+      logoutModal: this.localEngine.getLogoutConfirmationState(),
+      unreadNotificationsCount: 0,
+      unreadTalksCount: 0,
+      talksFolder: 'circle',
+      activeTalkThreadId: null,
+      composerText: '',
+      composerModality: 'LIVE_KEYSTROKE',
+      composerCampusOnly: false,
+      isRecordingVoice: false,
+      voiceAudioDataUrl: null,
+      voiceDurationSec: 0,
+      cameraPhotoDataUrl: null,
+      isSubmittingPost: false,
+    };
+  }
+
+  public getState(): MobileAppState {
+    return this.state;
+  }
+
+  public subscribe(cb: () => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+
+  private notify() {
+    for (const l of this.listeners) l();
+  }
+
+  private updateState(patch: Partial<MobileAppState>) {
+    this.state = { ...this.state, ...patch };
+    this.notify();
+  }
+
+  public getActions(): MobileAppActions {
+    return {
+      setTheme: (mode) => {
+        if (mode !== this.state.theme) {
+          this.localEngine.toggleTheme();
+          this.updateState({
+            theme: this.localEngine.getTheme(),
+            semanticTheme: this.localEngine.getSemanticTheme(),
+          });
+        }
+      },
+      toggleTheme: () => {
+        this.localEngine.toggleTheme();
+        this.updateState({
+          theme: this.localEngine.getTheme(),
+          semanticTheme: this.localEngine.getSemanticTheme(),
+        });
+      },
+      navigate: (surface) => {
+        this.localEngine.navigate(surface);
+        this.updateState({
+          activeSurface: surface,
+          topSearchOpen: false,
+        });
+      },
+      setProfileSubTab: (subTab) => {
+        this.localEngine.setProfileSubTab(subTab);
+        this.updateState({ profileSubTab: subTab });
+      },
+      openSearch: () => {
+        this.localEngine.openTopSearch();
+        this.updateState({ topSearchOpen: true });
+      },
+      closeSearch: () => {
+        this.localEngine.closeTopSearch();
+        this.updateState({ topSearchOpen: false, topSearchQuery: '', searchHits: [] });
+      },
+      updateSearchQuery: (query) => {
+        const hits = this.localEngine.searchMembers(query);
+        this.updateState({ topSearchQuery: query, searchHits: hits });
+      },
+      selectSearchHit: (hit) => {
+        this.localEngine.closeTopSearch();
+        this.updateState({
+          topSearchOpen: false,
+          visitingHandle: hit.handle,
+          activeSurface: 'profile',
+        });
+      },
+      showToast: (message, isError = false) => {
+        const toast = this.localEngine.showToast(message, isError);
+        this.updateState({ activeToast: toast });
+      },
+      dismissToast: () => {
+        this.localEngine.dismissToast();
+        this.updateState({ activeToast: null });
+      },
+      requestLogout: () => {
+        const modal = this.localEngine.requestLogout();
+        this.updateState({ logoutModal: modal });
+      },
+      cancelLogout: () => {
+        const modal = this.localEngine.cancelLogout();
+        this.updateState({ logoutModal: modal });
+      },
+      confirmLogout: () => {
+        this.localEngine.confirmLogout();
+        this.updateState({
+          isAuthenticated: false,
+          currentUser: null,
+          logoutModal: this.localEngine.getLogoutConfirmationState(),
+          activeSurface: 'radar',
+        });
+      },
+      register: async (input) => {
+        const { user } = this.localEngine.register(input);
+        this.updateState({
+          isAuthenticated: true,
+          currentUser: user,
+          activeSurface: 'radar',
+        });
+      },
+      login: async (handle, password) => {
+        const { user } = this.localEngine.login(handle, password);
+        this.updateState({
+          isAuthenticated: true,
+          currentUser: user,
+          activeSurface: 'radar',
+        });
+      },
+      updateProfile: async (patch) => {
+        const updated = this.localEngine.updateProfile(patch);
+        this.updateState({ currentUser: updated });
+        this.localEngine.showToast('Profile updated successfully.');
+        this.updateState({ activeToast: this.localEngine.getActiveToast() });
+      },
+      setComposerText: (text) => this.updateState({ composerText: text }),
+      setComposerModality: (modality) => this.updateState({ composerModality: modality }),
+      setComposerCampusOnly: (campusOnly) => this.updateState({ composerCampusOnly: campusOnly }),
+      setVoiceData: (audioDataUrl, durationSec) =>
+        this.updateState({ voiceAudioDataUrl: audioDataUrl, voiceDurationSec: durationSec }),
+      setCameraPhoto: (mediaDataUrl) => this.updateState({ cameraPhotoDataUrl: mediaDataUrl }),
+      submitPost: async () => {
+        this.updateState({ isSubmittingPost: true });
+        try {
+          this.localEngine.dropFlare({
+            topicText: this.state.composerText,
+            modality: this.state.composerModality,
+            campusOnly: this.state.composerCampusOnly,
+            audioDataUrl: this.state.voiceAudioDataUrl,
+            audioDurationSec: this.state.voiceDurationSec,
+            mediaDataUrl: this.state.cameraPhotoDataUrl,
+          });
+          this.updateState({
+            composerText: '',
+            voiceAudioDataUrl: null,
+            voiceDurationSec: 0,
+            cameraPhotoDataUrl: null,
+          });
+          this.localEngine.showToast('Your moment is now live!');
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.localEngine.showToast(msg, true);
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        } finally {
+          this.updateState({ isSubmittingPost: false });
+        }
+      },
+      setTalksFolder: (folder) => this.updateState({ talksFolder: folder }),
+      openTalkThread: (threadId) => this.updateState({ activeTalkThreadId: threadId }),
+      closeTalkThread: () => this.updateState({ activeTalkThreadId: null }),
+      sendTalkMessage: async (text, replyToMessageId) => {
+        if (!this.state.activeTalkThreadId) return;
+        const thread = this.localEngine.getTalkThread(this.state.activeTalkThreadId);
+        if (!thread || !this.state.currentUser) return;
+        const peerId = thread.lowUserId === this.state.currentUser.userId ? thread.highUserId : thread.lowUserId;
+        const peer = this.localEngine.getUserById(peerId);
+        if (!peer) return;
+        this.localEngine.sendTalkMessage({
+          recipientHandle: peer.handle,
+          text,
+          replyToMessageId,
+        });
+        this.notify();
+      },
+      reactToTalkMessage: async (messageId, reaction) => {
+        if (!this.state.activeTalkThreadId) return;
+        this.localEngine.reactToTalkMessage(this.state.activeTalkThreadId, messageId, reaction);
+        this.notify();
+      },
+      respondToKnock: async (threadId, action) => {
+        this.localEngine.respondToKnock(threadId, action);
+        this.notify();
+      },
+      markNotificationsRead: async () => {
+        this.localEngine.markNotificationsRead();
+        this.updateState({ unreadNotificationsCount: 0 });
+      },
+      clearNotifications: async () => {
+        this.localEngine.clearNotifications();
+        this.updateState({ unreadNotificationsCount: 0 });
+      },
+      joinPod: async (podId) => {
+        this.localEngine.joinPod(podId);
+        this.localEngine.showToast('Joined Pod Room!');
+        this.updateState({ activeToast: this.localEngine.getActiveToast() });
+      },
+      castPodSpark: async (podId, targetUserId) => {
+        const res = this.localEngine.castResonate(podId, targetUserId);
+        this.localEngine.showToast(res.isMutualSpark ? 'Mutual Spark Matched!' : 'Spark cast privately.');
+        this.updateState({ activeToast: this.localEngine.getActiveToast() });
+      },
+      triggerAlibiRescue: async (persona) => {
+        this.localEngine.showToast('Incoming emergency rescue call queued...');
+        this.updateState({ activeToast: this.localEngine.getActiveToast() });
+      },
+    };
+  }
+
+  public render(): FlareUiNode {
+    const isNight = this.state.theme === 'night';
+    const pageBg = isNight ? '#0A0D14' : '#F8F9FD';
+    const actions = this.getActions();
+
+    // If unauthenticated, show Auth Screen
+    if (!this.state.isAuthenticated) {
+      return SafeAreaView(
+        {
+          testId: 'mobile_app_root',
+          style: { flex: 1, backgroundColor: pageBg },
+        },
+        StatusBar({ barStyle: isNight ? 'light-content' : 'dark-content' }),
+        renderMobileAuthScreen(this.state, actions, this.authLocal, (patch) => {
+          this.authLocal = { ...this.authLocal, ...patch };
+          this.notify();
+        }),
+        renderMobileToastCard(this.state, actions)
+      );
+    }
+
+    // Active screen rendering
+    let screenContent: FlareUiNode;
+    switch (this.state.activeSurface) {
+      case 'radar':
+        screenContent = renderMobileHomeScreen(
+          this.state,
+          actions,
+          this.localEngine.getFeedCapsules()
+        );
+        break;
+      case 'talks': {
+        const activeThread = this.state.activeTalkThreadId
+          ? this.localEngine.getTalkThread(this.state.activeTalkThreadId)
+          : null;
+        screenContent = renderMobileTalksScreen(
+          this.state,
+          actions,
+          this.localEngine.getAllTalkThreads(),
+          activeThread,
+          activeThread?.messages ?? [],
+          this.localTalkMessageText,
+          (t) => {
+            this.localTalkMessageText = t;
+            this.notify();
+          }
+        );
+        break;
+      }
+      case 'pod':
+        screenContent = renderMobilePodScreen(this.state, actions);
+        break;
+      case 'orbits':
+        screenContent = renderMobileOrbitsScreen(this.state, actions);
+        break;
+      case 'notifications':
+        screenContent = renderMobileNotificationsScreen(
+          this.state,
+          actions,
+          this.localEngine.getNotifications().items,
+          this.notificationsFilter,
+          (f) => {
+            this.notificationsFilter = f;
+            this.notify();
+          }
+        );
+        break;
+      case 'profile': {
+        const layout = this.localEngine.getProfileLayout(this.state.visitingHandle ?? undefined);
+        screenContent = renderMobileProfileScreen(
+          this.state,
+          actions,
+          layout,
+          this.profileEditDraft,
+          (p) => {
+            this.profileEditDraft = p;
+            this.notify();
+          }
+        );
+        break;
+      }
+      default:
+        screenContent = renderMobileHomeScreen(
+          this.state,
+          actions,
+          this.localEngine.getFeedCapsules()
+        );
+    }
+
+    return SafeAreaView(
+      {
+        testId: 'mobile_app_root',
+        style: { flex: 1, backgroundColor: pageBg },
+      },
+      StatusBar({ barStyle: isNight ? 'light-content' : 'dark-content' }),
+      // Top Navigation Bar
+      renderMobileTopBar(this.state, actions),
+      // Active Screen View
+      View({ style: { flex: 1 } }, screenContent),
+      // Bottom 5-Tab Navigation Bar
+      renderMobileBottomTabBar(this.state, actions),
+      // Overlays: Search Sheet, Toast Card, Logout Modal
+      renderMobileSearchOverlay(this.state, actions),
+      renderMobileToastCard(this.state, actions),
+      renderMobileLogoutModal(this.state, actions)
+    );
+  }
+}
+
+// Single instance for standard Expo app lifecycle
+let sharedAppController: FlareMobileAppController | null = null;
+
+export function getSharedFlareAppController(): FlareMobileAppController {
+  if (!sharedAppController) {
+    sharedAppController = new FlareMobileAppController();
+  }
+  return sharedAppController;
+}
+
+/**
+ * Expo Root Component registered with registerRootComponent(FlareExpoRoot)
+ */
+export function FlareExpoRoot(props?: Record<string, unknown>): unknown {
+  const controller = getSharedFlareAppController();
+  const tree = controller.render();
+  return renderNativeNode(tree);
+}

@@ -1,0 +1,134 @@
+/**
+ * Flare Mobile Universal UI Elements & Node Builder
+ * Isomorphic UI tree builder that runs seamlessly in both:
+ * 1. Node.js automated test runner (`node --test`) for 100% deterministic assertion
+ * 2. React Native / Expo New Architecture runtime (`Hermes`) via dynamic React bridge
+ */
+
+import type { FlareUiNode } from './types.js';
+
+export function createUiNode(
+  type: string,
+  props: Record<string, unknown> = {},
+  ...children: readonly (FlareUiNode | string | number | boolean | null | undefined)[]
+): FlareUiNode {
+  const flattened: FlareUiNode[] = [];
+  for (const child of children) {
+    if (child === null || child === undefined || child === false || child === '') {
+      continue;
+    }
+    if (typeof child === 'string' || typeof child === 'number') {
+      flattened.push({
+        type: 'Text',
+        props: { children: String(child) },
+        children: [],
+        testId: typeof props['testId'] === 'string' ? `${props['testId']}_text` : undefined,
+      });
+    } else if (typeof child === 'object' && 'type' in child) {
+      flattened.push(child as FlareUiNode);
+    }
+  }
+
+  const { key, testId, ...restProps } = props;
+  return {
+    type,
+    props: restProps,
+    children: flattened,
+    key: typeof key === 'string' ? key : undefined,
+    testId: typeof testId === 'string' ? testId : undefined,
+  };
+}
+
+// Convenient Semantic Node Creators
+export const View = (props: Record<string, unknown> = {}, ...children: readonly (FlareUiNode | string | number | null | undefined)[]) =>
+  createUiNode('View', props, ...children);
+
+export const Text = (props: Record<string, unknown> = {}, ...children: readonly (FlareUiNode | string | number | null | undefined)[]) =>
+  createUiNode('Text', props, ...children);
+
+export const TouchableOpacity = (props: Record<string, unknown> = {}, ...children: readonly (FlareUiNode | string | number | null | undefined)[]) =>
+  createUiNode('TouchableOpacity', props, ...children);
+
+export const TextInput = (props: Record<string, unknown> = {}) =>
+  createUiNode('TextInput', props);
+
+export const ScrollView = (props: Record<string, unknown> = {}, ...children: readonly (FlareUiNode | string | number | null | undefined)[]) =>
+  createUiNode('ScrollView', props, ...children);
+
+export const Image = (props: Record<string, unknown> = {}) =>
+  createUiNode('Image', props);
+
+export const Modal = (props: Record<string, unknown> = {}, ...children: readonly (FlareUiNode | string | number | null | undefined)[]) =>
+  createUiNode('Modal', props, ...children);
+
+export const SafeAreaView = (props: Record<string, unknown> = {}, ...children: readonly (FlareUiNode | string | number | null | undefined)[]) =>
+  createUiNode('SafeAreaView', props, ...children);
+
+export const StatusBar = (props: Record<string, unknown> = {}) =>
+  createUiNode('StatusBar', props);
+
+/**
+ * Traverses a FlareUiNode tree to find all nodes matching a testId
+ */
+export function findUiNodesByTestId(root: FlareUiNode, testId: string): readonly FlareUiNode[] {
+  const matches: FlareUiNode[] = [];
+  function walk(node: FlareUiNode) {
+    if (node.testId === testId) {
+      matches.push(node);
+    }
+    for (const child of node.children) {
+      walk(child);
+    }
+  }
+  walk(root);
+  return matches;
+}
+
+/**
+ * Traverses a FlareUiNode tree to find the first node matching a testId
+ */
+export function findFirstUiNodeByTestId(root: FlareUiNode, testId: string): FlareUiNode | null {
+  const all = findUiNodesByTestId(root, testId);
+  return all.length > 0 ? (all[0] ?? null) : null;
+}
+
+/**
+ * Extracts all plain text content from a FlareUiNode tree
+ */
+export function extractTextFromUiNode(node: FlareUiNode): string {
+  const parts: string[] = [];
+  function walk(n: FlareUiNode) {
+    if (n.type === 'Text') {
+      if (typeof n.props['children'] === 'string') {
+        parts.push(n.props['children']);
+      }
+    }
+    for (const child of n.children) {
+      walk(child);
+    }
+  }
+  walk(node);
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Dynamic React Native element bridge.
+ * When executed inside Expo / Hermes, converts FlareUiNode into native React elements.
+ */
+export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, unknown>, ReactNativeRef?: Record<string, unknown>): unknown {
+  const react = ReactRef ?? (typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['React'] : null);
+  const reactNative = ReactNativeRef ?? (typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['ReactNative'] : null);
+
+  if (!react || typeof (react as Record<string, (...args: unknown[]) => unknown>)['createElement'] !== 'function') {
+    // If running in Node.js test environment without React, return the pure AST node
+    return node;
+  }
+
+  const createElement = (react as Record<string, (...args: unknown[]) => unknown>)['createElement']!;
+  const componentTarget = reactNative && typeof reactNative === 'object' && node.type in reactNative
+    ? (reactNative as Record<string, unknown>)[node.type]
+    : node.type;
+
+  const childElements = node.children.map((c) => renderNativeNode(c, react as Record<string, unknown>, reactNative as Record<string, unknown>));
+  return createElement(componentTarget, { ...node.props, key: node.key, testID: node.testId }, ...childElements);
+}

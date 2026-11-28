@@ -1,0 +1,178 @@
+/**
+ * Mobile Native Multimodal Composer Component
+ * 42dp single-row compact composer with:
+ * - Avatar thumbnail
+ * - TextInput ("What's happening nearby?")
+ * - Single horizontal action bar [Text, Voice, Camera | Post]
+ * - Campus filter toggle
+ * - Strict zero-emoji compliance
+ */
+
+import { View, Text, TouchableOpacity, TextInput, Image } from '../elements.js';
+import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
+
+export function renderMobileComposer(state: MobileAppState, actions: MobileAppActions): FlareUiNode {
+  const isNight = state.theme === 'night';
+  const cardBg = isNight ? '#121621' : '#FFFFFF';
+  const inputBg = isNight ? '#171C2A' : '#F4F5FA';
+  const bdrColor = isNight ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)';
+  const inputBdr = isNight ? 'rgba(255, 255, 255, 0.12)' : '#E4E8F0';
+  const txtColor = isNight ? '#F8FAFC' : '#0F172A';
+  const subColor = isNight ? '#94A3B8' : '#64748B';
+  const user = state.currentUser;
+
+  const modes = [
+    { id: 'LIVE_KEYSTROKE' as const, label: 'Text' },
+    { id: 'VOICE_WAVEFORM' as const, label: 'Voice' },
+    { id: 'DUAL_LIVE_LENS' as const, label: 'Camera' },
+  ];
+
+  const hasContent =
+    (state.composerModality === 'LIVE_KEYSTROKE' && state.composerText.trim().length >= 4) ||
+    (state.composerModality === 'VOICE_WAVEFORM' && Boolean(state.voiceAudioDataUrl)) ||
+    (state.composerModality === 'DUAL_LIVE_LENS' && Boolean(state.cameraPhotoDataUrl));
+
+  return View(
+    {
+      testId: 'mobile_composer',
+      style: {
+        backgroundColor: cardBg,
+        borderRadius: 18,
+        borderWidth: 1,
+        borderColor: bdrColor,
+        padding: 12,
+        marginBottom: 12,
+      },
+    },
+    // Top Row: Avatar + Input
+    View(
+      {
+        testId: 'composer_input_row',
+        style: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+      },
+      user?.profile.avatarDataUrl
+        ? Image({
+            testId: 'composer_user_avatar',
+            source: { uri: user.profile.avatarDataUrl },
+            style: { width: 34, height: 34, borderRadius: 17 },
+          })
+        : View(
+            {
+              testId: 'composer_user_avatar_placeholder',
+              style: {
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: '#EC297B',
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            },
+            Text(
+              { style: { color: '#FFF', fontSize: 13, fontWeight: '700' } },
+              user?.displayName?.[0] ?? 'Y'
+            )
+          ),
+      TextInput({
+        testId: 'composer_text_input',
+        value: state.composerText,
+        onChangeText: (txt: string) => actions.setComposerText(txt),
+        placeholder: "What's happening nearby?",
+        placeholderTextColor: subColor,
+        style: {
+          flex: 1,
+          height: 42, // 42dp compact height
+          backgroundColor: inputBg,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: inputBdr,
+          paddingHorizontal: 12,
+          fontSize: 13.5,
+          color: txtColor,
+        },
+      })
+    ),
+    // Bottom Action Row: [Modes (Text, Voice, Camera), Campus Pill | Post Button]
+    View(
+      {
+        testId: 'composer_actions_row',
+        style: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginTop: 10,
+          gap: 6,
+        },
+      },
+      // Modality Buttons
+      View(
+        {
+          testId: 'composer_mode_pills',
+          style: { flexDirection: 'row', gap: 4 },
+        },
+        ...modes.map((m) => {
+          const isActive = state.composerModality === m.id;
+          return TouchableOpacity(
+            {
+              key: m.id,
+              testId: `composer_mode_${m.label.toLowerCase()}`,
+              onPress: () => actions.setComposerModality(m.id),
+              style: {
+                height: 28,
+                paddingHorizontal: 10,
+                borderRadius: 999,
+                backgroundColor: isActive ? '#EC297B' : (isNight ? '#1B2132' : '#F4F5FA'),
+                borderWidth: 1,
+                borderColor: isActive ? '#EC297B' : inputBdr,
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            },
+            Text(
+              {
+                testId: `composer_mode_${m.label.toLowerCase()}_text`,
+                style: {
+                  fontSize: 11.5,
+                  fontWeight: isActive ? '700' : '600',
+                  color: isActive ? '#FFFFFF' : subColor,
+                },
+              },
+              m.label
+            )
+          );
+        })
+      ),
+      // Submit Post Button
+      TouchableOpacity(
+        {
+          testId: 'composer_post_btn',
+          onPress: () => {
+            if (hasContent && !state.isSubmittingPost) {
+              void actions.submitPost();
+            }
+          },
+          disabled: !hasContent || state.isSubmittingPost,
+          style: {
+            height: 28,
+            paddingHorizontal: 14,
+            borderRadius: 999,
+            backgroundColor: hasContent ? '#EC297B' : (isNight ? '#262F44' : '#CBD5E1'),
+            alignItems: 'center',
+            justifyContent: 'center',
+          },
+        },
+        Text(
+          {
+            testId: 'composer_post_btn_text',
+            style: {
+              fontSize: 12,
+              fontWeight: '700',
+              color: '#FFFFFF',
+            },
+          },
+          state.isSubmittingPost ? 'Posting...' : 'Post'
+        )
+      )
+    )
+  );
+}

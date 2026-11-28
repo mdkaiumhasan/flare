@@ -1351,4 +1351,37 @@ export class MobileAppClientEngine {
     const signature = scryptSync(content, key, 32).toString('hex');
     return { signature, nonce, timestamp, payload };
   }
+
+  public getUserById(userId: string): MobileUserAccount | null {
+    return this.usersById.get(userId) ?? null;
+  }
+
+  public clearNotifications(): void {
+    if (!this.currentUser) return;
+    this.notifications = this.notifications.filter((n) => n.recipientUserId !== this.currentUser!.userId);
+  }
+
+  public getTalkThread(threadId: string): MobileTalkThread | null {
+    const pairKey = this.talkThreadsById.get(threadId);
+    if (!pairKey) return null;
+    const t = this.talkThreads.get(pairKey);
+    return t ? { ...t, messages: t.messages.map((m) => this.hydrateDecryptedMessage(m)) } : null;
+  }
+
+  public getAllTalkThreads(): readonly MobileTalkThread[] {
+    const circle = this.getTalksInbox('circle').threads;
+    const knocks = this.getTalksInbox('knocks').threads;
+    return [...circle, ...knocks];
+  }
+
+  public respondToKnock(threadId: string, action: 'ACCEPT' | 'DECLINE' | 'BLOCK'): MobileTalkThread | void {
+    if (action === 'ACCEPT') return this.acceptKnock(threadId);
+    if (action === 'DECLINE') return this.declineKnock(threadId);
+    const thread = this.getTalkThread(threadId);
+    if (thread && this.currentUser) {
+      const peerId = thread.lowUserId === this.currentUser.userId ? thread.highUserId : thread.lowUserId;
+      const peer = this.usersById.get(peerId);
+      if (peer) this.blockTalkPeer(peer.handle);
+    }
+  }
 }
