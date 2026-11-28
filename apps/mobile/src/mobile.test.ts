@@ -604,4 +604,32 @@ test('11.6 apps/mobile: Native UI Components, Expo Root Tree, Navigation Chrome,
   // 10. Verify Expo Root Component renders valid AST
   const rootNode = FlareExpoRoot();
   assert.ok(rootNode !== null && typeof rootNode === 'object');
+
+  // 11. Verify Dynamic React Native Element Bridge & Fabric Safe-Mounting
+  const { renderNativeNode } = await import('./ui/elements.js');
+  const mockReact = {
+    createElement: (comp: any, props: any, ...children: any[]) => {
+      assert.ok(typeof comp !== 'string', `Component target must not be a string in React Native: ${comp}`);
+      return { comp: comp?.name || 'NativeComponent', props, children };
+    },
+  };
+  const mockReactNative = {
+    View: function View() {},
+    Text: function Text() {},
+    TouchableOpacity: function TouchableOpacity() {},
+    TextInput: function TextInput() {},
+    ScrollView: function ScrollView() {},
+    Image: function Image() {},
+    Modal: function Modal() {},
+    SafeAreaView: function SafeAreaView() {},
+    StatusBar: function StatusBar() {},
+  };
+
+  const renderedAuthTree = renderNativeNode(tree, mockReact, mockReactNative) as any;
+  assert.ok(renderedAuthTree !== null && typeof renderedAuthTree === 'object');
+  assert.equal(renderedAuthTree.comp, 'SafeAreaView');
+  assert.ok(Array.isArray(renderedAuthTree.props.style));
+  assert.equal(renderedAuthTree.props.style[0].flex, 1);
+  assert.equal(renderedAuthTree.props.style[0].width, '100%');
+  assert.equal(renderedAuthTree.props.style[0].height, '100%');
 });

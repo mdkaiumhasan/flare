@@ -95,10 +95,46 @@ function djb2Hash(data) {
   );
 }
 
+function safeBtoa(str) {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < str.length; i += 3) {
+    const a = str.charCodeAt(i);
+    const b = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+    const c = i + 2 < str.length ? str.charCodeAt(i + 2) : 0;
+    out += chars[a >> 2];
+    out += chars[((a & 3) << 4) | (b >> 4)];
+    out += i + 1 < str.length ? chars[((b & 15) << 2) | (c >> 6)] : '=';
+    out += i + 2 < str.length ? chars[c & 63] : '=';
+  }
+  return out;
+}
+
+function safeAtob(b64) {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const clean = String(b64).replace(/=+$/, '');
+  let out = '';
+  for (let i = 0; i < clean.length; i += 4) {
+    const a = chars.indexOf(clean[i]);
+    const b = chars.indexOf(clean[i + 1]);
+    const c = i + 2 < clean.length ? chars.indexOf(clean[i + 2]) : 0;
+    const d = i + 3 < clean.length ? chars.indexOf(clean[i + 3]) : 0;
+    out += String.fromCharCode((a << 2) | (b >> 4));
+    if (i + 2 < clean.length) out += String.fromCharCode(((b & 15) << 4) | (c >> 2));
+    if (i + 3 < clean.length) out += String.fromCharCode(((c & 3) << 6) | d);
+  }
+  return out;
+}
+
+if (typeof globalThis !== 'undefined') {
+  if (typeof globalThis.btoa === 'undefined') globalThis.btoa = safeBtoa;
+  if (typeof globalThis.atob === 'undefined') globalThis.atob = safeAtob;
+}
+
 function hashOutput(data, outputEncoding) {
   const hex = djb2Hash(data);
   if (outputEncoding === 'hex') return hex;
-  if (outputEncoding === 'base64') return btoa(hex);
+  if (outputEncoding === 'base64') return safeBtoa(hex);
   return hex;
 }
 
@@ -166,7 +202,7 @@ function createCipheriv(_algorithm, _key, _iv) {
   let data = '';
   return {
     setAAD() { return this; },
-    update(plaintext) { data += plaintext; return { toString: () => btoa(data) }; },
+    update(plaintext) { data += plaintext; return { toString: () => safeBtoa(data) }; },
     final() { return { toString: () => '' }; },
     getAuthTag() { return { toString: () => '0'.repeat(32) }; },
   };
@@ -179,7 +215,7 @@ function createDecipheriv(_algorithm, _key, _iv) {
     setAuthTag() { return this; },
     update(ciphertext) {
       try {
-        data = typeof ciphertext === 'string' ? atob(ciphertext) : atob(bytesToBase64(ciphertext));
+        data = typeof ciphertext === 'string' ? safeAtob(ciphertext) : safeAtob(bytesToBase64(ciphertext));
       } catch { data = ''; }
       return { toString: () => data };
     },

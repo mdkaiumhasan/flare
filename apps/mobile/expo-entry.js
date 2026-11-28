@@ -1,14 +1,120 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Component } from 'react';
 import * as ReactNative from 'react-native';
 import { registerRootComponent } from 'expo';
-import { getSharedFlareAppController } from './dist/ui/FlareMobileApp.js';
-import { renderNativeNode } from './dist/ui/elements.js';
+
+// Polyfill btoa and atob for React Native Hermes runtime
+function safeBtoa(str) {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < str.length; i += 3) {
+    const a = str.charCodeAt(i);
+    const b = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+    const c = i + 2 < str.length ? str.charCodeAt(i + 2) : 0;
+    out += chars[a >> 2];
+    out += chars[((a & 3) << 4) | (b >> 4)];
+    out += i + 1 < str.length ? chars[((b & 15) << 2) | (c >> 6)] : '=';
+    out += i + 2 < str.length ? chars[c & 63] : '=';
+  }
+  return out;
+}
+
+function safeAtob(b64) {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const clean = String(b64).replace(/=+$/, '');
+  let out = '';
+  for (let i = 0; i < clean.length; i += 4) {
+    const a = chars.indexOf(clean[i]);
+    const b = chars.indexOf(clean[i + 1]);
+    const c = i + 2 < clean.length ? chars.indexOf(clean[i + 2]) : 0;
+    const d = i + 3 < clean.length ? chars.indexOf(clean[i + 3]) : 0;
+    out += String.fromCharCode((a << 2) | (b >> 4));
+    if (i + 2 < clean.length) out += String.fromCharCode(((b & 15) << 4) | (c >> 2));
+    if (i + 3 < clean.length) out += String.fromCharCode(((c & 3) << 6) | d);
+  }
+  return out;
+}
+
+if (typeof globalThis !== 'undefined') {
+  if (typeof globalThis.btoa === 'undefined') globalThis.btoa = safeBtoa;
+  if (typeof globalThis.atob === 'undefined') globalThis.atob = safeAtob;
+}
 
 // Expose React and ReactNative for universal element bridge
 globalThis.React = React;
 globalThis.ReactNative = ReactNative;
 
-function FlareAppRoot() {
+import { getSharedFlareAppController } from './dist/ui/FlareMobileApp.js';
+import { renderNativeNode } from './dist/ui/elements.js';
+
+class FlareErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error, errorInfo) {
+    console.error('Flare Mobile Root Crash:', error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      const FallbackContainer = ReactNative.SafeAreaView || ReactNative.View;
+      return React.createElement(
+        FallbackContainer,
+        {
+          style: {
+            flex: 1,
+            width: '100%',
+            height: '100%',
+            backgroundColor: '#0A0D14',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          },
+        },
+        React.createElement(
+          ReactNative.Text,
+          { style: { color: '#EC297B', fontSize: 26, fontWeight: '800', marginBottom: 12 } },
+          'Flare'
+        ),
+        React.createElement(
+          ReactNative.Text,
+          { style: { color: '#F8FAFC', fontSize: 16, fontWeight: '600', marginBottom: 8 } },
+          'Application Recovery'
+        ),
+        React.createElement(
+          ReactNative.Text,
+          { style: { color: '#94A3B8', fontSize: 13, textAlign: 'center', marginBottom: 24 } },
+          String(this.state.error?.message || this.state.error || 'Unexpected rendering error')
+        ),
+        React.createElement(
+          ReactNative.TouchableOpacity,
+          {
+            onPress: () => this.setState({ hasError: false, error: null }),
+            style: {
+              backgroundColor: '#EC297B',
+              paddingHorizontal: 28,
+              paddingVertical: 12,
+              borderRadius: 999,
+            },
+          },
+          React.createElement(
+            ReactNative.Text,
+            { style: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 } },
+            'Restart Flare'
+          )
+        )
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function FlareAppContent() {
   const [, setTick] = useState(0);
   const controller = getSharedFlareAppController();
 
@@ -18,8 +124,21 @@ function FlareAppRoot() {
     });
   }, [controller]);
 
-  const tree = controller.render();
-  return renderNativeNode(tree, React, ReactNative);
+  try {
+    const tree = controller.render();
+    return renderNativeNode(tree, React, ReactNative);
+  } catch (err) {
+    console.error('Flare Controller Render Exception:', err);
+    throw err;
+  }
+}
+
+function FlareAppRoot() {
+  return React.createElement(
+    FlareErrorBoundary,
+    null,
+    React.createElement(FlareAppContent, null)
+  );
 }
 
 registerRootComponent(FlareAppRoot);

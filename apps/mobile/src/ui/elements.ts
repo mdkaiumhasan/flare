@@ -122,12 +122,12 @@ export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, un
   if (!react) {
     try {
       react = (globalThis as any).React || (typeof require !== 'undefined' ? require('react') : null);
-    } catch {}
+    } catch { }
   }
   if (!reactNative) {
     try {
       reactNative = (globalThis as any).ReactNative || (typeof require !== 'undefined' ? require('react-native') : null);
-    } catch {}
+    } catch { }
   }
 
   if (!react || typeof react.createElement !== 'function') {
@@ -139,15 +139,16 @@ export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, un
   let componentTarget: any = node.type;
 
   if (reactNative && typeof reactNative === 'object') {
-    if (node.type in reactNative) {
-      componentTarget = reactNative[node.type];
-    } else if (node.type === 'SafeAreaView') {
+    if (node.type === 'SafeAreaView') {
       componentTarget = reactNative.SafeAreaView || reactNative.View;
+    } else if (node.type in reactNative) {
+      componentTarget = reactNative[node.type];
+    } else {
+      componentTarget = reactNative.View;
     }
   }
 
-  const childElements = node.children.map((c) => renderNativeNode(c, react, reactNative));
-  const { testId, key, children: propChildren, ...restProps } = node.props;
+  const { testId, key, children: propChildren, style: rawStyle, ...restProps } = node.props;
   const nativeProps: Record<string, unknown> = {
     ...restProps,
     testID: testId,
@@ -155,6 +156,36 @@ export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, un
   if (key !== undefined) {
     nativeProps['key'] = key;
   }
+
+  // Ensure root-like or SafeAreaView containers always have explicit flex and dimension bounds
+  if (node.type === 'SafeAreaView') {
+    nativeProps['style'] = [{ flex: 1, width: '100%', height: '100%' }, rawStyle];
+  } else if (rawStyle !== undefined) {
+    nativeProps['style'] = rawStyle;
+  }
+
+  // Protect against invalid local URIs (e.g. { uri: 'assets/logo.png' }) which crash RCTImageLoader on iOS and OkHttp on Android
+  if (node.type === 'Image' && reactNative && reactNative.View) {
+    const src = nativeProps['source'] as any;
+    if (src && typeof src === 'object' && typeof src.uri === 'string') {
+      const uri = src.uri;
+      if (!uri.startsWith('http://') && !uri.startsWith('https://') && !uri.startsWith('data:') && !uri.startsWith('file://')) {
+        return createElement(
+          reactNative.View,
+          {
+            testID: nativeProps['testID'],
+            style: [
+              nativeProps['style'],
+              { backgroundColor: '#EC297B', alignItems: 'center', justifyContent: 'center' }
+            ],
+          },
+          createElement(reactNative.Text, { style: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 } }, 'F')
+        );
+      }
+    }
+  }
+
+  const childElements = node.children.map((c) => renderNativeNode(c, react, reactNative));
 
   if (propChildren !== undefined && childElements.length === 0) {
     return createElement(componentTarget, nativeProps, propChildren);

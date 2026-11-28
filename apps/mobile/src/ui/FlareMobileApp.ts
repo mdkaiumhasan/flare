@@ -290,7 +290,7 @@ export class FlareMobileAppController {
       return SafeAreaView(
         {
           testId: 'mobile_app_root',
-          style: { flex: 1, backgroundColor: pageBg },
+          style: { flex: 1, width: '100%', height: '100%', backgroundColor: pageBg },
         },
         StatusBar({ barStyle: isNight ? 'light-content' : 'dark-content' }),
         renderMobileAuthScreen(this.state, actions, this.authLocal, (patch) => {
@@ -372,7 +372,7 @@ export class FlareMobileAppController {
     return SafeAreaView(
       {
         testId: 'mobile_app_root',
-        style: { flex: 1, backgroundColor: pageBg },
+        style: { flex: 1, width: '100%', height: '100%', backgroundColor: pageBg },
       },
       StatusBar({ barStyle: isNight ? 'light-content' : 'dark-content' }),
       // Top Navigation Bar

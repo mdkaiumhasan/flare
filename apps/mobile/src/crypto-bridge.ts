@@ -124,10 +124,14 @@ export function encryptTalkPayload(
   }
   const ivHex = generateRandomHex(12);
   const tagHex = computeHmacSha256Hex(keyHex, `${threadId}:${seq}:${plaintext}`);
-  const b64 =
-    typeof Buffer !== 'undefined'
-      ? Buffer.from(plaintext, 'utf8').toString('base64')
-      : btoa(encodeURIComponent(plaintext));
+  let b64 = '';
+  if (typeof Buffer !== 'undefined') {
+    b64 = Buffer.from(plaintext, 'utf8').toString('base64');
+  } else if (typeof btoa !== 'undefined') {
+    b64 = btoa(encodeURIComponent(plaintext));
+  } else {
+    b64 = encodeURIComponent(plaintext);
+  }
   return { cipherPayloadB64: b64, cipherIvHex: ivHex, cipherTagHex: tagHex };
 }
 
@@ -161,10 +165,14 @@ export function decryptTalkPayload(
     } catch {}
   }
   try {
-    const text =
-      typeof Buffer !== 'undefined'
-        ? Buffer.from(cipherPayloadB64, 'base64').toString('utf8')
-        : decodeURIComponent(atob(cipherPayloadB64));
+    let text = fallback;
+    if (typeof Buffer !== 'undefined') {
+      text = Buffer.from(cipherPayloadB64, 'base64').toString('utf8');
+    } else if (typeof atob !== 'undefined') {
+      text = decodeURIComponent(atob(cipherPayloadB64));
+    } else {
+      text = decodeURIComponent(cipherPayloadB64);
+    }
     return { text, verified: true };
   } catch {
     return { text: fallback, verified: false };

@@ -43,9 +43,10 @@ export function renderMobileAuthScreen(
   return ScrollView(
     {
       testId: 'mobile_auth_screen',
-      style: { flex: 1, backgroundColor: pageBg },
+      style: { flex: 1, width: '100%', backgroundColor: pageBg },
       contentContainerStyle: {
         flexGrow: 1,
+        width: '100%',
         alignItems: 'center',
         justifyContent: 'center',
         padding: 20,
