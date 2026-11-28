@@ -27,7 +27,7 @@ jobs:
           node-version: 20
 
       - name: Install Monorepo Dependencies
-        run: npm ci
+        run: npm ci --engine-strict=false
 
       - name: Build Monorepo TypeScript Packages
         run: |
@@ -39,7 +39,7 @@ jobs:
       - name: Install Native iOS Build Tools
         run: |
           cd apps/mobile
-          npm install --no-save expo@~52.0.0 react@18.3.1 react-native@0.76.6
+          npm install --no-save --legacy-peer-deps expo@~52.0.0 react@18.3.1 react-native@0.76.6
 
       - name: Generate Native Xcode Project (Expo Prebuild)
         run: |
@@ -107,7 +107,7 @@ jobs:
           java-version: '17'
 
       - name: Install Monorepo Dependencies
-        run: npm ci
+        run: npm ci --engine-strict=false
 
       - name: Build Monorepo TypeScript Packages
         run: |
@@ -119,7 +119,7 @@ jobs:
       - name: Install Native Android Build Tools
         run: |
           cd apps/mobile
-          npm install --no-save expo@~52.0.0 react@18.3.1 react-native@0.76.6
+          npm install --no-save --legacy-peer-deps expo@~52.0.0 react@18.3.1 react-native@0.76.6
 
       - name: Generate Native Android Project (Expo Prebuild)
         run: |
@@ -133,7 +133,7 @@ jobs:
         run: |
           cd apps/mobile/android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon --stacktrace
         env:
           NODE_OPTIONS: '--max-old-space-size=4096'
 

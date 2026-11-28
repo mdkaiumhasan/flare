@@ -5,7 +5,7 @@
   "description": "FLARE — Sovereign Enterprise Real-Time Human Synchronicity & Collision Platform",
   "packageManager": "npm@11.13.0",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=20.0.0"
   },
   "workspaces": [
     "packages/proto",
