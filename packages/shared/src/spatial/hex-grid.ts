@@ -29,8 +29,18 @@ export function formatHexCellId(resolution: number, q: number, r: number): strin
 }
 
 export function cellIdToHash64Hex(cellId: string): string {
-  const digest = createHash('sha256').update(cellId, 'utf8').digest();
-  return digest.subarray(0, 8).toString('hex');
+  const digest: any = createHash('sha256').update(cellId, 'utf8').digest();
+  if (typeof digest === 'string') {
+    return digest.slice(0, 16);
+  }
+  if (digest && typeof digest.subarray === 'function') {
+    return digest.subarray(0, 8).toString('hex');
+  }
+  if (digest && typeof digest.slice === 'function') {
+    const s = digest.slice(0, 8);
+    return typeof s.toString === 'function' ? s.toString('hex') : String(s);
+  }
+  return Buffer.from(digest).subarray(0, 8).toString('hex');
 }
 
 export function parseHexCellId(cellId: string): HexCell {

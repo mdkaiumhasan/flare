@@ -14,4 +14,5 @@ const performance = {
   timeOrigin: Date.now(),
 };
 
-module.exports = { performance };
+export { performance };
+export default { performance };

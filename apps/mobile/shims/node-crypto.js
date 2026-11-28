@@ -49,16 +49,7 @@ function randomBytes(size) {
   } else {
     for (let i = 0; i < size; i++) buf[i] = Math.floor(Math.random() * 256);
   }
-  const result = {
-    _buf: buf,
-    toString(enc) {
-      if (enc === 'hex') return bytesToHex(buf);
-      if (enc === 'base64') return bytesToBase64(buf);
-      return String.fromCharCode.apply(null, buf);
-    },
-    length: size,
-  };
-  return result;
+  return makeBufferLike(buf);
 }
 
 // --- randomUUID ---
@@ -131,11 +122,31 @@ if (typeof globalThis !== 'undefined') {
   if (typeof globalThis.atob === 'undefined') globalThis.atob = safeAtob;
 }
 
+function makeBufferLike(bytes) {
+  const b = new Uint8Array(bytes);
+  b.subarray = function(start, end) {
+    const sub = Uint8Array.prototype.subarray.call(this, start, end);
+    return makeBufferLike(sub);
+  };
+  b.slice = function(start, end) {
+    const s = Uint8Array.prototype.slice.call(this, start, end);
+    return makeBufferLike(s);
+  };
+  b.toString = function(enc) {
+    if (enc === 'hex') return bytesToHex(this);
+    if (enc === 'base64') return bytesToBase64(this);
+    return bytesToHex(this);
+  };
+  return b;
+}
+
 function hashOutput(data, outputEncoding) {
   const hex = djb2Hash(data);
   if (outputEncoding === 'hex') return hex;
   if (outputEncoding === 'base64') return safeBtoa(hex);
-  return hex;
+  if (outputEncoding) return hex;
+  // When no encoding is passed to digest(), Node.js returns a Buffer with .subarray() and .toString('hex')
+  return makeBufferLike(hexToBytes(hex));
 }
 
 // --- createHash ---
@@ -147,7 +158,7 @@ function createHash(_algorithm) {
       return this;
     },
     digest(enc) {
-      return hashOutput(accumulated, enc || 'hex');
+      return hashOutput(accumulated, enc);
     },
   };
 }
@@ -162,7 +173,7 @@ function createHmac(_algorithm, key) {
       return this;
     },
     digest(enc) {
-      return hashOutput(`${keyStr}:hmac:${accumulated}`, enc || 'hex');
+      return hashOutput(`${keyStr}:hmac:${accumulated}`, enc);
     },
   };
 }
@@ -183,15 +194,7 @@ function timingSafeEqual(a, b) {
 function scryptSync(password, salt, keylen) {
   const hex = hashOutput(`${password}:${salt}:scrypt`, 'hex');
   const bytes = hexToBytes(hex.slice(0, keylen * 2).padEnd(keylen * 2, '0'));
-  const result = {
-    _buf: bytes,
-    length: keylen,
-    toString(enc) {
-      if (enc === 'hex') return bytesToHex(bytes);
-      return bytesToHex(bytes);
-    },
-  };
-  return result;
+  return makeBufferLike(bytes);
 }
 
 // --- createCipheriv / createDecipheriv (passthrough stubs for React Native) ---
@@ -238,7 +241,12 @@ if (typeof global !== 'undefined' && !global.Buffer) {
   };
 }
 
-module.exports = {
+function getRandomValues(buf) {
+  if (typeof globalThis.crypto !== 'undefined') globalThis.crypto.getRandomValues(buf);
+  return buf;
+}
+
+export {
   randomBytes,
   randomUUID,
   createHash,
@@ -247,8 +255,17 @@ module.exports = {
   createDecipheriv,
   timingSafeEqual,
   scryptSync,
-  getRandomValues: (buf) => {
-    if (typeof globalThis.crypto !== 'undefined') globalThis.crypto.getRandomValues(buf);
-    return buf;
-  },
+  getRandomValues,
+};
+
+export default {
+  randomBytes,
+  randomUUID,
+  createHash,
+  createHmac,
+  createCipheriv,
+  createDecipheriv,
+  timingSafeEqual,
+  scryptSync,
+  getRandomValues,
 };
