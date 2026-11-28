@@ -9,6 +9,7 @@
  */
 
 import { View, Text, TouchableOpacity, TextInput, ScrollView, Image } from '../elements.js';
+import { FLARE_OFFICIAL_LOGO_DATA_URI } from '../assets-base64.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
 export interface MobileAuthScreenLocalState {
@@ -68,7 +69,7 @@ export function renderMobileAuthScreen(
       View(
         { style: { flexDirection: 'row', alignItems: 'center', gap: 8 } },
         Image({
-          source: { uri: 'assets/logo.png' },
+          source: { uri: FLARE_OFFICIAL_LOGO_DATA_URI },
           style: { width: 32, height: 32, borderRadius: 8 },
         }),
         Text(
@@ -81,9 +82,9 @@ export function renderMobileAuthScreen(
           testId: 'auth_theme_toggle_btn',
           onPress: () => actions.toggleTheme(),
           style: {
-            paddingHorizontal: 12,
-            height: 32,
-            borderRadius: 999,
+            width: 36,
+            height: 36,
+            borderRadius: 18,
             backgroundColor: isNight ? '#1B2132' : '#F4F5FA',
             borderWidth: 1,
             borderColor: bdrColor,
@@ -94,9 +95,9 @@ export function renderMobileAuthScreen(
         Text(
           {
             testId: 'auth_theme_toggle_text',
-            style: { fontSize: 12, fontWeight: '600', color: txtColor },
+            style: { fontSize: 18, color: txtColor },
           },
-          isNight ? 'Dark Mode' : 'Light Mode'
+          isNight ? '\u263D' : '\u2600'
         )
       )
     ),
@@ -228,7 +229,7 @@ export function renderMobileAuthScreen(
         testId: 'auth_handle_input',
         value: authLocal.handle,
         onChangeText: (v: string) => setAuthLocal({ handle: v }),
-        placeholder: 'Username (without @)',
+        placeholder: 'Username',
         placeholderTextColor: subColor,
         autoCapitalize: 'none',
         style: {
@@ -247,7 +248,7 @@ export function renderMobileAuthScreen(
         testId: 'auth_password_input',
         value: authLocal.password,
         onChangeText: (v: string) => setAuthLocal({ password: v }),
-        placeholder: 'Password (min 6 characters)',
+        placeholder: 'Password',
         placeholderTextColor: subColor,
         secureTextEntry: true,
         style: {
