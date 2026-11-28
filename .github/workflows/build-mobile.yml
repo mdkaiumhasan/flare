@@ -13,10 +13,10 @@ on:
         default: 'https://api.flare.app'
 
 jobs:
-  # ── JOB 1: BUILD IOS IPA (FOR SIDELOADLY / TROLLSTORE) ON GITHUB MACOS RUNNER ──
+  # ── JOB 1: BUILD IOS IPA (FOR SIDELOADLY) ON GITHUB MACOS RUNNER ──
   build-ios:
     name: Build iOS IPA (For Sideloadly)
-    runs-on: macos-14
+    runs-on: macos-13
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,10 +25,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
-
-      - name: Select Xcode Version
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app
 
       - name: Install Monorepo Dependencies
         run: npm ci
@@ -49,9 +45,14 @@ jobs:
       - name: Generate Native Xcode Project (Expo Prebuild)
         run: |
           cd apps/mobile
-          npx expo prebuild --platform ios --clean
+          npx expo prebuild --platform ios --clean --no-install
         env:
           EXPO_PUBLIC_FLARE_API_URL: ${{ github.event.inputs.api_url || 'https://api.flare.app' }}
+
+      - name: Install CocoaPods
+        run: |
+          cd apps/mobile/ios
+          pod install
 
       - name: Build iOS Application Archive (Unsigned for Sideloadly)
         run: |
@@ -96,7 +97,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -116,19 +116,21 @@ jobs:
 
       - name: Install Native Android Build Tools
         run: |
+          npm install -g eas-cli expo-cli
           cd apps/mobile
           npm install --no-save expo@~52.0.0 react@18.3.1 react-native@0.76.6 @expo/metro-config
 
       - name: Generate Native Android Project (Expo Prebuild)
         run: |
           cd apps/mobile
-          npx expo prebuild --platform android --clean
+          npx expo prebuild --platform android --clean --no-install
         env:
           EXPO_PUBLIC_FLARE_API_URL: ${{ github.event.inputs.api_url || 'https://api.flare.app' }}
 
       - name: Build Release Android APK
         run: |
           cd apps/mobile/android
+          chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
       - name: Locate and Move APK
