@@ -675,10 +675,15 @@ test('11.3 Enterprise Security Headers, Anti-Reverse Engineering, ETag 304 Cachi
     });
     assert.equal(cachedGet.status, 304);
 
-    // 3. Official Logo Caching & Immutability
+    // 3. Official Logo & Custom Chat Bubble Icon Caching & Immutability
     const logoRes = await fetch(`${baseUrl}/logo.png`);
     assert.equal(logoRes.status, 200);
     assert.ok(logoRes.headers.get('cache-control')?.includes('immutable'));
+
+    const chatIcoRes = await fetch(`${baseUrl}/chat-icon.png`);
+    assert.equal(chatIcoRes.status, 200);
+    assert.equal(chatIcoRes.headers.get('content-type'), 'image/png');
+    assert.ok(chatIcoRes.headers.get('cache-control')?.includes('immutable'));
 
     // 4. Rate-Limiting Protection against DDoS / Brute-force
     const rateHeaders = await fetch(`${baseUrl}/api/auth/register`, {
