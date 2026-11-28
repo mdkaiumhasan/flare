@@ -1630,8 +1630,8 @@ export function renderWebDashboardHtml(
                 '</div>' +
                 '<div class="prof-action-btns" style="display:flex;gap:7px;flex-wrap:wrap;padding-top:8px;align-items:center;">' +
                   (isMe
-                    ? '<button type="button" class="btn ' + (profEditing ? '' : 'btn-primary') + ' btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">' + IC.pen + '<span>' + (profEditing ? 'Cancel Editing' : 'Edit Profile') + '</span></button>' +
-                      '<button type="button" class="btn ' + (!profEditing && profTab === 'settings' ? 'btn-primary' : '') + ' btn-sm btn-pill" onclick="window.flareApp.setProfTab(\\'settings\\')">' + IC.settings + '<span>Settings</span></button>'
+                    ? '<button type="button" class="btn ' + (!profEditing && profTab !== 'settings' ? 'btn-primary' : '') + ' btn-sm btn-pill" onclick="window.flareApp.toggleEditProfile()">' + IC.pen + '<span>' + (profEditing ? 'Cancel Editing' : 'Edit Profile') + '</span></button>' +
+                      '<button type="button" class="btn ' + (!profEditing && profTab === 'settings' ? 'btn-primary' : '') + ' btn-sm btn-pill" onclick="window.flareApp.setProfTab(' + (!profEditing && profTab === 'settings' ? '\\'timeline\\'' : '\\'settings\\'') + ')">' + IC.settings + '<span>Settings</span></button>'
                     : '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.startTalkWith(\\'' + esc(p.handle) + '\\')">' + IC.chat + '<span>' + (p.viewerConnectionTier === 'INNER' || p.viewerConnectionTier === 'OUTER' ? 'Open Talk' : 'Send Knock') + '</span></button>' +
                       (p.viewerConnectionTier === 'INNER' || p.viewerConnectionTier === 'OUTER'
                         ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openDoor(\\'' + esc(p.userId) + '\\')">Meet Halfway</button>' +
@@ -1663,8 +1663,6 @@ export function renderWebDashboardHtml(
               '<div class="seg-track">' +
                 '<button type="button" class="seg-btn ' + (!profEditing && profTab === 'timeline' ? 'active' : '') + '" onclick="window.flareApp.setProfTab(\\'timeline\\')">Timeline</button>' +
                 '<button type="button" class="seg-btn ' + (!profEditing && profTab === 'about' ? 'active' : '') + '" onclick="window.flareApp.setProfTab(\\'about\\')">About</button>' +
-                (isMe ? '<button type="button" class="seg-btn ' + (profEditing ? 'active' : '') + '" onclick="window.flareApp.toggleEditProfile()">Edit Profile</button>' : '') +
-                (isMe ? '<button type="button" class="seg-btn ' + (!profEditing && profTab === 'settings' ? 'active' : '') + '" onclick="window.flareApp.setProfTab(\\'settings\\')">' + IC.settings + '<span>Settings</span></button>' : '') +
               '</div>' +
             '</div>' +
           '</div>';
