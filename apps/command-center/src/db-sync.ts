@@ -15,7 +15,7 @@ import type { MerkleAuditRecord } from '@flare/shared';
 import type { OverwatchControllersBundle } from './server.js';
 
 const DEFAULT_PG_URL =
-  'postgres://flare_admin:225387@127.0.0.1:5435/flare_enterprise';
+  'postgresql://postgres.atufwuavlvhmnhijalib:1810299952%40Km%2F%40K@aws-1-us-west-1.pooler.supabase.com:6543/postgres';
 
 export class OverwatchPostgresPersistence {
   private pool: Pool | null = null;
@@ -30,10 +30,12 @@ export class OverwatchPostgresPersistence {
       return;
     }
     const url = databaseUrl ?? process.env['FLARE_DATABASE_URL'] ?? process.env['DATABASE_URL'] ?? DEFAULT_PG_URL;
+    const isLocal = url.includes('localhost') || url.includes('127.0.0.1');
     this.pool = new Pool({
       connectionString: url,
+      ssl: isLocal ? undefined : { rejectUnauthorized: false },
       max: 10,
-      connectionTimeoutMillis: 3000,
+      connectionTimeoutMillis: 10000,
     });
   }
 

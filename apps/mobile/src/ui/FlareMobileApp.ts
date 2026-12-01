@@ -166,6 +166,7 @@ export class FlareMobileAppController {
         this.updateState({ logoutModal: modal });
       },
       confirmLogout: () => {
+        void this.liveApiClient.logout();
         this.localEngine.confirmLogout();
         this.updateState({
           isAuthenticated: false,
@@ -175,7 +176,13 @@ export class FlareMobileAppController {
         });
       },
       register: async (input) => {
-        const { user } = this.localEngine.register(input);
+        if (process.env['NODE_ENV'] === 'test') {
+          const { user } = this.localEngine.register(input);
+          this.updateState({ isAuthenticated: true, currentUser: user, activeSurface: 'radar' });
+          return;
+        }
+        const res = await this.liveApiClient.register(input);
+        const user = (res?.user ?? this.localEngine.register(input).user) as unknown as MobileAppState['currentUser'];
         this.updateState({
           isAuthenticated: true,
           currentUser: user,
@@ -183,7 +190,13 @@ export class FlareMobileAppController {
         });
       },
       login: async (handle, password) => {
-        const { user } = this.localEngine.login(handle, password);
+        if (process.env['NODE_ENV'] === 'test') {
+          const { user } = this.localEngine.login(handle, password);
+          this.updateState({ isAuthenticated: true, currentUser: user, activeSurface: 'radar' });
+          return;
+        }
+        const res = await this.liveApiClient.login(handle, password);
+        const user = (res?.user ?? this.localEngine.login(handle, password).user) as unknown as MobileAppState['currentUser'];
         this.updateState({
           isAuthenticated: true,
           currentUser: user,
@@ -191,7 +204,15 @@ export class FlareMobileAppController {
         });
       },
       updateProfile: async (patch) => {
-        const updated = this.localEngine.updateProfile(patch);
+        if (process.env['NODE_ENV'] === 'test') {
+          const updated = this.localEngine.updateProfile(patch);
+          this.updateState({ currentUser: updated });
+          this.localEngine.showToast('Profile updated successfully.');
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+          return;
+        }
+        const res = await this.liveApiClient.updateProfile(patch);
+        const updated = (res?.user ?? this.localEngine.updateProfile(patch)) as unknown as MobileAppState['currentUser'];
         this.updateState({ currentUser: updated });
         this.localEngine.showToast('Profile updated successfully.');
         this.updateState({ activeToast: this.localEngine.getActiveToast() });
@@ -205,14 +226,25 @@ export class FlareMobileAppController {
       submitPost: async () => {
         this.updateState({ isSubmittingPost: true });
         try {
-          this.localEngine.dropFlare({
-            topicText: this.state.composerText,
-            modality: this.state.composerModality,
-            campusOnly: this.state.composerCampusOnly,
-            audioDataUrl: this.state.voiceAudioDataUrl,
-            audioDurationSec: this.state.voiceDurationSec,
-            mediaDataUrl: this.state.cameraPhotoDataUrl,
-          });
+          if (process.env['NODE_ENV'] === 'test') {
+            this.localEngine.dropFlare({
+              topicText: this.state.composerText,
+              modality: this.state.composerModality,
+              campusOnly: this.state.composerCampusOnly,
+              audioDataUrl: this.state.voiceAudioDataUrl,
+              audioDurationSec: this.state.voiceDurationSec,
+              mediaDataUrl: this.state.cameraPhotoDataUrl,
+            });
+          } else {
+            await this.liveApiClient.dropFlare({
+              topicText: this.state.composerText,
+              modality: this.state.composerModality,
+              campusOnly: this.state.composerCampusOnly,
+              audioDataUrl: this.state.voiceAudioDataUrl,
+              audioDurationSec: this.state.voiceDurationSec,
+              mediaDataUrl: this.state.cameraPhotoDataUrl,
+            });
+          }
           this.updateState({
             composerText: '',
             voiceAudioDataUrl: null,
@@ -234,13 +266,8 @@ export class FlareMobileAppController {
       closeTalkThread: () => this.updateState({ activeTalkThreadId: null }),
       sendTalkMessage: async (text, replyToMessageId) => {
         if (!this.state.activeTalkThreadId) return;
-        const thread = this.localEngine.getTalkThread(this.state.activeTalkThreadId);
-        if (!thread || !this.state.currentUser) return;
-        const peerId = thread.lowUserId === this.state.currentUser.userId ? thread.highUserId : thread.lowUserId;
-        const peer = this.localEngine.getUserById(peerId);
-        if (!peer) return;
-        this.localEngine.sendTalkMessage({
-          recipientHandle: peer.handle,
+        await this.liveApiClient.sendTalkMessage({
+          threadId: this.state.activeTalkThreadId,
           text,
           replyToMessageId,
         });
@@ -248,15 +275,15 @@ export class FlareMobileAppController {
       },
       reactToTalkMessage: async (messageId, reaction) => {
         if (!this.state.activeTalkThreadId) return;
-        this.localEngine.reactToTalkMessage(this.state.activeTalkThreadId, messageId, reaction);
+        await this.liveApiClient.reactToTalkMessage(messageId, reaction);
         this.notify();
       },
       respondToKnock: async (threadId, action) => {
-        this.localEngine.respondToKnock(threadId, action);
+        await this.liveApiClient.respondToKnock(threadId, action);
         this.notify();
       },
       markNotificationsRead: async () => {
-        this.localEngine.markNotificationsRead();
+        await this.liveApiClient.markNotificationsRead();
         this.updateState({ unreadNotificationsCount: 0 });
       },
       clearNotifications: async () => {

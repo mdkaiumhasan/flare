@@ -111,7 +111,7 @@ export function validateProfileImageDataUrl(raw: string | null | undefined, labe
 }
 
 const DEFAULT_PG_URL =
-  'postgres://flare_admin:225387@127.0.0.1:5435/flare_enterprise';
+  'postgresql://postgres.atufwuavlvhmnhijalib:1810299952%40Km%2F%40K@aws-1-us-west-1.pooler.supabase.com:6543/postgres';
 
 function sha256Hex(input: string): string {
   return createHash('sha256').update(input, 'utf8').digest('hex');

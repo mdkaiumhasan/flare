@@ -39,7 +39,7 @@ export function resolvePlatformApiBaseUrl(options: {
   const raw = (
     options.configuredUrl?.trim() ||
     process.env['EXPO_PUBLIC_FLARE_API_URL']?.trim() ||
-    'http://localhost:3000'
+    'https://kaium2005-aveline-backend.hf.space'
   ).replace(/\/+$/, '');
 
   // Android Emulator routes host loopback 127.0.0.1 / localhost via 10.0.2.2

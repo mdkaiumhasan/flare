@@ -448,7 +448,7 @@ test('11.5 apps/mobile: Live Network Client, Android Emulator URL Mapping, Token
 
   // 4. Live API Client Construction & Base URL Switching
   const client = new FlareMobileLiveApiClient({ platform: 'android', isEmulator: true, storage: tokenStore });
-  assert.equal(client.getBaseUrl(), 'http://10.0.2.2:3000');
+  assert.equal(client.getBaseUrl(), 'https://kaium2005-aveline-backend.hf.space');
   client.setBaseUrl('http://192.168.1.50:3000', false);
   assert.equal(client.getBaseUrl(), 'http://192.168.1.50:3000');
 
