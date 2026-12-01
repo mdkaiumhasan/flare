@@ -27,31 +27,31 @@ function getSmartTransformation(kind: FlareMediaKind): {
     case 'avatar':
       return {
         resourceType: 'image',
-        transformation: 'c_limit,w_512,h_512,q_auto:good,f_auto',
+        transformation: 'c_limit,w_800,h_800,q_auto:best,f_auto',
         folder: 'flare/avatars',
       };
     case 'cover':
       return {
         resourceType: 'image',
-        transformation: 'c_limit,w_1280,h_720,q_auto:good,f_auto',
+        transformation: 'c_limit,w_1920,h_1080,q_auto:best,f_auto',
         folder: 'flare/covers',
       };
     case 'post_image':
       return {
         resourceType: 'image',
-        transformation: 'c_limit,w_1280,h_1280,q_auto:good,f_auto',
+        transformation: 'c_limit,w_1600,h_1600,q_auto:best,f_auto',
         folder: 'flare/moments',
       };
     case 'voice_audio':
       return {
         resourceType: 'video',
-        transformation: 'q_auto:good,ac_aac,br_64k',
+        transformation: 'q_auto:best,ac_aac,br_96k',
         folder: 'flare/voice',
       };
     case 'video':
       return {
         resourceType: 'video',
-        transformation: 'c_limit,w_1080,h_1080,q_auto:good,vc_auto',
+        transformation: 'c_limit,w_1280,h_1280,q_auto:best,vc_auto',
         folder: 'flare/videos',
       };
   }
