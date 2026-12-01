@@ -27,6 +27,37 @@ import type {
   MobileToastCardState,
 } from '../mobile-ui-ux.js';
 
+function normalizeRemoteUser(raw: Record<string, unknown> | null | undefined): MobileAppState['currentUser'] {
+  if (!raw) return null;
+  const existingProfile = (raw['profile'] && typeof raw['profile'] === 'object')
+    ? (raw['profile'] as Record<string, unknown>)
+    : {};
+  return {
+    userId: String(raw['userId'] ?? ''),
+    handle: String(raw['handle'] ?? ''),
+    displayName: String(raw['displayName'] ?? raw['handle'] ?? 'Flare User'),
+    cityLabel: String(raw['cityLabel'] ?? 'Dhaka'),
+    campusDomain: (raw['campusDomain'] as string | null | undefined) ?? null,
+    bioStatus: String(raw['bioStatus'] ?? ''),
+    trustAura: Number(raw['trustAura'] ?? 85),
+    over18Confirmed: Boolean(raw['over18Confirmed'] ?? true),
+    avatarInitial: String(raw['displayName'] ?? raw['handle'] ?? 'F').trim().slice(0, 1).toUpperCase() || 'F',
+    profile: {
+      avatarDataUrl: (existingProfile['avatarDataUrl'] ?? raw['avatarDataUrl'] ?? null) as string | null,
+      coverPhotoDataUrl: (existingProfile['coverPhotoDataUrl'] ?? raw['coverPhotoDataUrl'] ?? null) as string | null,
+      headline: String(existingProfile['headline'] ?? raw['headline'] ?? ''),
+      bio: String(existingProfile['bio'] ?? raw['bio'] ?? raw['bioStatus'] ?? ''),
+      gender: (existingProfile['gender'] ?? raw['gender'] ?? null) as string | null,
+      pronouns: String(existingProfile['pronouns'] ?? raw['pronouns'] ?? ''),
+      workplace: String(existingProfile['workplace'] ?? raw['workplace'] ?? ''),
+      education: String(existingProfile['education'] ?? raw['education'] ?? ''),
+      website: String(existingProfile['website'] ?? raw['website'] ?? ''),
+      interests: Array.isArray(existingProfile['interests']) ? (existingProfile['interests'] as string[]) : [],
+      updatedAtUnixMs: Number(existingProfile['updatedAtUnixMs'] ?? Date.now()),
+    },
+  } as unknown as MobileAppState['currentUser'];
+}
+
 export class FlareMobileAppController {
   public readonly localEngine: MobileAppClientEngine;
   public readonly liveApiClient: FlareMobileLiveApiClient;
@@ -182,7 +213,9 @@ export class FlareMobileAppController {
           return;
         }
         const res = await this.liveApiClient.register(input);
-        const user = (res?.user ?? this.localEngine.register(input).user) as unknown as MobileAppState['currentUser'];
+        const user = res?.user
+          ? normalizeRemoteUser(res.user as Record<string, unknown>)
+          : this.localEngine.register(input).user;
         this.updateState({
           isAuthenticated: true,
           currentUser: user,
@@ -196,7 +229,9 @@ export class FlareMobileAppController {
           return;
         }
         const res = await this.liveApiClient.login(handle, password);
-        const user = (res?.user ?? this.localEngine.login(handle, password).user) as unknown as MobileAppState['currentUser'];
+        const user = res?.user
+          ? normalizeRemoteUser(res.user as Record<string, unknown>)
+          : this.localEngine.login(handle, password).user;
         this.updateState({
           isAuthenticated: true,
           currentUser: user,
@@ -212,7 +247,9 @@ export class FlareMobileAppController {
           return;
         }
         const res = await this.liveApiClient.updateProfile(patch);
-        const updated = (res?.user ?? this.localEngine.updateProfile(patch)) as unknown as MobileAppState['currentUser'];
+        const updated = res?.user
+          ? normalizeRemoteUser(res.user as Record<string, unknown>)
+          : this.localEngine.updateProfile(patch);
         this.updateState({ currentUser: updated });
         this.localEngine.showToast('Profile updated successfully.');
         this.updateState({ activeToast: this.localEngine.getActiveToast() });
