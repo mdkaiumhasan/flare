@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { uploadMediaSmartCompressed } from './cloudinary-media.js';
 import {
   latLngToHexCell,
   hexKRing,
@@ -4142,9 +4143,15 @@ export function createFlareWebServer(
             topicText: String(body['topicText'] ?? ''),
             modality: body['modality'] === 'VOICE_WAVEFORM' ? 'VOICE_WAVEFORM' : body['modality'] === 'DUAL_LIVE_LENS' ? 'DUAL_LIVE_LENS' : 'LIVE_KEYSTROKE',
             campusOnly: Boolean(body['campusOnly']), pasteDetected: Boolean(body['pasteDetected']), keystrokeSamples: samples,
-            audioDataUrl: typeof body['audioDataUrl'] === 'string' ? body['audioDataUrl'] : null,
+            audioDataUrl: await uploadMediaSmartCompressed(
+              typeof body['audioDataUrl'] === 'string' ? body['audioDataUrl'] : null,
+              'voice_audio'
+            ),
             audioDurationSec: Number(body['audioDurationSec'] ?? 0),
-            mediaDataUrl: typeof body['mediaDataUrl'] === 'string' ? body['mediaDataUrl'] : null,
+            mediaDataUrl: await uploadMediaSmartCompressed(
+              typeof body['mediaDataUrl'] === 'string' ? body['mediaDataUrl'] : null,
+              'post_image'
+            ),
           });
           return sendJson(res, 200, { ...created, isCuriosityUnlocked: true });
         }
@@ -4283,9 +4290,15 @@ export function createFlareWebServer(
             clientMsgId: typeof body['clientMsgId'] === 'string' ? body['clientMsgId'] : undefined,
             kind: body['kind'] === 'VOICE' ? 'VOICE' : body['kind'] === 'PHOTO' ? 'PHOTO' : 'TEXT',
             text: typeof body['text'] === 'string' ? body['text'] : '',
-            audioDataUrl: typeof body['audioDataUrl'] === 'string' ? body['audioDataUrl'] : null,
+            audioDataUrl: await uploadMediaSmartCompressed(
+              typeof body['audioDataUrl'] === 'string' ? body['audioDataUrl'] : null,
+              'voice_audio'
+            ),
             audioDurationSec: Number(body['audioDurationSec'] ?? 0),
-            mediaDataUrl: typeof body['mediaDataUrl'] === 'string' ? body['mediaDataUrl'] : null,
+            mediaDataUrl: await uploadMediaSmartCompressed(
+              typeof body['mediaDataUrl'] === 'string' ? body['mediaDataUrl'] : null,
+              'post_image'
+            ),
             replyToMessageId: typeof body['replyToMessageId'] === 'string' ? body['replyToMessageId'] : null,
           });
           if ((sseClientsByUser.get(sent.peerUserId)?.size ?? 0) > 0) {
@@ -4361,11 +4374,14 @@ export function createFlareWebServer(
         }
         const modality = body['modality'] === 'VOICE_WAVEFORM' ? 'VOICE_WAVEFORM' : body['modality'] === 'DUAL_LIVE_LENS' ? 'DUAL_LIVE_LENS' : 'LIVE_KEYSTROKE';
         const topicText = String(body['topicText'] ?? '').trim();
-        const audioDataUrl = typeof body['audioDataUrl'] === 'string' ? body['audioDataUrl'] : null;
-        const mediaDataUrl = typeof body['mediaDataUrl'] === 'string' ? body['mediaDataUrl'] : null;
-        if (modality === 'VOICE_WAVEFORM' && (!audioDataUrl || !audioDataUrl.startsWith('data:audio/'))) return sendJson(res, 400, { error: 'Record a voice note before posting.' });
-        if (modality === 'DUAL_LIVE_LENS' && (!mediaDataUrl || !mediaDataUrl.startsWith('data:image/'))) return sendJson(res, 400, { error: 'Capture a live camera photo before posting.' });
+        const rawAudioDataUrl = typeof body['audioDataUrl'] === 'string' ? body['audioDataUrl'] : null;
+        const rawMediaDataUrl = typeof body['mediaDataUrl'] === 'string' ? body['mediaDataUrl'] : null;
+        if (modality === 'VOICE_WAVEFORM' && (!rawAudioDataUrl || !rawAudioDataUrl.startsWith('data:audio/'))) return sendJson(res, 400, { error: 'Record a voice note before posting.' });
+        if (modality === 'DUAL_LIVE_LENS' && (!rawMediaDataUrl || !rawMediaDataUrl.startsWith('data:image/'))) return sendJson(res, 400, { error: 'Capture a live camera photo before posting.' });
         if (modality === 'LIVE_KEYSTROKE' && topicText.length < 4) return sendJson(res, 400, { error: 'Write at least 4 characters before posting.' });
+
+        const audioDataUrl = await uploadMediaSmartCompressed(rawAudioDataUrl, 'voice_audio');
+        const mediaDataUrl = await uploadMediaSmartCompressed(rawMediaDataUrl, 'post_image');
 
         const podId = `pod_${randomBytes(5).toString('hex')}`, capsuleId = `cap_${randomBytes(5).toString('hex')}`, cell = latLngToHexCell(u.lat, u.lng, 9);
         mem.pods.set(podId, { podId, title: topicText || `${u.displayName}'s Pod`, hostUserId: u.userId, quorumLocked: false, expiresAtMs: Date.now() + 2700_000, lastHex: '', members: [u.userId], messages: [], ballots: new Set() });
