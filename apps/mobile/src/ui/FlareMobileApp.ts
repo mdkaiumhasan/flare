@@ -83,7 +83,11 @@ export class FlareMobileAppController {
 
   constructor(platform: 'ios' | 'android' = 'android', apiUrl?: string) {
     this.localEngine = new MobileAppClientEngine('day');
-    this.liveApiClient = new FlareMobileLiveApiClient({ platform, configuredUrl: apiUrl });
+    const storage =
+      typeof globalThis !== 'undefined' && (globalThis as any).FlareSessionStorage
+        ? (globalThis as any).FlareSessionStorage
+        : undefined;
+    this.liveApiClient = new FlareMobileLiveApiClient({ platform, configuredUrl: apiUrl, storage });
 
     this.state = {
       theme: this.localEngine.getTheme(),
@@ -111,6 +115,40 @@ export class FlareMobileAppController {
       cameraPhotoDataUrl: null,
       isSubmittingPost: false,
     };
+  }
+
+  public async restoreSession(): Promise<void> {
+    try {
+      const storage =
+        typeof globalThis !== 'undefined' ? (globalThis as any).FlareSessionStorage : null;
+      const token = await this.liveApiClient.restoreSessionToken();
+      const rawUser = storage && typeof storage.getItem === 'function' ? await storage.getItem('flare_auth_user') : null;
+      if (token && rawUser) {
+        const parsed = JSON.parse(rawUser) as Record<string, unknown>;
+        const user = normalizeRemoteUser(parsed);
+        if (user) {
+          this.updateState({
+            isAuthenticated: true,
+            currentUser: user,
+          });
+        }
+      }
+    } catch {
+      // Ignore corrupt cached session
+    }
+  }
+
+  private async persistUserSession(user: MobileAppState['currentUser']): Promise<void> {
+    try {
+      const storage =
+        typeof globalThis !== 'undefined' ? (globalThis as any).FlareSessionStorage : null;
+      if (!storage) return;
+      if (user) {
+        await storage.setItem('flare_auth_user', JSON.stringify(user));
+      } else {
+        await storage.removeItem('flare_auth_user');
+      }
+    } catch {}
   }
 
   public getState(): MobileAppState {
@@ -198,6 +236,7 @@ export class FlareMobileAppController {
       },
       confirmLogout: () => {
         void this.liveApiClient.logout();
+        void this.persistUserSession(null);
         this.localEngine.confirmLogout();
         this.updateState({
           isAuthenticated: false,
@@ -216,6 +255,7 @@ export class FlareMobileAppController {
         const user = res?.user
           ? normalizeRemoteUser(res.user as Record<string, unknown>)
           : this.localEngine.register(input).user;
+        await this.persistUserSession(user);
         this.updateState({
           isAuthenticated: true,
           currentUser: user,
@@ -232,6 +272,7 @@ export class FlareMobileAppController {
         const user = res?.user
           ? normalizeRemoteUser(res.user as Record<string, unknown>)
           : this.localEngine.login(handle, password).user;
+        await this.persistUserSession(user);
         this.updateState({
           isAuthenticated: true,
           currentUser: user,
@@ -250,6 +291,7 @@ export class FlareMobileAppController {
         const updated = res?.user
           ? normalizeRemoteUser(res.user as Record<string, unknown>)
           : this.localEngine.updateProfile(patch);
+        await this.persistUserSession(updated);
         this.updateState({ currentUser: updated });
         this.localEngine.showToast('Profile updated successfully.');
         this.updateState({ activeToast: this.localEngine.getActiveToast() });
@@ -412,11 +454,29 @@ export class FlareMobileAppController {
         );
         break;
       case 'profile': {
-        const layout = this.localEngine.getProfileLayout(this.state.visitingHandle ?? undefined);
+        let layout;
+        try {
+          layout = this.localEngine.getProfileLayout(this.state.visitingHandle ?? undefined);
+        } catch {
+          const cu = this.state.currentUser;
+          layout = {
+            user: cu,
+            isOwnProfile: !this.state.visitingHandle || this.state.visitingHandle === cu?.handle,
+            isMutualCircle: false,
+            stats: [
+              { id: 'posts' as const, label: 'POSTS', count: 0 },
+              { id: 'circle' as const, label: 'CIRCLE', count: 0 },
+              { id: 'close15' as const, label: 'CLOSE 15', count: 0 },
+              { id: 'trust' as const, label: 'TRUST AURA', count: (cu as any)?.trustAura ?? 85 },
+            ],
+            posts: [],
+            circleMembers: [],
+          };
+        }
         screenContent = renderMobileProfileScreen(
           this.state,
           actions,
-          layout,
+          layout as any,
           this.profileEditDraft,
           (p) => {
             this.profileEditDraft = p;

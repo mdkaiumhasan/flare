@@ -47,6 +47,59 @@ globalThis.ReactNative = ReactNative;
 // Register Ionicons for the professional Icon component system
 globalThis.FlareIcons = { Ionicons };
 
+// Persistent session storage using Expo FileSystem (survives app kill/restart)
+globalThis.FlareSessionStorage = {
+  _cache: {},
+  _loaded: false,
+  _filePath: function () {
+    try {
+      const FS = require('expo-file-system');
+      return FS && FS.documentDirectory ? FS.documentDirectory + 'flare_session.json' : null;
+    } catch {
+      return null;
+    }
+  },
+  _ensureLoaded: async function () {
+    if (this._loaded) return;
+    this._loaded = true;
+    try {
+      const FS = require('expo-file-system');
+      const path = this._filePath();
+      if (!path) return;
+      const info = await FS.getInfoAsync(path);
+      if (info && info.exists) {
+        const raw = await FS.readAsStringAsync(path);
+        const parsed = JSON.parse(raw || '{}');
+        if (parsed && typeof parsed === 'object') {
+          this._cache = parsed;
+        }
+      }
+    } catch {}
+  },
+  _flush: async function () {
+    try {
+      const FS = require('expo-file-system');
+      const path = this._filePath();
+      if (!path) return;
+      await FS.writeAsStringAsync(path, JSON.stringify(this._cache));
+    } catch {}
+  },
+  getItem: async function (key) {
+    await this._ensureLoaded();
+    return Object.prototype.hasOwnProperty.call(this._cache, key) ? this._cache[key] : null;
+  },
+  setItem: async function (key, value) {
+    await this._ensureLoaded();
+    this._cache[key] = String(value);
+    await this._flush();
+  },
+  removeItem: async function (key) {
+    await this._ensureLoaded();
+    delete this._cache[key];
+    await this._flush();
+  },
+};
+
 // Media bridge for native image picker, camera, and voice recording
 globalThis.FlareMediaBridge = {
   pickImage: async (options = {}) => {
@@ -173,6 +226,7 @@ function FlareAppContent() {
   const controller = getSharedFlareAppController();
 
   useEffect(() => {
+    void controller.restoreSession();
     return controller.subscribe(() => {
       setTick((t) => t + 1);
     });

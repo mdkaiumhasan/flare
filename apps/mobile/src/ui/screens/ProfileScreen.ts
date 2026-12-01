@@ -64,7 +64,7 @@ export function renderMobileProfileScreen(
             position: 'relative',
           },
         },
-        user?.profile.coverPhotoDataUrl
+        user?.profile?.coverPhotoDataUrl
           ? Image({
               source: { uri: user.profile.coverPhotoDataUrl },
               style: { width: '100%', height: '100%' },
@@ -130,7 +130,7 @@ export function renderMobileProfileScreen(
                 overflow: 'hidden',
               },
             },
-            user?.profile.avatarDataUrl
+            user?.profile?.avatarDataUrl
               ? Image({
                   source: { uri: user.profile.avatarDataUrl },
                   style: { width: '100%', height: '100%' },

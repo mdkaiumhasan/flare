@@ -61,12 +61,74 @@ export function renderMobileTopBar(state: MobileAppState, actions: MobileAppActi
         'Flare'
       )
     ),
-    // Right Actions: Search + Notifications Bell
+    // Right Actions: [Everyone | Campus] + Search + Notifications Bell
     View(
       {
         testId: 'topbar_right_actions',
-        style: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+        style: { flexDirection: 'row', alignItems: 'center', gap: 6 },
       },
+      // Compact Everyone | Campus Pill Toggle
+      View(
+        {
+          testId: 'home_filter_track',
+          style: {
+            flexDirection: 'row',
+            backgroundColor: isNight ? '#1B2132' : '#F4F5FA',
+            borderRadius: 999,
+            padding: 2,
+            borderWidth: 1,
+            borderColor: bdrColor,
+          },
+        },
+        TouchableOpacity(
+          {
+            testId: 'home_filter_everyone',
+            onPress: () => actions.setComposerCampusOnly(false),
+            style: {
+              paddingHorizontal: 9,
+              height: 28,
+              borderRadius: 999,
+              backgroundColor: !state.composerCampusOnly ? '#EC297B' : 'transparent',
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text(
+            {
+              style: {
+                fontSize: 11,
+                fontWeight: !state.composerCampusOnly ? '700' : '500',
+                color: !state.composerCampusOnly ? '#FFFFFF' : subColor,
+              },
+            },
+            'Everyone'
+          )
+        ),
+        TouchableOpacity(
+          {
+            testId: 'home_filter_campus',
+            onPress: () => actions.setComposerCampusOnly(true),
+            style: {
+              paddingHorizontal: 9,
+              height: 28,
+              borderRadius: 999,
+              backgroundColor: state.composerCampusOnly ? '#EC297B' : 'transparent',
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text(
+            {
+              style: {
+                fontSize: 11,
+                fontWeight: state.composerCampusOnly ? '700' : '500',
+                color: state.composerCampusOnly ? '#FFFFFF' : subColor,
+              },
+            },
+            'Campus'
+          )
+        )
+      ),
       // Search Trigger Button
       TouchableOpacity(
         {
