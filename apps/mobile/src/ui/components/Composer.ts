@@ -117,7 +117,18 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
             {
               key: m.id,
               testId: `composer_mode_${m.label.toLowerCase()}`,
-              onPress: () => actions.setComposerModality(m.id),
+              onPress: async () => {
+                actions.setComposerModality(m.id);
+                if (m.id === 'DUAL_LIVE_LENS') {
+                  const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
+                  if (bridge && typeof bridge.pickImage === 'function') {
+                    const dataUrl = await bridge.pickImage({ aspect: [4, 3], quality: 0.75 });
+                    if (dataUrl) {
+                      actions.setCameraPhoto(dataUrl);
+                    }
+                  }
+                }
+              },
               style: {
                 height: 28,
                 paddingHorizontal: 10,
@@ -188,6 +199,118 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
           state.isSubmittingPost ? 'Posting...' : 'Post'
         )
       )
-    )
+    ),
+    // Active Camera / Voice preview & controls bar
+    state.composerModality === 'DUAL_LIVE_LENS'
+      ? View(
+          {
+            testId: 'composer_camera_panel',
+            style: {
+              marginTop: 10,
+              padding: 10,
+              borderRadius: 12,
+              backgroundColor: inputBg,
+              borderWidth: 1,
+              borderColor: inputBdr,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            },
+          },
+          state.cameraPhotoDataUrl
+            ? Image({
+                source: { uri: state.cameraPhotoDataUrl },
+                style: { width: 48, height: 48, borderRadius: 10 },
+              })
+            : Icon({ name: IC.CAMERA, size: 20, color: '#EC297B' }),
+          Text(
+            { style: { flex: 1, fontSize: 12, color: txtColor, fontWeight: '600' } },
+            state.cameraPhotoDataUrl ? 'Photo ready to post' : 'Tap to capture or choose a photo'
+          ),
+          TouchableOpacity(
+            {
+              onPress: async () => {
+                const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
+                if (bridge && typeof bridge.takePhoto === 'function') {
+                  const dataUrl = await bridge.takePhoto();
+                  if (dataUrl) actions.setCameraPhoto(dataUrl);
+                }
+              },
+              style: {
+                paddingHorizontal: 10,
+                height: 28,
+                borderRadius: 999,
+                backgroundColor: '#EC297B',
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            },
+            Text({ style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } }, 'Camera')
+          ),
+          TouchableOpacity(
+            {
+              onPress: async () => {
+                const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
+                if (bridge && typeof bridge.pickImage === 'function') {
+                  const dataUrl = await bridge.pickImage({ aspect: [4, 3], quality: 0.75 });
+                  if (dataUrl) actions.setCameraPhoto(dataUrl);
+                }
+              },
+              style: {
+                paddingHorizontal: 10,
+                height: 28,
+                borderRadius: 999,
+                backgroundColor: isNight ? '#262F44' : '#E2E8F0',
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            },
+            Text({ style: { color: txtColor, fontSize: 11, fontWeight: '700' } }, 'Gallery')
+          )
+        )
+      : null,
+    state.composerModality === 'VOICE_WAVEFORM'
+      ? View(
+          {
+            testId: 'composer_voice_panel',
+            style: {
+              marginTop: 10,
+              padding: 10,
+              borderRadius: 12,
+              backgroundColor: inputBg,
+              borderWidth: 1,
+              borderColor: inputBdr,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            },
+          },
+          Icon({ name: IC.MIC, size: 18, color: '#EC297B' }),
+          Text(
+            { style: { flex: 1, fontSize: 12, color: txtColor, fontWeight: '600' } },
+            state.voiceAudioDataUrl
+              ? `Voice note ready (${state.voiceDurationSec || 5}s)`
+              : '15s Voice Capsule mode selected'
+          ),
+          TouchableOpacity(
+            {
+              onPress: () => {
+                actions.showToast('Hold Voice in Talks or grant microphone access to record.');
+              },
+              style: {
+                paddingHorizontal: 12,
+                height: 28,
+                borderRadius: 999,
+                backgroundColor: '#EC297B',
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            },
+            Text({ style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } }, 'Record 15s')
+          )
+        )
+      : null
   );
 }

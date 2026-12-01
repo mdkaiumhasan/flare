@@ -17,6 +17,15 @@
     "assetBundlePatterns": [
       "assets/**/*"
     ],
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Flare accesses your chosen photo when sharing an image in Talks or updating your profile.",
+          "cameraPermission": "Flare uses your camera to capture live moments and update your profile photo."
+        }
+      ]
+    ],
     "ios": {
       "bundleIdentifier": "app.flare.sovereign",
       "buildNumber": "1",

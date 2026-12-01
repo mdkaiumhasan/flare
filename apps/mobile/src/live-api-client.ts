@@ -318,7 +318,7 @@ export class FlareMobileLiveApiClient {
     audioDurationSec?: number;
     mediaDataUrl?: string | null;
   }): Promise<{ capsuleId: string; podId: string }> {
-    return this.request<{ capsuleId: string; podId: string }>('POST', '/api/flare/drop', input);
+    return this.request<{ capsuleId: string; podId: string }>('POST', '/api/radar/drop-flare', input);
   }
 
   // ── ENTERPRISE TALKS (CIRCLE & KNOCKS) ──

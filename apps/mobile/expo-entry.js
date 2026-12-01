@@ -111,10 +111,9 @@ globalThis.FlareMediaBridge = {
         return null;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: options.aspect || [1, 1],
-        quality: options.quality || 0.7,
+        mediaTypes: ImagePicker.MediaTypeOptions ? ImagePicker.MediaTypeOptions.Images : ['images'],
+        allowsEditing: false,
+        quality: options.quality || 0.75,
         base64: true,
       });
       if (!result.canceled && result.assets && result.assets[0]) {
@@ -135,8 +134,8 @@ globalThis.FlareMediaBridge = {
         return null;
       }
       const result = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        quality: 0.7,
+        allowsEditing: false,
+        quality: 0.75,
         base64: true,
       });
       if (!result.canceled && result.assets && result.assets[0]) {
