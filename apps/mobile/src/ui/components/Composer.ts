@@ -121,8 +121,8 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
                 actions.setComposerModality(m.id);
                 if (m.id === 'DUAL_LIVE_LENS') {
                   const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
-                  if (bridge && typeof bridge.pickImage === 'function') {
-                    const dataUrl = await bridge.pickImage({ aspect: [4, 3], quality: 0.75 });
+                  if (bridge && typeof bridge.takePhoto === 'function') {
+                    const dataUrl = await bridge.takePhoto();
                     if (dataUrl) {
                       actions.setCameraPhoto(dataUrl);
                     }
@@ -226,7 +226,7 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
             : Icon({ name: IC.CAMERA, size: 20, color: '#EC297B' }),
           Text(
             { style: { flex: 1, fontSize: 12, color: txtColor, fontWeight: '600' } },
-            state.cameraPhotoDataUrl ? 'Photo ready to post' : 'Tap to capture or choose a photo'
+            state.cameraPhotoDataUrl ? 'Live moment captured' : 'Live camera only (no gallery uploads)'
           ),
           TouchableOpacity(
             {
@@ -238,7 +238,7 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
                 }
               },
               style: {
-                paddingHorizontal: 10,
+                paddingHorizontal: 12,
                 height: 28,
                 borderRadius: 999,
                 backgroundColor: '#EC297B',
@@ -246,27 +246,10 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
                 justifyContent: 'center',
               },
             },
-            Text({ style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } }, 'Camera')
-          ),
-          TouchableOpacity(
-            {
-              onPress: async () => {
-                const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
-                if (bridge && typeof bridge.pickImage === 'function') {
-                  const dataUrl = await bridge.pickImage({ aspect: [4, 3], quality: 0.75 });
-                  if (dataUrl) actions.setCameraPhoto(dataUrl);
-                }
-              },
-              style: {
-                paddingHorizontal: 10,
-                height: 28,
-                borderRadius: 999,
-                backgroundColor: isNight ? '#262F44' : '#E2E8F0',
-                alignItems: 'center',
-                justifyContent: 'center',
-              },
-            },
-            Text({ style: { color: txtColor, fontSize: 11, fontWeight: '700' } }, 'Gallery')
+            Text(
+              { style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } },
+              state.cameraPhotoDataUrl ? 'Retake' : 'Open Camera'
+            )
           )
         )
       : null,
