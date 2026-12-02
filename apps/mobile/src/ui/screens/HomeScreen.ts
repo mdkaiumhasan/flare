@@ -10,7 +10,7 @@
  * - Mutual Curiosity Gate when empty
  */
 
-import { View, Text, TouchableOpacity, ScrollView, Image, Icon } from '../elements.js';
+import { View, Text, TouchableOpacity, ScrollView, Image, Icon, Loader } from '../elements.js';
 import { IC } from '../icons.js';
 import { renderMobileComposer } from '../components/Composer.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
@@ -35,7 +35,24 @@ export function renderMobileHomeScreen(
       testId: 'mobile_home_screen',
       style: { flex: 1, backgroundColor: pageBg },
       contentContainerStyle: { padding: 14, paddingBottom: 80 },
+      onScrollEndDrag: (e: { nativeEvent?: { contentOffset?: { y?: number }; contentSize?: { height?: number }; layoutMeasurement?: { height?: number } } }) => {
+        const ne = e?.nativeEvent;
+        const y = ne?.contentOffset?.y ?? 0;
+        const ch = ne?.contentSize?.height ?? 0;
+        const lh = ne?.layoutMeasurement?.height ?? 0;
+        if (y < -30 || (ch > lh && y + lh >= ch - 20)) {
+          void actions.refreshFeed?.();
+        }
+      },
     },
+    state.isRefreshingFeed
+      ? Loader({
+          testId: 'home_feed_loader',
+          size: 48,
+          label: 'Refreshing live moments...',
+          theme: state.theme,
+        })
+      : null,
     // Stories Ring Carousel
     View(
       {
@@ -266,13 +283,25 @@ export function renderMobileHomeScreen(
                     )
                   )
                 : null,
-              // Live Photo
+              // Live Photo (uncropped portrait & landscape support)
               capsule.mediaDataUrl
-                ? Image({
-                    testId: `capsule_image_${capsule.capsuleId}`,
-                    source: { uri: capsule.mediaDataUrl },
-                    style: { width: '100%', height: 180, borderRadius: 12, marginTop: 4 },
-                  })
+                ? View(
+                    {
+                      style: {
+                        width: '100%',
+                        borderRadius: 12,
+                        marginTop: 4,
+                        overflow: 'hidden',
+                        backgroundColor: isNight ? '#0D111A' : '#F1F5F9',
+                      },
+                    },
+                    Image({
+                      testId: `capsule_image_${capsule.capsuleId}`,
+                      source: { uri: capsule.mediaDataUrl },
+                      resizeMode: 'contain',
+                      style: { width: '100%', height: 340 },
+                    })
+                  )
                 : null
             )
           )

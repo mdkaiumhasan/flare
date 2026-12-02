@@ -13,7 +13,7 @@
  *   - 'settings': Light/Dark theme toggle, privacy settings, and Logout button (triggers 2-step modal)
  */
 
-import { View, Text, TouchableOpacity, TextInput, ScrollView, Image, Icon } from '../elements.js';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, Image, Icon, Loader } from '../elements.js';
 import { IC } from '../icons.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 import type { MobileProfileLayoutSpec } from '../../mobile-ui-ux.js';
@@ -44,6 +44,14 @@ export function renderMobileProfileScreen(
       contentContainerStyle: { paddingBottom: 80 },
     },
     // Hero Section: Cover + Avatar + Stats
+    state.isUpdatingProfile
+      ? Loader({
+          testId: 'profile_updating_loader',
+          size: 52,
+          label: 'Uploading & optimizing photo...',
+          theme: state.theme,
+        })
+      : null,
     View(
       {
         testId: 'profile_hero_card',

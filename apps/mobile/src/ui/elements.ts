@@ -61,6 +61,9 @@ export const Image = (props: Record<string, unknown> = {}) =>
 export const Icon = (props: Record<string, unknown> = {}) =>
   createUiNode('Icon', props);
 
+export const Loader = (props: Record<string, unknown> = {}) =>
+  createUiNode('Loader', props);
+
 export const Modal = (props: Record<string, unknown> = {}, ...children: readonly (FlareUiNode | string | number | null | undefined)[]) =>
   createUiNode('Modal', props, ...children);
 
@@ -138,6 +141,26 @@ export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, un
     return node;
   }
 
+  // Resolve Loader nodes to animated Spin Swirl FlareLoaderComponent
+  if (node.type === 'Loader') {
+    const LoaderComp = typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['FlareLoaderComponent'] : undefined;
+    if (typeof LoaderComp === 'function') {
+      return createElement(LoaderComp as any, {
+        size: nativeProps['size'] ?? 52,
+        label: nativeProps['label'],
+        theme: nativeProps['theme'] ?? 'day',
+        testID: nativeProps['testID'],
+      });
+    }
+    if (reactNative && reactNative.View) {
+      return createElement(reactNative.View, {
+        testID: nativeProps['testID'],
+        style: { alignItems: 'center', justifyContent: 'center', padding: 12 },
+      });
+    }
+    return node;
+  }
+
   const createElement = react.createElement;
   let componentTarget: any = node.type;
 
@@ -185,6 +208,26 @@ export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, un
       return createElement(reactNative.View, {
         testID: nativeProps['testID'],
         style: { width: sz, height: sz },
+      });
+    }
+    return node;
+  }
+
+  // Resolve Loader nodes to animated Spin Swirl FlareLoaderComponent
+  if (node.type === 'Loader') {
+    const LoaderComp = typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['FlareLoaderComponent'] : undefined;
+    if (typeof LoaderComp === 'function') {
+      return createElement(LoaderComp as any, {
+        size: nativeProps['size'] ?? 52,
+        label: nativeProps['label'],
+        theme: nativeProps['theme'] ?? 'day',
+        testID: nativeProps['testID'],
+      });
+    }
+    if (reactNative && reactNative.View) {
+      return createElement(reactNative.View, {
+        testID: nativeProps['testID'],
+        style: { alignItems: 'center', justifyContent: 'center', padding: 12 },
       });
     }
     return node;

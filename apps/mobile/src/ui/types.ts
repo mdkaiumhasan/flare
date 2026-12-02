@@ -58,6 +58,8 @@ export interface MobileAppState {
   readonly voiceDurationSec: number;
   readonly cameraPhotoDataUrl: string | null;
   readonly isSubmittingPost: boolean;
+  readonly isRefreshingFeed?: boolean;
+  readonly isUpdatingProfile?: boolean;
 }
 
 export interface MobileAppActions {
@@ -92,6 +94,7 @@ export interface MobileAppActions {
   setVoiceData(audioDataUrl: string | null, durationSec: number): void;
   setCameraPhoto(mediaDataUrl: string | null): void;
   submitPost(): Promise<void>;
+  refreshFeed?(): Promise<void>;
   setTalksFolder(folder: 'circle' | 'knocks'): void;
   openTalkThread(threadId: string): void;
   closeTalkThread(): void;

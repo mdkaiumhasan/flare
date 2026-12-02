@@ -47,6 +47,79 @@ globalThis.ReactNative = ReactNative;
 // Register Ionicons for the professional Icon component system
 globalThis.FlareIcons = { Ionicons };
 
+// Register animated "Spin Swirl" FlareLoaderComponent (Flame logo + spinning dual-tone swirl)
+function FlareSpinSwirlLoader({ size = 56, label, theme = 'day', testID }) {
+  const spinAnim = React.useRef(new ReactNative.Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = ReactNative.Animated.loop(
+      ReactNative.Animated.timing(spinAnim, {
+        toValue: 1,
+        duration: 1100,
+        easing: ReactNative.Easing ? ReactNative.Easing.linear : undefined,
+        useNativeDriver: true,
+      })
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [spinAnim]);
+
+  const rotateOuter = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  const rotateInner = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ['90deg', '450deg'] });
+  const outerSize = size;
+  const innerSize = Math.round(size * 0.78);
+  const logoSize = Math.round(size * 0.48);
+  const txtColor = theme === 'night' ? '#CBD5E1' : '#475569';
+
+  return React.createElement(
+    ReactNative.View,
+    { testID, style: { alignItems: 'center', justifyContent: 'center', paddingVertical: 14 } },
+    React.createElement(
+      ReactNative.View,
+      { style: { width: outerSize, height: outerSize, alignItems: 'center', justifyContent: 'center' } },
+      React.createElement(ReactNative.Animated.View, {
+        style: {
+          position: 'absolute',
+          width: outerSize,
+          height: outerSize,
+          borderRadius: outerSize / 2,
+          borderWidth: 3,
+          borderTopColor: '#EC297B',
+          borderRightColor: '#F97316',
+          borderBottomColor: 'rgba(236, 41, 123, 0.18)',
+          borderLeftColor: 'transparent',
+          transform: [{ rotate: rotateOuter }],
+        },
+      }),
+      React.createElement(ReactNative.Animated.View, {
+        style: {
+          position: 'absolute',
+          width: innerSize,
+          height: innerSize,
+          borderRadius: innerSize / 2,
+          borderWidth: 2.5,
+          borderTopColor: '#F97316',
+          borderRightColor: 'rgba(249, 115, 22, 0.22)',
+          borderBottomColor: '#EC297B',
+          borderLeftColor: 'transparent',
+          transform: [{ rotate: rotateInner }],
+        },
+      }),
+      React.createElement(ReactNative.Image, {
+        source: require('./assets/logo.png'),
+        style: { width: logoSize, height: logoSize, resizeMode: 'contain' },
+      })
+    ),
+    label
+      ? React.createElement(
+          ReactNative.Text,
+          { style: { marginTop: 8, fontSize: 12, fontWeight: '600', color: txtColor } },
+          label
+        )
+      : null
+  );
+}
+globalThis.FlareLoaderComponent = FlareSpinSwirlLoader;
+
 // Persistent session storage using Expo FileSystem (survives app kill/restart)
 globalThis.FlareSessionStorage = {
   _cache: {},

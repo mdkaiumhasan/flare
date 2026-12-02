@@ -115,6 +115,8 @@ export class FlareMobileAppController {
       voiceDurationSec: 0,
       cameraPhotoDataUrl: null,
       isSubmittingPost: false,
+      isRefreshingFeed: false,
+      isUpdatingProfile: false,
     };
   }
 
@@ -331,34 +333,39 @@ export class FlareMobileAppController {
           this.updateState({ activeToast: this.localEngine.getActiveToast() });
           return;
         }
-        const res = (await this.liveApiClient.updateProfile(patch)) as unknown as Record<string, unknown>;
-        const cur = this.state.currentUser;
-        const remoteProfile = (res && res['profile'] && typeof res['profile'] === 'object')
-          ? (res['profile'] as Record<string, unknown>)
-          : {};
-        const updated = res && res['user']
-          ? normalizeRemoteUser({
-              ...(res['user'] as Record<string, unknown>),
-              profile: {
-                ...(cur?.profile as unknown as Record<string, unknown> | undefined),
-                ...patch,
-                ...remoteProfile,
-              },
-            })
-          : cur
+        this.updateState({ isUpdatingProfile: true });
+        try {
+          const res = (await this.liveApiClient.updateProfile(patch)) as unknown as Record<string, unknown>;
+          const cur = this.state.currentUser;
+          const remoteProfile = (res && res['profile'] && typeof res['profile'] === 'object')
+            ? (res['profile'] as Record<string, unknown>)
+            : {};
+          const updated = res && res['user']
             ? normalizeRemoteUser({
-                ...(cur as unknown as Record<string, unknown>),
+                ...(res['user'] as Record<string, unknown>),
                 profile: {
-                  ...(cur.profile as unknown as Record<string, unknown>),
+                  ...(cur?.profile as unknown as Record<string, unknown> | undefined),
                   ...patch,
                   ...remoteProfile,
                 },
               })
-            : this.localEngine.updateProfile(patch);
-        await this.persistUserSession(updated);
-        this.updateState({ currentUser: updated });
-        this.localEngine.showToast('Profile updated successfully.');
-        this.updateState({ activeToast: this.localEngine.getActiveToast() });
+            : cur
+              ? normalizeRemoteUser({
+                  ...(cur as unknown as Record<string, unknown>),
+                  profile: {
+                    ...(cur.profile as unknown as Record<string, unknown>),
+                    ...patch,
+                    ...remoteProfile,
+                  },
+                })
+              : this.localEngine.updateProfile(patch);
+          await this.persistUserSession(updated);
+          this.updateState({ currentUser: updated });
+          this.localEngine.showToast('Profile updated successfully.');
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        } finally {
+          this.updateState({ isUpdatingProfile: false });
+        }
       },
       setComposerText: (text) => this.updateState({ composerText: text }),
       setComposerModality: (modality) => this.updateState({ composerModality: modality }),
@@ -367,6 +374,15 @@ export class FlareMobileAppController {
       setVoiceData: (audioDataUrl, durationSec) =>
         this.updateState({ voiceAudioDataUrl: audioDataUrl, voiceDurationSec: durationSec }),
       setCameraPhoto: (mediaDataUrl) => this.updateState({ cameraPhotoDataUrl: mediaDataUrl }),
+      refreshFeed: async () => {
+        if (this.state.isRefreshingFeed) return;
+        this.updateState({ isRefreshingFeed: true });
+        try {
+          await this.refreshRemoteState();
+        } finally {
+          this.updateState({ isRefreshingFeed: false });
+        }
+      },
       submitPost: async () => {
         this.updateState({ isSubmittingPost: true });
         try {
