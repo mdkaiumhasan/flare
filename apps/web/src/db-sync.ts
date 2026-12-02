@@ -812,14 +812,14 @@ export class WebPostgresPersistence {
 
     const cleanText = input.topicText.trim();
     if (input.modality === 'VOICE_WAVEFORM') {
-      if (!input.audioDataUrl || !input.audioDataUrl.startsWith('data:audio/')) {
+      if (!input.audioDataUrl || (!input.audioDataUrl.startsWith('data:audio/') && !input.audioDataUrl.startsWith('https://'))) {
         throw new Error('Record a short voice note before posting.');
       }
       if (input.audioDataUrl.length > 4_000_000) {
         throw new Error('Voice notes can be up to 15 seconds.');
       }
     } else if (input.modality === 'DUAL_LIVE_LENS') {
-      if (!input.mediaDataUrl || !input.mediaDataUrl.startsWith('data:image/')) {
+      if (!input.mediaDataUrl || (!input.mediaDataUrl.startsWith('data:image/') && !input.mediaDataUrl.startsWith('https://'))) {
         throw new Error('Take a live photo before posting.');
       }
       if (input.mediaDataUrl.length > 4_000_000) {
@@ -2500,7 +2500,7 @@ export class WebPostgresPersistence {
     const audioDurationSec = Math.max(0, Math.min(30, Number(input.audioDurationSec ?? 0)));
     const mediaDataUrl = input.mediaDataUrl ? String(input.mediaDataUrl) : null;
 
-    if (kind === 'VOICE' && (!audioDataUrl || !audioDataUrl.startsWith('data:audio/'))) {
+    if (kind === 'VOICE' && (!audioDataUrl || (!audioDataUrl.startsWith('data:audio/') && !audioDataUrl.startsWith('https://')))) {
       throw new Error('Record a voice message before sending.');
     }
     if (kind === 'PHOTO') {
