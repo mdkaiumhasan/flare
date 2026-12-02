@@ -101,6 +101,12 @@ export function sanitizeWebsiteUrl(raw: string): string {
 export function validateProfileImageDataUrl(raw: string | null | undefined, label: string, maxLen: number): string | null | undefined {
   if (raw === undefined) return undefined;
   if (raw === null || raw === '') return null;
+  if (/^https:\/\//i.test(raw)) {
+    if (raw.length > 2048) {
+      throw new Error(`Your ${label} URL is too long.`);
+    }
+    return raw;
+  }
   if (!/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(raw)) {
     throw new Error(`Choose a valid JPG, PNG, or WebP image for your ${label}.`);
   }

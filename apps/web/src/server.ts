@@ -4221,13 +4221,13 @@ export function createFlareWebServer(
               body['avatarDataUrl'] !== undefined
                 ? body['avatarDataUrl'] === null
                   ? null
-                  : String(body['avatarDataUrl'])
+                  : (await uploadMediaSmartCompressed(String(body['avatarDataUrl']), 'avatar')) ?? String(body['avatarDataUrl'])
                 : undefined,
             coverPhotoDataUrl:
               body['coverPhotoDataUrl'] !== undefined
                 ? body['coverPhotoDataUrl'] === null
                   ? null
-                  : String(body['coverPhotoDataUrl'])
+                  : (await uploadMediaSmartCompressed(String(body['coverPhotoDataUrl']), 'cover')) ?? String(body['coverPhotoDataUrl'])
                 : undefined,
             headline: body['headline'] !== undefined ? String(body['headline']) : undefined,
             bio: body['bio'] !== undefined ? String(body['bio']) : undefined,

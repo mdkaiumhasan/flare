@@ -144,7 +144,12 @@ export class FlareMobileAppController {
     if (process.env['NODE_ENV'] === 'test') return;
     try {
       const snap = (await this.liveApiClient.fetchState(this.state.activeTalkThreadId)) as unknown as Record<string, unknown> | null;
-      const rawCapsules = snap && Array.isArray(snap['capsules']) ? (snap['capsules'] as Record<string, unknown>[]) : null;
+      const radarObj = snap && snap['radar'] && typeof snap['radar'] === 'object' ? (snap['radar'] as Record<string, unknown>) : null;
+      const rawCapsules = radarObj && Array.isArray(radarObj['capsules'])
+        ? (radarObj['capsules'] as Record<string, unknown>[])
+        : snap && Array.isArray(snap['capsules'])
+          ? (snap['capsules'] as Record<string, unknown>[])
+          : null;
       if (rawCapsules) {
         this.remoteFeedCapsules = rawCapsules.map((c: Record<string, unknown>) => ({
           capsuleId: String(c['capsuleId'] ?? ''),
