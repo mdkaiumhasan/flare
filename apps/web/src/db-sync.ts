@@ -32,12 +32,15 @@ import {
   calculatePodUnitEconomics,
   estimatePodComputeCost,
   verifyKeystrokeKinematics,
+  evaluateBilingualToxicity,
+  computeUpdatedTrustAura,
   DUNBAR_INNER_ORBIT_MAX,
   DUNBAR_OUTER_ORBIT_MAX,
   type ConstellationMemoryPayload,
   type KeystrokeSample,
 } from '@flare/shared';
 import { type FlareValkeyClient, getSharedValkeyClient } from '@flare/shared/valkey';
+import { getSharedVoiceSttPool } from './voice-stt-pool.js';
 import { WEB_BLIND_PAIR_KEY, WEB_KMS_MASTER_KEY } from './router.js';
 import {
   ALLOWED_DM_REACTIONS,
@@ -634,6 +637,36 @@ export class WebPostgresPersistence {
           ON core.dm_messages (thread_id, seq DESC);
         CREATE INDEX IF NOT EXISTS idx_dm_reactions_message
           ON core.dm_message_reactions (message_id);
+
+        ALTER TABLE core.live_flare_capsules
+          ADD COLUMN IF NOT EXISTS media_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
+          ADD COLUMN IF NOT EXISTS video_data_url TEXT,
+          ADD COLUMN IF NOT EXISTS video_duration_sec INTEGER NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'PUBLISHED',
+          ADD COLUMN IF NOT EXISTS moderation_reason TEXT,
+          ADD COLUMN IF NOT EXISTS is_edited BOOLEAN NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
+
+        ALTER TABLE core.user_notifications
+          ADD COLUMN IF NOT EXISTS target_capsule_id TEXT,
+          ADD COLUMN IF NOT EXISTS post_status TEXT,
+          ADD COLUMN IF NOT EXISTS aura_delta NUMERIC(5,2);
+
+        CREATE TABLE IF NOT EXISTS core.content_reports (
+          report_id           TEXT PRIMARY KEY,
+          reporter_user_id    UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          target_user_id      UUID REFERENCES core.users(user_id) ON DELETE SET NULL,
+          target_kind         TEXT NOT NULL CHECK (target_kind IN ('post', 'pod_message', 'voice_abuse')),
+          target_id           TEXT NOT NULL,
+          reason_code         TEXT NOT NULL,
+          audio_evidence_url  TEXT,
+          transcript_text     TEXT,
+          verification_status TEXT NOT NULL DEFAULT 'PENDING_REVIEW',
+          aura_deducted       NUMERIC(5,2) NOT NULL DEFAULT 0,
+          created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_content_reports_reporter
+          ON core.content_reports (reporter_user_id, created_at DESC);
       `);
       this.isConnected = true;
       return true;
@@ -936,19 +969,79 @@ export class WebPostgresPersistence {
     this.invalidateCaches();
   }
 
-  // ── 2. SURFACE 1: LIVE FLARE DROP (REAL MIC VOICE, REAL CAMERA, ZERO-SLOP TEXT) ──
+  // ── 2. SURFACE 1: LIVE FLARE DROP (TEXT, 15s VOICE, UP TO 4 LIVE PHOTOS, UP TO 60s VIDEO) ──
+
+  private async applyGraduatedAuraPenalty(
+    targetUserId: string,
+    penaltyPoints: number,
+    opts: {
+      reason: string;
+      postStatus: 'PUBLISHED' | 'HIDDEN' | 'PENDING_REVIEW';
+      targetCapsuleId?: string | null;
+      caughtPreExposure?: boolean;
+    },
+  ): Promise<{ readonly nextAura: number; readonly routeToMirrorQuarantine: boolean }> {
+    if (!this.pool || penaltyPoints <= 0) {
+      return { nextAura: 85, routeToMirrorQuarantine: false };
+    }
+    const uRes = await this.pool.query(
+      `SELECT trust_aura FROM core.users WHERE user_id = $1`,
+      [targetUserId],
+    );
+    const curAura = Number(uRes.rows[0]?.trust_aura ?? 85);
+    const updated = computeUpdatedTrustAura({
+      currentAura: curAura,
+      mutualResonatesEarned: 0,
+      participatedInQuorumLock: false,
+      verifiedIrlShowUp: false,
+      toxicityFlagsTriggered: 1,
+      customToxicityPenalty: penaltyPoints,
+      irlNoShowFlake: false,
+    });
+    await this.pool.query(
+      `UPDATE core.users SET trust_aura = $2 WHERE user_id = $1`,
+      [targetUserId, updated.nextAura],
+    );
+
+    const statusText =
+      opts.postStatus === 'HIDDEN'
+        ? 'Your post has been hidden from the public feed.'
+        : opts.postStatus === 'PENDING_REVIEW'
+          ? 'Your post is currently pending safety review.'
+          : 'A safety notice has been logged on your account.';
+    const interceptNote = opts.caughtPreExposure
+      ? 'Caught before anyone saw it (reduced penalty applied).'
+      : 'Verified after community safety review.';
+
+    await this.emitNotification({
+      recipientUserId: targetUserId,
+      actorUserId: null,
+      kind: 'moderation_aura',
+      title: `Trust Aura -${penaltyPoints} (${updated.nextAura}/100)`,
+      body: `${opts.reason} ${interceptNote} ${statusText}`,
+      targetSurface: 'notifications',
+      targetPodId: null,
+      targetCapsuleId: opts.targetCapsuleId ?? null,
+      postStatus: opts.postStatus,
+      auraDelta: -penaltyPoints,
+    });
+    return updated;
+  }
 
   public async createFlareDrop(
     sess: AuthenticatedSessionRecord,
     input: {
       topicText: string;
-      modality: 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_KEYSTROKE';
+      modality: 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_KEYSTROKE' | 'LIVE_VIDEO';
       campusOnly?: boolean;
       pasteDetected?: boolean;
       keystrokeSamples?: readonly KeystrokeSample[];
       audioDataUrl?: string | null;
       audioDurationSec?: number;
       mediaDataUrl?: string | null;
+      mediaUrls?: readonly string[];
+      videoDataUrl?: string | null;
+      videoDurationSec?: number;
     },
   ) {
     if (!this.pool) throw new Error('Service is temporarily unavailable.');
@@ -963,6 +1056,18 @@ export class WebPostgresPersistence {
     }
 
     const cleanText = input.topicText.trim();
+    const normalizedMediaUrls: string[] = [];
+    if (Array.isArray(input.mediaUrls)) {
+      for (const u of input.mediaUrls) {
+        if (typeof u === 'string' && (u.startsWith('data:image/') || u.startsWith('https://'))) {
+          normalizedMediaUrls.push(u);
+        }
+      }
+    }
+    if (normalizedMediaUrls.length === 0 && input.mediaDataUrl && (input.mediaDataUrl.startsWith('data:image/') || input.mediaDataUrl.startsWith('https://'))) {
+      normalizedMediaUrls.push(input.mediaDataUrl);
+    }
+
     if (input.modality === 'VOICE_WAVEFORM') {
       if (!input.audioDataUrl || (!input.audioDataUrl.startsWith('data:audio/') && !input.audioDataUrl.startsWith('https://'))) {
         throw new Error('Record a short voice note before posting.');
@@ -971,11 +1076,24 @@ export class WebPostgresPersistence {
         throw new Error('Voice notes can be up to 15 seconds.');
       }
     } else if (input.modality === 'DUAL_LIVE_LENS') {
-      if (!input.mediaDataUrl || (!input.mediaDataUrl.startsWith('data:image/') && !input.mediaDataUrl.startsWith('https://'))) {
-        throw new Error('Take a live photo before posting.');
+      if (normalizedMediaUrls.length === 0) {
+        throw new Error('Take at least 1 live photo before posting.');
       }
-      if (input.mediaDataUrl.length > 4_000_000) {
-        throw new Error('Photo size is too large. Retake and try again.');
+      if (normalizedMediaUrls.length > 4) {
+        throw new Error('You can attach up to 4 live photos per post.');
+      }
+      for (const u of normalizedMediaUrls) {
+        if (u.length > 4_500_000) {
+          throw new Error('One of the photos is too large. Retake and try again.');
+        }
+      }
+    } else if (input.modality === 'LIVE_VIDEO') {
+      if (!input.videoDataUrl || (!input.videoDataUrl.startsWith('https://') && !input.videoDataUrl.startsWith('data:video/'))) {
+        throw new Error('Record a live video (max 60 seconds) before posting.');
+      }
+      const vDur = Number(input.videoDurationSec ?? 0);
+      if (vDur > 60) {
+        throw new Error('Live video moments can be at most 1 minute (60 seconds).');
       }
     } else {
       if (cleanText.length < 4) {
@@ -987,6 +1105,10 @@ export class WebPostgresPersistence {
       throw new Error('Add a university email (.edu or .ac.bd) to post in Campus.');
     }
 
+    // Pre-Exposure Bilingual Safety Shield (English + Bangla + Banglish)
+    const modVerdict = evaluateBilingualToxicity(cleanText);
+    const moderationStatus: 'PUBLISHED' | 'HIDDEN' = modVerdict.flagged ? 'HIDDEN' : 'PUBLISHED';
+
     const fuzzed = fuzzCoordinates(sess.user.lat ?? 23.8103, sess.user.lng ?? 90.4125, 120);
     const cell = latLngToHexCell(fuzzed.fuzzedLat, fuzzed.fuzzedLng, 9);
     const capsuleId = `cap_${randomBytes(6).toString('hex')}`;
@@ -994,8 +1116,13 @@ export class WebPostgresPersistence {
     const podTitle =
       cleanText.length > 0
         ? cleanText.slice(0, 56)
-        : `${sess.user.displayName}'s Live Campfire Pod`;
+        : input.modality === 'LIVE_VIDEO'
+          ? `${sess.user.displayName}'s Live Video`
+          : `${sess.user.displayName}'s Live Campfire Pod`;
     const durationSec = Math.max(1, Math.min(15, Math.round(Number(input.audioDurationSec ?? 0))));
+    const videoDurationSec = Math.max(0, Math.min(60, Math.round(Number(input.videoDurationSec ?? 0))));
+    const primaryMediaUrl = input.modality === 'DUAL_LIVE_LENS' ? (normalizedMediaUrls[0] ?? null) : null;
+    const storedMediaUrls = input.modality === 'DUAL_LIVE_LENS' ? normalizedMediaUrls : [];
 
     const client = await this.pool.connect();
     try {
@@ -1013,8 +1140,9 @@ export class WebPostgresPersistence {
         `INSERT INTO core.live_flare_capsules
          (capsule_id, pod_id, cell_id, kind, title, masked_preview, unlocked_topic, participant_count,
           distance_miles, campus_only, modality, author_user_id, author_display_name, author_handle,
-          city_label, audio_data_url, audio_duration_sec, media_data_url)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,1,0.00,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+          city_label, audio_data_url, audio_duration_sec, media_data_url, media_urls,
+          video_data_url, video_duration_sec, moderation_status, moderation_reason)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,1,0.00,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21)`,
         [
           capsuleId,
           podId,
@@ -1022,7 +1150,12 @@ export class WebPostgresPersistence {
           input.campusOnly ? 'campus' : 'pod',
           podTitle,
           'Hidden by Mutual Curiosity Gate • Unlock feed or post a live Flare to view',
-          cleanText || (input.modality === 'VOICE_WAVEFORM' ? 'Voice Flare' : 'Live Camera Flare'),
+          cleanText ||
+            (input.modality === 'VOICE_WAVEFORM'
+              ? 'Voice Flare'
+              : input.modality === 'LIVE_VIDEO'
+                ? 'Live Video Moment'
+                : 'Live Camera Flare'),
           Boolean(input.campusOnly),
           input.modality,
           sess.user.userId,
@@ -1031,7 +1164,12 @@ export class WebPostgresPersistence {
           sess.user.cityLabel ?? 'Nearby',
           input.modality === 'VOICE_WAVEFORM' ? input.audioDataUrl : null,
           input.modality === 'VOICE_WAVEFORM' ? durationSec : 0,
-          input.modality === 'DUAL_LIVE_LENS' ? input.mediaDataUrl : null,
+          primaryMediaUrl,
+          JSON.stringify(storedMediaUrls),
+          input.modality === 'LIVE_VIDEO' ? input.videoDataUrl : null,
+          input.modality === 'LIVE_VIDEO' ? videoDurationSec : 0,
+          moderationStatus,
+          modVerdict.flagged ? modVerdict.humanReason : null,
         ],
       );
       await client.query(
@@ -1039,7 +1177,6 @@ export class WebPostgresPersistence {
         [sha256Hex(sess.user.token), podId],
       );
       await client.query('COMMIT');
-      this.invalidateCaches();
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -1047,8 +1184,318 @@ export class WebPostgresPersistence {
       client.release();
     }
 
+    let auraDelta = 0;
+    if (modVerdict.flagged) {
+      auraDelta = -modVerdict.preExposureAuraPenalty;
+      await this.applyGraduatedAuraPenalty(sess.user.userId, modVerdict.preExposureAuraPenalty, {
+        reason: modVerdict.humanReason,
+        postStatus: 'HIDDEN',
+        targetCapsuleId: capsuleId,
+        caughtPreExposure: true,
+      });
+    }
+
     this.invalidateCaches();
-    return { capsuleId, podId };
+    return {
+      capsuleId,
+      podId,
+      moderationStatus,
+      moderationReason: modVerdict.flagged ? modVerdict.humanReason : null,
+      auraDelta,
+    };
+  }
+
+  /**
+   * Author Post Edit — STRICTLY allowed ONLY for text-only (`LIVE_KEYSTROKE`) moments.
+   * Voice, Photo, and Video moments cannot be edited to preserve Zero-Gallery authenticity.
+   */
+  public async editFlarePost(
+    sess: AuthenticatedSessionRecord,
+    capsuleId: string,
+    newText: string,
+  ) {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const cleanText = newText.trim();
+    if (cleanText.length < 4) {
+      throw new Error('Write at least 4 characters for your post.');
+    }
+    const existing = await this.pool.query(
+      `SELECT author_user_id, modality, audio_data_url, media_data_url, video_data_url
+       FROM core.live_flare_capsules WHERE capsule_id = $1`,
+      [capsuleId],
+    );
+    const row = existing.rows[0];
+    if (!row) throw new Error('Post not found.');
+    if (String(row.author_user_id) !== sess.user.userId) {
+      throw new Error('You can only edit your own posts.');
+    }
+    if (
+      String(row.modality) !== 'LIVE_KEYSTROKE' ||
+      row.audio_data_url ||
+      row.media_data_url ||
+      row.video_data_url
+    ) {
+      throw new Error('Only text-only posts can be edited. Voice, photo, and video moments cannot be edited.');
+    }
+
+    const modVerdict = evaluateBilingualToxicity(cleanText);
+    const moderationStatus: 'PUBLISHED' | 'HIDDEN' = modVerdict.flagged ? 'HIDDEN' : 'PUBLISHED';
+
+    await this.pool.query(
+      `UPDATE core.live_flare_capsules
+       SET title = $2,
+           unlocked_topic = $3,
+           moderation_status = $4,
+           moderation_reason = $5,
+           is_edited = TRUE,
+           edited_at = NOW()
+       WHERE capsule_id = $1 AND author_user_id = $6`,
+      [
+        capsuleId,
+        cleanText.slice(0, 56),
+        cleanText,
+        moderationStatus,
+        modVerdict.flagged ? modVerdict.humanReason : null,
+        sess.user.userId,
+      ],
+    );
+
+    let auraDelta = 0;
+    if (modVerdict.flagged) {
+      auraDelta = -modVerdict.preExposureAuraPenalty;
+      await this.applyGraduatedAuraPenalty(sess.user.userId, modVerdict.preExposureAuraPenalty, {
+        reason: modVerdict.humanReason,
+        postStatus: 'HIDDEN',
+        targetCapsuleId: capsuleId,
+        caughtPreExposure: true,
+      });
+    }
+
+    this.invalidateCaches();
+    return { capsuleId, topicText: cleanText, isEdited: true, moderationStatus, auraDelta };
+  }
+
+  public async deleteFlarePost(
+    sess: AuthenticatedSessionRecord,
+    capsuleId: string,
+  ): Promise<{ readonly deleted: true; readonly capsuleId: string }> {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const res = await this.pool.query(
+      `DELETE FROM core.live_flare_capsules
+       WHERE capsule_id = $1 AND author_user_id = $2
+       RETURNING pod_id`,
+      [capsuleId, sess.user.userId],
+    );
+    if ((res.rowCount ?? 0) === 0) {
+      throw new Error('Post not found or you do not have permission to delete it.');
+    }
+    this.invalidateCaches();
+    return { deleted: true, capsuleId };
+  }
+
+  public async getSingleFlarePost(
+    sess: AuthenticatedSessionRecord,
+    capsuleId: string,
+  ) {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const res = await this.pool.query(
+      `SELECT c.capsule_id, c.pod_id, c.cell_id, c.kind, c.title, c.masked_preview, c.unlocked_topic,
+              c.participant_count, c.campus_only, c.modality, c.author_user_id, c.author_display_name,
+              c.author_handle, c.city_label, c.audio_data_url, c.audio_duration_sec, c.media_data_url,
+              c.media_urls, c.video_data_url, c.video_duration_sec,
+              COALESCE(c.moderation_status, 'PUBLISHED') AS moderation_status,
+              c.moderation_reason, COALESCE(c.is_edited, FALSE) AS is_edited,
+              EXTRACT(EPOCH FROM c.created_at)*1000 AS crt_ms,
+              pr.avatar_data_url AS author_avatar
+       FROM core.live_flare_capsules c
+       LEFT JOIN core.user_profiles pr ON pr.user_id = c.author_user_id
+       WHERE c.capsule_id = $1`,
+      [capsuleId],
+    );
+    const r = res.rows[0];
+    if (!r) throw new Error('Post not found.');
+    const isMine = String(r.author_user_id) === sess.user.userId;
+    const modStatus = String(r.moderation_status) as 'PUBLISHED' | 'HIDDEN' | 'PENDING_REVIEW';
+    if (modStatus !== 'PUBLISHED' && !isMine) {
+      throw new Error('This post has been hidden by Flare Safety Shield.');
+    }
+    const parsedUrls = Array.isArray(r.media_urls)
+      ? (r.media_urls as string[])
+      : r.media_data_url
+        ? [String(r.media_data_url)]
+        : [];
+    return {
+      capsuleId: String(r.capsule_id),
+      podId: String(r.pod_id),
+      cellId: String(r.cell_id),
+      kind: String(r.kind),
+      title: String(r.title),
+      authorUserId: String(r.author_user_id),
+      authorDisplayName: String(r.author_display_name),
+      authorHandle: String(r.author_handle),
+      authorAvatarDataUrl: r.author_avatar ? String(r.author_avatar) : null,
+      authorLocationLabel: String(r.city_label),
+      unlockedTopic: String(r.unlocked_topic),
+      modality: String(r.modality),
+      audioDataUrl: r.audio_data_url ? String(r.audio_data_url) : null,
+      audioDurationSec: Number(r.audio_duration_sec ?? 0),
+      mediaDataUrl: r.media_data_url ? String(r.media_data_url) : null,
+      mediaUrls: parsedUrls,
+      videoDataUrl: r.video_data_url ? String(r.video_data_url) : null,
+      videoDurationSec: Number(r.video_duration_sec ?? 0),
+      moderationStatus: modStatus,
+      moderationReason: r.moderation_reason ? String(r.moderation_reason) : null,
+      isEdited: Boolean(r.is_edited),
+      createdAtUnixMs: Math.round(Number(r.crt_ms)),
+    };
+  }
+
+  /**
+   * Enterprise Automated Content & Voice Abuse Report Verification Engine:
+   * - Text/Post reports verified in <2ms via bilingual SafetyShield
+   * - Voice Note / WebRTC Voice reports transcribed via Multi-Key Groq Whisper STT Pool
+   * - Applies graduated -6 / -8 / -10 Aura penalty + auto-hide + transparent notification
+   * - Protects innocent users by penalizing repeat malicious false reporters (-4 Aura after 3 rejected reports/24h)
+   */
+  public async submitContentReport(
+    sess: AuthenticatedSessionRecord,
+    input: {
+      targetKind: 'post' | 'pod_message' | 'voice_abuse';
+      targetId: string;
+      reasonCode: string;
+      audioEvidenceUrl?: string | null;
+      reportedText?: string | null;
+    },
+  ) {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const reportId = `rpt_${randomBytes(6).toString('hex')}`;
+    let targetUserId: string | null = null;
+    let textToScan = String(input.reportedText ?? '').trim();
+    let audioUrl: string | null = input.audioEvidenceUrl ? String(input.audioEvidenceUrl) : null;
+    let transcript = '';
+
+    if (input.targetKind === 'post') {
+      const pRes = await this.pool.query(
+        `SELECT author_user_id, unlocked_topic, audio_data_url FROM core.live_flare_capsules WHERE capsule_id = $1`,
+        [input.targetId],
+      );
+      const pRow = pRes.rows[0];
+      if (!pRow) throw new Error('Reported post no longer exists.');
+      targetUserId = String(pRow.author_user_id);
+      if (targetUserId === sess.user.userId) {
+        throw new Error('You cannot report your own post.');
+      }
+      textToScan = String(pRow.unlocked_topic ?? '');
+      if (!audioUrl && pRow.audio_data_url) {
+        audioUrl = String(pRow.audio_data_url);
+      }
+    }
+
+    // If voice evidence or voice post exists, transcribe via Multi-Key Groq Whisper STT Pool
+    if (audioUrl && (input.targetKind === 'voice_abuse' || input.reasonCode === 'VOICE_ABUSE' || !textToScan || textToScan === 'Voice Flare')) {
+      const sttRes = await getSharedVoiceSttPool().transcribeAudio(audioUrl);
+      if (sttRes.ok && sttRes.transcript) {
+        transcript = sttRes.transcript;
+        textToScan = `${textToScan} ${transcript}`.trim();
+      } else if (input.targetKind === 'voice_abuse' && !textToScan) {
+        // Queue for staff Overwatch review when STT is unavailable
+        await this.pool.query(
+          `INSERT INTO core.content_reports
+           (report_id, reporter_user_id, target_user_id, target_kind, target_id, reason_code, audio_evidence_url, verification_status, aura_deducted)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'PENDING_REVIEW',0)`,
+          [reportId, sess.user.userId, targetUserId, input.targetKind, input.targetId, input.reasonCode, audioUrl],
+        );
+        return {
+          reportId,
+          verificationStatus: 'PENDING_REVIEW' as const,
+          actionTaken: 'Queued for Safety Team review.',
+          auraDeducted: 0,
+        };
+      }
+    }
+
+    const verdict = evaluateBilingualToxicity(textToScan);
+    if (verdict.flagged && targetUserId) {
+      const penalty = verdict.postExposureAuraPenalty;
+      if (input.targetKind === 'post') {
+        await this.pool.query(
+          `UPDATE core.live_flare_capsules
+           SET moderation_status = 'HIDDEN', moderation_reason = $2
+           WHERE capsule_id = $1`,
+          [input.targetId, verdict.humanReason],
+        );
+      }
+      await this.pool.query(
+        `INSERT INTO core.content_reports
+         (report_id, reporter_user_id, target_user_id, target_kind, target_id, reason_code, audio_evidence_url, transcript_text, verification_status, aura_deducted)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'VERIFIED_ACTION_TAKEN',$9)`,
+        [
+          reportId,
+          sess.user.userId,
+          targetUserId,
+          input.targetKind,
+          input.targetId,
+          input.reasonCode,
+          audioUrl,
+          transcript || null,
+          penalty,
+        ],
+      );
+      await this.applyGraduatedAuraPenalty(targetUserId, penalty, {
+        reason: transcript
+          ? `${verdict.humanReason} (Verified via Voice Safety Shield)`
+          : verdict.humanReason,
+        postStatus: 'HIDDEN',
+        targetCapsuleId: input.targetKind === 'post' ? input.targetId : null,
+        caughtPreExposure: false,
+      });
+      this.invalidateCaches();
+      return {
+        reportId,
+        verificationStatus: 'VERIFIED_ACTION_TAKEN' as const,
+        actionTaken: `Verified violation. Content hidden and -${penalty} Trust Aura applied.`,
+        auraDeducted: penalty,
+      };
+    }
+
+    // Verified clean -> protect innocent user & check for repeat malicious false reporting
+    await this.pool.query(
+      `INSERT INTO core.content_reports
+       (report_id, reporter_user_id, target_user_id, target_kind, target_id, reason_code, audio_evidence_url, transcript_text, verification_status, aura_deducted)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'REJECTED_FALSE_REPORT',0)`,
+      [
+        reportId,
+        sess.user.userId,
+        targetUserId,
+        input.targetKind,
+        input.targetId,
+        input.reasonCode,
+        audioUrl,
+        transcript || null,
+      ],
+    );
+
+    const falseCountRes = await this.pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM core.content_reports
+       WHERE reporter_user_id = $1
+         AND verification_status = 'REJECTED_FALSE_REPORT'
+         AND created_at > NOW() - INTERVAL '24 hours'`,
+      [sess.user.userId],
+    );
+    if (Number(falseCountRes.rows[0]?.cnt ?? 0) >= 3) {
+      await this.applyGraduatedAuraPenalty(sess.user.userId, 4, {
+        reason: 'Repeated false reports submitted against clean content.',
+        postStatus: 'PUBLISHED',
+        caughtPreExposure: false,
+      });
+    }
+
+    return {
+      reportId,
+      verificationStatus: 'REJECTED_FALSE_REPORT' as const,
+      actionTaken: 'Automated safety check found no policy violation.',
+      auraDeducted: 0,
+    };
   }
 
   public async fetchPaginatedFeed(
@@ -1088,6 +1535,10 @@ export class WebPostgresPersistence {
       audio_data_url: unknown;
       audio_duration_sec: unknown;
       media_data_url: unknown;
+      media_urls: unknown;
+      video_data_url: unknown;
+      video_duration_sec: unknown;
+      is_edited: unknown;
       crt_ms: unknown;
       author_lat: unknown;
       author_lng: unknown;
@@ -1105,6 +1556,7 @@ export class WebPostgresPersistence {
         `SELECT c.capsule_id, c.pod_id, c.cell_id, c.kind, c.title, c.masked_preview, c.unlocked_topic,
                 c.participant_count, c.campus_only, c.modality, c.author_user_id, c.author_display_name,
                 c.author_handle, c.city_label, c.audio_data_url, c.audio_duration_sec, c.media_data_url,
+                c.media_urls, c.video_data_url, c.video_duration_sec, COALESCE(c.is_edited, FALSE) AS is_edited,
                 EXTRACT(EPOCH FROM c.created_at)*1000 AS crt_ms,
                 a.lat AS author_lat, a.lng AS author_lng,
                 pr.avatar_data_url AS author_avatar
@@ -1112,6 +1564,7 @@ export class WebPostgresPersistence {
          LEFT JOIN core.web_accounts a ON a.user_id = c.author_user_id
          LEFT JOIN core.user_profiles pr ON pr.user_id = c.author_user_id
          WHERE ($1::boolean = FALSE OR c.campus_only = TRUE)
+           AND COALESCE(c.moderation_status, 'PUBLISHED') = 'PUBLISHED'
          ORDER BY c.created_at DESC
          LIMIT $2 OFFSET $3`,
         [campusOnly, limit + 1, offset],
@@ -1130,6 +1583,11 @@ export class WebPostgresPersistence {
         r.author_lat != null && r.author_lng != null
           ? haversineMiles(myLat, myLng, Number(r.author_lat), Number(r.author_lng))
           : 0.1;
+      const parsedMediaUrls = Array.isArray(r.media_urls)
+        ? (r.media_urls as string[])
+        : r.media_data_url
+          ? [String(r.media_data_url)]
+          : [];
       return {
         capsuleId: String(r.capsule_id),
         podId: String(r.pod_id),
@@ -1151,6 +1609,11 @@ export class WebPostgresPersistence {
         audioDataUrl: isUnlocked && r.audio_data_url ? String(r.audio_data_url) : null,
         audioDurationSec: Number(r.audio_duration_sec ?? 0),
         mediaDataUrl: isUnlocked && r.media_data_url ? String(r.media_data_url) : null,
+        mediaUrls: isUnlocked ? parsedMediaUrls : [],
+        videoDataUrl: isUnlocked && r.video_data_url ? String(r.video_data_url) : null,
+        videoDurationSec: Number(r.video_duration_sec ?? 0),
+        isEdited: Boolean(r.is_edited),
+        moderationStatus: 'PUBLISHED' as const,
         createdAtUnixMs: Math.round(Number(r.crt_ms)),
       };
     });
@@ -2541,13 +3004,16 @@ export class WebPostgresPersistence {
     body: string;
     targetSurface: ConsumerSurfaceId;
     targetPodId?: string | null;
+    targetCapsuleId?: string | null;
+    postStatus?: 'PUBLISHED' | 'HIDDEN' | 'PENDING_REVIEW' | null;
+    auraDelta?: number | null;
   }): Promise<void> {
     if (!this.pool) return;
     const notificationId = `ntf_${randomBytes(6).toString('hex')}`;
     await this.pool.query(
       `INSERT INTO core.user_notifications
-       (notification_id, recipient_user_id, actor_user_id, kind, title, body, target_surface, target_pod_id, is_read)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,FALSE)`,
+       (notification_id, recipient_user_id, actor_user_id, kind, title, body, target_surface, target_pod_id, target_capsule_id, post_status, aura_delta, is_read)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,FALSE)`,
       [
         notificationId,
         input.recipientUserId,
@@ -2557,6 +3023,9 @@ export class WebPostgresPersistence {
         input.body.slice(0, 320),
         input.targetSurface,
         input.targetPodId ?? null,
+        input.targetCapsuleId ?? null,
+        input.postStatus ?? null,
+        input.auraDelta ?? null,
       ],
     );
     this.invalidateCaches();
@@ -2575,6 +3044,7 @@ export class WebPostgresPersistence {
     }
     const res = await this.pool.query(
       `SELECT n.notification_id, n.kind, n.title, n.body, n.target_surface, n.target_pod_id,
+              n.target_capsule_id, n.post_status, n.aura_delta,
               n.is_read, EXTRACT(EPOCH FROM n.created_at)*1000 AS crt_ms,
               u.display_name AS actor_name, a.handle AS actor_handle, pr.avatar_data_url AS actor_avatar
        FROM core.user_notifications n
@@ -2613,6 +3083,9 @@ export class WebPostgresPersistence {
         actorAvatarDataUrl: r.actor_avatar ? String(r.actor_avatar) : null,
         targetSurface: String(r.target_surface) as ConsumerSurfaceId,
         targetPodId: r.target_pod_id ? String(r.target_pod_id) : null,
+        targetCapsuleId: r.target_capsule_id ? String(r.target_capsule_id) : null,
+        postStatus: r.post_status ? (String(r.post_status) as 'PUBLISHED' | 'HIDDEN' | 'PENDING_REVIEW') : null,
+        auraDelta: r.aura_delta != null ? Number(r.aura_delta) : null,
         isRead: Boolean(r.is_read),
         createdAtUnixMs: crtMs,
         createdLabel,
@@ -3699,6 +4172,7 @@ export class WebPostgresPersistence {
         `SELECT c.capsule_id, c.pod_id, c.cell_id, c.kind, c.title, c.masked_preview, c.unlocked_topic,
                 c.participant_count, c.campus_only, c.modality, c.author_user_id, c.author_display_name,
                 c.author_handle, c.city_label, c.audio_data_url, c.audio_duration_sec, c.media_data_url,
+                c.media_urls, c.video_data_url, c.video_duration_sec, COALESCE(c.is_edited, FALSE) AS is_edited,
                 EXTRACT(EPOCH FROM c.created_at)*1000 AS crt_ms,
                 a.lat AS author_lat, a.lng AS author_lng,
                 pr.avatar_data_url AS author_avatar
@@ -3706,6 +4180,7 @@ export class WebPostgresPersistence {
          LEFT JOIN core.web_accounts a ON a.user_id = c.author_user_id
          LEFT JOIN core.user_profiles pr ON pr.user_id = c.author_user_id
          WHERE ($1::boolean = FALSE OR c.campus_only = TRUE)
+           AND COALESCE(c.moderation_status, 'PUBLISHED') = 'PUBLISHED'
          ORDER BY c.created_at DESC
          LIMIT 25`,
         [sess.campusRingActive],

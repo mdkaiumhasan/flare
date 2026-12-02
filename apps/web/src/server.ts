@@ -8,7 +8,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { uploadMediaSmartCompressed } from './cloudinary-media.js';
+import { generateSignedCloudinaryUpload, uploadMediaSmartCompressed, type FlareMediaKind } from './cloudinary-media.js';
+import { getSharedVoiceSttPool } from './voice-stt-pool.js';
 import {
   latLngToHexCell,
   hexKRing,
@@ -4079,7 +4080,12 @@ export function createFlareWebServer(
         const cacheInfo = usePg
           ? await db.getCacheHealth()
           : { l1: { mode: 'memory-only' }, l2Valkey: { enabled: false, connected: false } };
-        return sendJson(res, 200, { ok: true, postgresEnabled: usePg, ...cacheInfo });
+        return sendJson(res, 200, {
+          ok: true,
+          postgresEnabled: usePg,
+          sttPool: getSharedVoiceSttPool().getPoolStatus(),
+          ...cacheInfo,
+        });
       }
 
       if (req.method === 'GET' && url === '/api/feed') {
@@ -4165,21 +4171,92 @@ export function createFlareWebServer(
         if (url === '/api/navigate') { const surfaceId = String(body['surfaceId'] ?? 'radar') as ConsumerSurfaceId; await db.updateSessionPrefs(sess.user.token, { activeSurface: surfaceId }); return sendJson(res, 200, { activeSurface: surfaceId }); }
         if (url === '/api/radar/campus-ring') { const next = !sess.campusRingActive; await db.updateSessionPrefs(sess.user.token, { campusRingActive: next }); return sendJson(res, 200, { campusRingActive: next }); }
         if (url === '/api/radar/curiosity-gate') { const unlocked = Boolean(body['unlocked'] ?? true); await db.updateSessionPrefs(sess.user.token, { curiosityUnlocked: unlocked }); return sendJson(res, 200, { isCuriosityUnlocked: unlocked }); }
+        if (url === '/api/media/sign') {
+          const allowedKinds: FlareMediaKind[] = ['avatar', 'cover', 'post_image', 'voice_audio', 'video'];
+          const kind = allowedKinds.includes(body['kind'] as FlareMediaKind)
+            ? (body['kind'] as FlareMediaKind)
+            : 'video';
+          const flipHorizontal = Boolean(body['flipHorizontal']);
+          return sendJson(res, 200, generateSignedCloudinaryUpload(kind, { flipHorizontal }));
+        }
+        if (url === '/api/flare/edit') {
+          return sendJson(
+            res,
+            200,
+            await db.editFlarePost(sess, String(body['capsuleId'] ?? ''), String(body['topicText'] ?? body['text'] ?? '')),
+          );
+        }
+        if (url === '/api/flare/delete') {
+          return sendJson(res, 200, await db.deleteFlarePost(sess, String(body['capsuleId'] ?? '')));
+        }
+        if (req.method === 'GET' && url === '/api/flare/post') {
+          const cid = String(searchParams.get('capsuleId') ?? '').trim();
+          return sendJson(res, 200, await db.getSingleFlarePost(sess, cid));
+        }
+        if (url === '/api/report') {
+          const rawKind = String(body['targetKind'] ?? 'post');
+          const targetKind =
+            rawKind === 'voice_abuse' ? 'voice_abuse' : rawKind === 'pod_message' ? 'pod_message' : 'post';
+          const uploadedEvidence =
+            typeof body['audioEvidenceUrl'] === 'string' && body['audioEvidenceUrl'].startsWith('data:audio/')
+              ? await uploadMediaSmartCompressed(body['audioEvidenceUrl'], 'voice_audio')
+              : typeof body['audioEvidenceUrl'] === 'string'
+                ? body['audioEvidenceUrl']
+                : null;
+          return sendJson(
+            res,
+            200,
+            await db.submitContentReport(sess, {
+              targetKind,
+              targetId: String(body['targetId'] ?? ''),
+              reasonCode: String(body['reasonCode'] ?? 'ABUSIVE_LANGUAGE'),
+              audioEvidenceUrl: uploadedEvidence,
+              reportedText: typeof body['reportedText'] === 'string' ? body['reportedText'] : null,
+            }),
+          );
+        }
         if (url === '/api/radar/drop-flare') {
           const samples: KeystrokeSample[] | undefined = Array.isArray(body['keystrokeSamples']) ? body['keystrokeSamples'].map((s: Record<string, unknown>) => ({ deltaMs: Number(s['deltaMs'] ?? 80), charsInserted: Number(s['charsInserted'] ?? 1) })) : undefined;
+          const modality =
+            body['modality'] === 'VOICE_WAVEFORM'
+              ? 'VOICE_WAVEFORM'
+              : body['modality'] === 'DUAL_LIVE_LENS'
+                ? 'DUAL_LIVE_LENS'
+                : body['modality'] === 'LIVE_VIDEO'
+                  ? 'LIVE_VIDEO'
+                  : 'LIVE_KEYSTROKE';
+          const rawMediaList: string[] = Array.isArray(body['mediaUrls'])
+            ? (body['mediaUrls'] as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 4)
+            : typeof body['mediaDataUrl'] === 'string' && body['mediaDataUrl']
+              ? [body['mediaDataUrl']]
+              : [];
+          const flippedFlags: boolean[] = Array.isArray(body['mediaFlipped'])
+            ? (body['mediaFlipped'] as unknown[]).map((b) => Boolean(b))
+            : [];
+          const uploadedMediaUrls = (
+            await Promise.all(
+              rawMediaList.map((rawImg, idx) =>
+                uploadMediaSmartCompressed(rawImg, 'post_image', { flipHorizontal: Boolean(flippedFlags[idx]) }),
+              ),
+            )
+          ).filter((u): u is string => typeof u === 'string' && u.length > 0);
+
           const created = await db.createFlareDrop(sess, {
             topicText: String(body['topicText'] ?? ''),
-            modality: body['modality'] === 'VOICE_WAVEFORM' ? 'VOICE_WAVEFORM' : body['modality'] === 'DUAL_LIVE_LENS' ? 'DUAL_LIVE_LENS' : 'LIVE_KEYSTROKE',
+            modality,
             campusOnly: Boolean(body['campusOnly']), pasteDetected: Boolean(body['pasteDetected']), keystrokeSamples: samples,
             audioDataUrl: await uploadMediaSmartCompressed(
               typeof body['audioDataUrl'] === 'string' ? body['audioDataUrl'] : null,
-              'voice_audio'
+              'voice_audio',
             ),
             audioDurationSec: Number(body['audioDurationSec'] ?? 0),
-            mediaDataUrl: await uploadMediaSmartCompressed(
-              typeof body['mediaDataUrl'] === 'string' ? body['mediaDataUrl'] : null,
-              'post_image'
+            mediaDataUrl: uploadedMediaUrls[0] ?? null,
+            mediaUrls: uploadedMediaUrls,
+            videoDataUrl: await uploadMediaSmartCompressed(
+              typeof body['videoDataUrl'] === 'string' ? body['videoDataUrl'] : null,
+              'video',
             ),
+            videoDurationSec: Number(body['videoDurationSec'] ?? 0),
           });
           return sendJson(res, 200, { ...created, isCuriosityUnlocked: true });
         }

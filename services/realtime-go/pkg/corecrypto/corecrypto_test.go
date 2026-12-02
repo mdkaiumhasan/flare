@@ -82,7 +82,7 @@ func TestScarcityAuraCampusAndAttestation(t *testing.T) {
 	}
 
 	nextAura, quarantine := corecrypto.ComputeUpdatedTrustAura(corecrypto.TrustAuraDeltaInput{
-		CurrentAura:            38,
+		CurrentAura:            30,
 		ToxicityFlagsTriggered: 1,
 	})
 	if nextAura != 20 || !quarantine {

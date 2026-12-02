@@ -156,27 +156,115 @@ export function renderMobileNotificationsScreen(
                   borderRadius: 16,
                   borderWidth: 1,
                   borderColor: bdrColor,
-                  borderLeftWidth: item.isRead ? 1 : 3.5,
-                  borderLeftColor: item.isRead ? bdrColor : '#EC297B',
+                  borderLeftWidth: item.kind === 'moderation_aura' ? 4 : item.isRead ? 1 : 3.5,
+                  borderLeftColor: item.kind === 'moderation_aura' ? '#E11D48' : item.isRead ? bdrColor : '#EC297B',
                   padding: 14,
+                  gap: 4,
                 },
               },
-              Text(
-                {
-                  testId: `notification_title_${item.notificationId}`,
-                  style: { fontSize: 14, fontWeight: '700', color: txtColor, marginBottom: 2 },
-                },
-                item.title
+              View(
+                { style: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
+                Text(
+                  {
+                    testId: `notification_title_${item.notificationId}`,
+                    style: {
+                      flex: 1,
+                      fontSize: 14,
+                      fontWeight: '700',
+                      color: item.kind === 'moderation_aura' ? '#E11D48' : txtColor,
+                    },
+                  },
+                  item.title
+                ),
+                item.postStatus
+                  ? View(
+                      {
+                        style: {
+                          paddingHorizontal: 8,
+                          paddingVertical: 2,
+                          borderRadius: 999,
+                          backgroundColor:
+                            item.postStatus === 'HIDDEN'
+                              ? 'rgba(225, 29, 72, 0.14)'
+                              : 'rgba(245, 158, 11, 0.16)',
+                        },
+                      },
+                      Text(
+                        {
+                          style: {
+                            fontSize: 10,
+                            fontWeight: '800',
+                            color: item.postStatus === 'HIDDEN' ? '#E11D48' : '#D97706',
+                          },
+                        },
+                        item.postStatus === 'HIDDEN' ? 'HIDDEN' : 'PENDING REVIEW'
+                      )
+                    )
+                  : null
               ),
               Text(
-                {
-                  testId: `notification_body_${item.notificationId}`,
-                  style: { fontSize: 12.5, color: subColor, lineHeight: 17 },
-                },
+                { style: { fontSize: 12.5, color: subColor, lineHeight: 18 } },
                 item.body
-              )
+              ),
+              item.targetCapsuleId
+                ? TouchableOpacity(
+                    {
+                      testId: `notification_view_post_${item.notificationId}`,
+                      onPress: () => void actions.openNotificationPost?.(item.targetCapsuleId!),
+                      style: {
+                        alignSelf: 'flex-start',
+                        marginTop: 6,
+                        paddingHorizontal: 12,
+                        height: 28,
+                        borderRadius: 999,
+                        backgroundColor: isNight ? '#1B2132' : '#F4F5FA',
+                        borderWidth: 1,
+                        borderColor: bdrColor,
+                        justifyContent: 'center',
+                      },
+                    },
+                    Text(
+                      { style: { fontSize: 11.5, fontWeight: '700', color: '#EC297B' } },
+                      'View Affected Post'
+                    )
+                  )
+                : null
             )
           )
+        ),
+    state.inspectedPost
+      ? View(
+          {
+            testId: 'notification_inspected_post_card',
+            style: {
+              marginTop: 14,
+              backgroundColor: cardBg,
+              borderRadius: 16,
+              borderWidth: 1.5,
+              borderColor: '#E11D48',
+              padding: 14,
+              gap: 6,
+            },
+          },
+          View(
+            { style: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' } },
+            Text(
+              { style: { fontSize: 13, fontWeight: '800', color: '#E11D48' } },
+              `Post Status: ${state.inspectedPost.moderationStatus ?? 'HIDDEN'}`
+            ),
+            TouchableOpacity(
+              { onPress: () => actions.closeInspectedPost?.() },
+              Text({ style: { fontSize: 12, fontWeight: '700', color: subColor } }, 'Close')
+            )
+          ),
+          Text({ style: { fontSize: 13.5, color: txtColor } }, state.inspectedPost.topicText),
+          state.inspectedPost.moderationReason
+            ? Text(
+                { style: { fontSize: 12, color: subColor } },
+                `Reason: ${state.inspectedPost.moderationReason}`
+              )
+            : null
         )
+      : null
   );
 }

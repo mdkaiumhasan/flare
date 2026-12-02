@@ -114,6 +114,14 @@ export class FlareMobileAppController {
       voiceAudioDataUrl: null,
       voiceDurationSec: 0,
       cameraPhotoDataUrl: null,
+      cameraPhotos: [],
+      cameraPhotoFlipped: [],
+      videoDataUrl: null,
+      videoDurationSec: 0,
+      isUploadingVideo: false,
+      editingPostId: null,
+      editingPostText: '',
+      inspectedPost: null,
       isSubmittingPost: false,
       isRefreshingFeed: false,
       isLoadingMoreFeed: false,
@@ -171,6 +179,12 @@ export class FlareMobileAppController {
       audioDataUrl: (c['audioDataUrl'] as string | null) ?? null,
       audioDurationSec: Number(c['audioDurationSec'] ?? 0),
       mediaDataUrl: (c['mediaDataUrl'] as string | null) ?? null,
+      mediaUrls: Array.isArray(c['mediaUrls']) ? (c['mediaUrls'] as string[]) : c['mediaDataUrl'] ? [String(c['mediaDataUrl'])] : [],
+      videoDataUrl: (c['videoDataUrl'] as string | null) ?? null,
+      videoDurationSec: Number(c['videoDurationSec'] ?? 0),
+      isEdited: Boolean(c['isEdited']),
+      moderationStatus: (c['moderationStatus'] as MobileCapsule['moderationStatus']) ?? 'PUBLISHED',
+      moderationReason: (c['moderationReason'] as string | null) ?? null,
       createdAtUnixMs: Number(c['createdAtUnixMs'] ?? Date.now()),
     };
   }
@@ -418,7 +432,129 @@ export class FlareMobileAppController {
       setVoiceRecording: (recording) => this.updateState({ isRecordingVoice: recording }),
       setVoiceData: (audioDataUrl, durationSec) =>
         this.updateState({ voiceAudioDataUrl: audioDataUrl, voiceDurationSec: durationSec }),
-      setCameraPhoto: (mediaDataUrl) => this.updateState({ cameraPhotoDataUrl: mediaDataUrl }),
+      setCameraPhoto: (mediaDataUrl) =>
+        this.updateState({
+          cameraPhotoDataUrl: mediaDataUrl,
+          cameraPhotos: mediaDataUrl ? [mediaDataUrl] : [],
+          cameraPhotoFlipped: mediaDataUrl ? [false] : [],
+        }),
+      addCameraPhoto: (mediaDataUrl, isSelfie = false) => {
+        const cur = [...(this.state.cameraPhotos ?? [])];
+        const flips = [...(this.state.cameraPhotoFlipped ?? [])];
+        if (cur.length >= 4) {
+          this.localEngine.showToast('Maximum 4 live photos allowed per post.', true);
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+          return;
+        }
+        cur.push(mediaDataUrl);
+        flips.push(isSelfie);
+        this.updateState({
+          cameraPhotos: cur,
+          cameraPhotoFlipped: flips,
+          cameraPhotoDataUrl: cur[0] ?? null,
+        });
+      },
+      removeCameraPhoto: (index) => {
+        const cur = [...(this.state.cameraPhotos ?? [])];
+        const flips = [...(this.state.cameraPhotoFlipped ?? [])];
+        cur.splice(index, 1);
+        flips.splice(index, 1);
+        this.updateState({
+          cameraPhotos: cur,
+          cameraPhotoFlipped: flips,
+          cameraPhotoDataUrl: cur[0] ?? null,
+        });
+      },
+      toggleCameraPhotoFlip: (index) => {
+        const flips = [...(this.state.cameraPhotoFlipped ?? [])];
+        flips[index] = !flips[index];
+        this.updateState({ cameraPhotoFlipped: flips });
+      },
+      recordAndUploadVideo: async () => {
+        const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
+        if (!bridge || typeof bridge.recordVideo !== 'function') return;
+        this.updateState({ isUploadingVideo: true });
+        try {
+          const out = await bridge.recordVideo((kind: 'video') => this.liveApiClient.signMediaUpload(kind));
+          if (out && out.videoUrl) {
+            this.updateState({
+              videoDataUrl: out.videoUrl,
+              videoDurationSec: out.durationSec ?? 0,
+            });
+          }
+        } finally {
+          this.updateState({ isUploadingVideo: false });
+        }
+      },
+      clearVideo: () => this.updateState({ videoDataUrl: null, videoDurationSec: 0 }),
+      startEditPost: (capsuleId, currentText) =>
+        this.updateState({ editingPostId: capsuleId, editingPostText: currentText }),
+      setEditingPostText: (text) => this.updateState({ editingPostText: text }),
+      cancelEditPost: () => this.updateState({ editingPostId: null, editingPostText: '' }),
+      saveEditPost: async () => {
+        const cid = this.state.editingPostId;
+        const txt = (this.state.editingPostText ?? '').trim();
+        if (!cid || txt.length < 4) return;
+        try {
+          const res = await this.liveApiClient.editFlarePost(cid, txt);
+          this.remoteFeedCapsules = this.remoteFeedCapsules.map((c) =>
+            c.capsuleId === cid ? { ...c, topicText: txt, unlockedTopic: txt, isEdited: true } : c
+          );
+          this.updateState({ editingPostId: null, editingPostText: '' });
+          if (res.moderationStatus === 'HIDDEN') {
+            this.remoteFeedCapsules = this.remoteFeedCapsules.filter((c) => c.capsuleId !== cid);
+            this.localEngine.showToast(`Post hidden by Safety Shield (${res.auraDelta ?? 0} Aura). Check Notifications.`, true);
+          } else {
+            this.localEngine.showToast('Post updated.');
+          }
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        } catch (err: unknown) {
+          this.localEngine.showToast(err instanceof Error ? err.message : String(err), true);
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        }
+      },
+      deletePost: async (capsuleId) => {
+        try {
+          await this.liveApiClient.deleteFlarePost(capsuleId);
+          this.remoteFeedCapsules = this.remoteFeedCapsules.filter((c) => c.capsuleId !== capsuleId);
+          const storage = typeof globalThis !== 'undefined' ? (globalThis as any).FlareSessionStorage : null;
+          if (storage && typeof storage.setItem === 'function') {
+            void storage.setItem('flare_cached_feed', JSON.stringify(this.remoteFeedCapsules.slice(0, 10)));
+          }
+          this.localEngine.showToast('Post deleted.');
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        } catch (err: unknown) {
+          this.localEngine.showToast(err instanceof Error ? err.message : String(err), true);
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        }
+      },
+      reportPost: async (capsuleId, reasonCode = 'ABUSIVE_LANGUAGE') => {
+        try {
+          const res = await this.liveApiClient.reportContent({
+            targetKind: 'post',
+            targetId: capsuleId,
+            reasonCode,
+          });
+          if (res.verificationStatus === 'VERIFIED_ACTION_TAKEN') {
+            this.remoteFeedCapsules = this.remoteFeedCapsules.filter((c) => c.capsuleId !== capsuleId);
+          }
+          this.localEngine.showToast(res.actionTaken || 'Report submitted.');
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        } catch (err: unknown) {
+          this.localEngine.showToast(err instanceof Error ? err.message : String(err), true);
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        }
+      },
+      openNotificationPost: async (capsuleId) => {
+        try {
+          const raw = await this.liveApiClient.fetchSinglePost(capsuleId);
+          this.updateState({ inspectedPost: this.mapRawCapsule(raw) });
+        } catch (err: unknown) {
+          this.localEngine.showToast(err instanceof Error ? err.message : 'Post unavailable.', true);
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        }
+      },
+      closeInspectedPost: () => this.updateState({ inspectedPost: null }),
       refreshFeed: async () => {
         if (this.state.isRefreshingFeed) return;
         this.updateState({ isRefreshingFeed: true });
@@ -457,13 +593,17 @@ export class FlareMobileAppController {
         const draftCampus = this.state.composerCampusOnly;
         const draftAudio = this.state.voiceAudioDataUrl;
         const draftDur = this.state.voiceDurationSec;
-        const draftPhoto = this.state.cameraPhotoDataUrl;
+        const draftPhotos = [...(this.state.cameraPhotos ?? [])];
+        const draftFlips = [...(this.state.cameraPhotoFlipped ?? [])];
+        const draftPhoto = draftPhotos[0] ?? this.state.cameraPhotoDataUrl;
+        const draftVideo = this.state.videoDataUrl ?? null;
+        const draftVideoDur = this.state.videoDurationSec ?? 0;
         this.updateState({ isSubmittingPost: true });
         try {
           if (process.env['NODE_ENV'] === 'test') {
             this.localEngine.dropFlare({
               topicText: draftText,
-              modality: draftModality,
+              modality: draftModality === 'LIVE_VIDEO' ? 'LIVE_KEYSTROKE' : draftModality,
               campusOnly: draftCampus,
               audioDataUrl: draftAudio,
               audioDurationSec: draftDur,
@@ -479,8 +619,20 @@ export class FlareMobileAppController {
               authorHandle: cu?.handle ?? 'you',
               authorAvatarDataUrl: cu?.profile?.avatarDataUrl ?? null,
               authorLocationLabel: cu?.cityLabel ?? 'Dhaka',
-              topicText: draftText || (draftModality === 'VOICE_WAVEFORM' ? 'Voice Flare' : 'Live Camera Flare'),
-              unlockedTopic: draftText || (draftModality === 'VOICE_WAVEFORM' ? 'Voice Flare' : 'Live Camera Flare'),
+              topicText:
+                draftText ||
+                (draftModality === 'VOICE_WAVEFORM'
+                  ? 'Voice Flare'
+                  : draftModality === 'LIVE_VIDEO'
+                    ? 'Live Video Moment'
+                    : 'Live Camera Flare'),
+              unlockedTopic:
+                draftText ||
+                (draftModality === 'VOICE_WAVEFORM'
+                  ? 'Voice Flare'
+                  : draftModality === 'LIVE_VIDEO'
+                    ? 'Live Video Moment'
+                    : 'Live Camera Flare'),
               participantCount: 1,
               distanceMiles: 0.0,
               campusOnly: draftCampus,
@@ -488,6 +640,9 @@ export class FlareMobileAppController {
               audioDataUrl: draftAudio,
               audioDurationSec: draftDur,
               mediaDataUrl: draftPhoto,
+              mediaUrls: draftPhotos.length > 0 ? draftPhotos : draftPhoto ? [draftPhoto] : [],
+              videoDataUrl: draftVideo,
+              videoDurationSec: draftVideoDur,
               createdAtUnixMs: Date.now(),
             };
             this.remoteFeedCapsules = [optimisticCapsule, ...this.remoteFeedCapsules];
@@ -496,22 +651,42 @@ export class FlareMobileAppController {
               voiceAudioDataUrl: null,
               voiceDurationSec: 0,
               cameraPhotoDataUrl: null,
+              cameraPhotos: [],
+              cameraPhotoFlipped: [],
+              videoDataUrl: null,
+              videoDurationSec: 0,
             });
-            await this.liveApiClient.dropFlare({
+            const created = await this.liveApiClient.dropFlare({
               topicText: draftText,
               modality: draftModality,
               campusOnly: draftCampus,
               audioDataUrl: draftAudio,
               audioDurationSec: draftDur,
               mediaDataUrl: draftPhoto,
+              mediaUrls: draftPhotos.length > 0 ? draftPhotos : draftPhoto ? [draftPhoto] : [],
+              mediaFlipped: draftFlips,
+              videoDataUrl: draftVideo,
+              videoDurationSec: draftVideoDur,
             });
             await this.refreshRemoteState();
+            if (created.moderationStatus === 'HIDDEN') {
+              this.localEngine.showToast(
+                `Post hidden by Safety Shield (${created.auraDelta ?? 0} Aura). See Notifications for details.`,
+                true,
+              );
+              this.updateState({ activeToast: this.localEngine.getActiveToast() });
+              return;
+            }
           }
           this.updateState({
             composerText: '',
             voiceAudioDataUrl: null,
             voiceDurationSec: 0,
             cameraPhotoDataUrl: null,
+            cameraPhotos: [],
+            cameraPhotoFlipped: [],
+            videoDataUrl: null,
+            videoDurationSec: 0,
           });
           this.localEngine.showToast('Your moment is now live!');
           this.updateState({ activeToast: this.localEngine.getActiveToast() });

@@ -39,6 +39,11 @@ export const IC = {
   MIC_ACTIVE: 'mic',
   CAMERA: 'camera-outline',
   CAMERA_ACTIVE: 'camera',
+  VIDEOCAM: 'videocam-outline',
+  VIDEOCAM_ACTIVE: 'videocam',
+  TRASH: 'trash-outline',
+  FLAG: 'flag-outline',
+  SWAP: 'swap-horizontal-outline',
 
   // ---- Media & Playback ----
   PLAY: 'play',

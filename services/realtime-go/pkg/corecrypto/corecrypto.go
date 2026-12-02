@@ -525,7 +525,7 @@ func ComputeUpdatedTrustAura(in TrustAuraDeltaInput) (nextAura float64, routeToM
 	if in.IrlNoShowFlake {
 		score -= 8.0
 	}
-	score -= float64(in.ToxicityFlagsTriggered) * 18.0
+	score -= float64(in.ToxicityFlagsTriggered) * 10.0
 
 	clamped := math.Max(0.0, math.Min(100.0, math.Round(score*100.0)/100.0))
 	return clamped, clamped < 25.0

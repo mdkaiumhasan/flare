@@ -8,7 +8,7 @@
  * - Strict zero-emoji compliance
  */
 
-import { View, Text, TouchableOpacity, TextInput, Image, Icon } from '../elements.js';
+import { View, Text, TouchableOpacity, TextInput, Image, Icon, Loader } from '../elements.js';
 import { IC } from '../icons.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
@@ -26,12 +26,21 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
     { id: 'LIVE_KEYSTROKE' as const, label: 'Text', icon: IC.TEXT },
     { id: 'VOICE_WAVEFORM' as const, label: 'Voice', icon: IC.MIC },
     { id: 'DUAL_LIVE_LENS' as const, label: 'Camera', icon: IC.CAMERA },
+    { id: 'LIVE_VIDEO' as const, label: 'Video', icon: IC.VIDEOCAM },
   ];
+
+  const photoList = state.cameraPhotos && state.cameraPhotos.length > 0
+    ? state.cameraPhotos
+    : state.cameraPhotoDataUrl
+      ? [state.cameraPhotoDataUrl]
+      : [];
+  const flipList = state.cameraPhotoFlipped ?? [];
 
   const hasContent =
     (state.composerModality === 'LIVE_KEYSTROKE' && state.composerText.trim().length >= 4) ||
     (state.composerModality === 'VOICE_WAVEFORM' && Boolean(state.voiceAudioDataUrl)) ||
-    (state.composerModality === 'DUAL_LIVE_LENS' && Boolean(state.cameraPhotoDataUrl));
+    (state.composerModality === 'DUAL_LIVE_LENS' && photoList.length > 0) ||
+    (state.composerModality === 'LIVE_VIDEO' && Boolean(state.videoDataUrl));
 
   return View(
     {
@@ -119,12 +128,17 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
               testId: `composer_mode_${m.label.toLowerCase()}`,
               onPress: async () => {
                 actions.setComposerModality(m.id);
-                if (m.id === 'DUAL_LIVE_LENS') {
+                if (m.id === 'DUAL_LIVE_LENS' && photoList.length === 0) {
                   const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
                   if (bridge && typeof bridge.takePhoto === 'function') {
-                    const dataUrl = await bridge.takePhoto();
-                    if (dataUrl) {
-                      actions.setCameraPhoto(dataUrl);
+                    const res = await bridge.takePhoto();
+                    if (res) {
+                      const dataUrl = typeof res === 'string' ? res : res.dataUrl;
+                      const isSelfie = typeof res === 'object' && Boolean(res.isSelfie);
+                      if (dataUrl) {
+                        if (actions.addCameraPhoto) actions.addCameraPhoto(dataUrl, isSelfie);
+                        else actions.setCameraPhoto(dataUrl);
+                      }
                     }
                   }
                 }
@@ -200,7 +214,7 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
         )
       )
     ),
-    // Active Camera / Voice preview & controls bar
+    // Active Camera (up to 4 live photos + 1-tap Selfie Flip)
     state.composerModality === 'DUAL_LIVE_LENS'
       ? View(
           {
@@ -212,45 +226,155 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
               backgroundColor: inputBg,
               borderWidth: 1,
               borderColor: inputBdr,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
+              gap: 8,
             },
           },
-          state.cameraPhotoDataUrl
-            ? Image({
-                source: { uri: state.cameraPhotoDataUrl },
-                style: { width: 48, height: 48, borderRadius: 10 },
-              })
-            : Icon({ name: IC.CAMERA, size: 20, color: '#EC297B' }),
-          Text(
-            { style: { flex: 1, fontSize: 12, color: txtColor, fontWeight: '600' } },
-            state.cameraPhotoDataUrl ? 'Live moment captured' : 'Live camera only (no gallery uploads)'
-          ),
-          TouchableOpacity(
-            {
-              onPress: async () => {
-                const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
-                if (bridge && typeof bridge.takePhoto === 'function') {
-                  const dataUrl = await bridge.takePhoto();
-                  if (dataUrl) actions.setCameraPhoto(dataUrl);
-                }
-              },
-              style: {
-                paddingHorizontal: 12,
-                height: 28,
-                borderRadius: 999,
-                backgroundColor: '#EC297B',
-                alignItems: 'center',
-                justifyContent: 'center',
-              },
-            },
+          View(
+            { style: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
+            Icon({ name: IC.CAMERA, size: 18, color: '#EC297B' }),
             Text(
-              { style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } },
-              state.cameraPhotoDataUrl ? 'Retake' : 'Open Camera'
-            )
-          )
+              { style: { flex: 1, fontSize: 12, color: txtColor, fontWeight: '600' } },
+              photoList.length > 0
+                ? `${photoList.length}/4 live photos ready (tap Flip if mirrored)`
+                : 'Live camera only (up to 4 photos, no gallery)'
+            ),
+            photoList.length < 4
+              ? TouchableOpacity(
+                  {
+                    testId: 'composer_add_photo_btn',
+                    onPress: async () => {
+                      const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
+                      if (bridge && typeof bridge.takePhoto === 'function') {
+                        const res = await bridge.takePhoto();
+                        if (res) {
+                          const dataUrl = typeof res === 'string' ? res : res.dataUrl;
+                          const isSelfie = typeof res === 'object' && Boolean(res.isSelfie);
+                          if (dataUrl) {
+                            if (actions.addCameraPhoto) actions.addCameraPhoto(dataUrl, isSelfie);
+                            else actions.setCameraPhoto(dataUrl);
+                          }
+                        }
+                      }
+                    },
+                    style: {
+                      paddingHorizontal: 12,
+                      height: 28,
+                      borderRadius: 999,
+                      backgroundColor: '#EC297B',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    },
+                  },
+                  Text(
+                    { style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } },
+                    photoList.length > 0 ? `+ Photo (${photoList.length}/4)` : 'Open Camera'
+                  )
+                )
+              : null
+          ),
+          photoList.length > 0
+            ? View(
+                { style: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 } },
+                ...photoList.map((uri, idx) => {
+                  const isFlipped = Boolean(flipList[idx]);
+                  return View(
+                    {
+                      key: `preview_${idx}`,
+                      style: {
+                        width: 74,
+                        borderRadius: 10,
+                        overflow: 'hidden',
+                        borderWidth: 1,
+                        borderColor: inputBdr,
+                        backgroundColor: cardBg,
+                      },
+                    },
+                    Image({
+                      source: { uri },
+                      resizeMode: 'cover',
+                      style: {
+                        width: 74,
+                        height: 74,
+                        transform: [{ scaleX: isFlipped ? -1 : 1 }],
+                      },
+                    }),
+                    View(
+                      { style: { flexDirection: 'row', justifyContent: 'space-between', padding: 3 } },
+                      TouchableOpacity(
+                        {
+                          testId: `composer_flip_photo_${idx}`,
+                          onPress: () => actions.toggleCameraPhotoFlip?.(idx),
+                          style: { paddingHorizontal: 4, paddingVertical: 2 },
+                        },
+                        Text(
+                          { style: { fontSize: 9.5, fontWeight: '700', color: isFlipped ? '#EC297B' : subColor } },
+                          'Flip'
+                        )
+                      ),
+                      TouchableOpacity(
+                        {
+                          testId: `composer_remove_photo_${idx}`,
+                          onPress: () => actions.removeCameraPhoto?.(idx),
+                          style: { paddingHorizontal: 4, paddingVertical: 2 },
+                        },
+                        Text({ style: { fontSize: 9.5, fontWeight: '700', color: '#E11D48' } }, 'X')
+                      )
+                    )
+                  );
+                })
+              )
+            : null
+        )
+      : null,
+    // Active 60s Live Video Panel
+    state.composerModality === 'LIVE_VIDEO'
+      ? View(
+          {
+            testId: 'composer_video_panel',
+            style: {
+              marginTop: 10,
+              padding: 10,
+              borderRadius: 12,
+              backgroundColor: inputBg,
+              borderWidth: 1,
+              borderColor: inputBdr,
+              gap: 8,
+            },
+          },
+          state.isUploadingVideo
+            ? Loader({
+                size: 40,
+                label: 'Uploading & optimizing live video...',
+                theme: state.theme,
+              })
+            : View(
+                { style: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 } },
+                Icon({ name: IC.VIDEOCAM, size: 18, color: '#EC297B' }),
+                Text(
+                  { style: { flex: 1, fontSize: 12, color: txtColor, fontWeight: '600' } },
+                  state.videoDataUrl
+                    ? `Live video ready (${state.videoDurationSec || 1}s / 60s max)`
+                    : 'Record up to 1 minute (60s) live video'
+                ),
+                TouchableOpacity(
+                  {
+                    testId: 'composer_record_video_btn',
+                    onPress: () => void actions.recordAndUploadVideo?.(),
+                    style: {
+                      paddingHorizontal: 12,
+                      height: 28,
+                      borderRadius: 999,
+                      backgroundColor: '#EC297B',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    },
+                  },
+                  Text(
+                    { style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } },
+                    state.videoDataUrl ? 'Retake' : 'Record 60s'
+                  )
+                )
+              )
         )
       : null,
     state.composerModality === 'VOICE_WAVEFORM'

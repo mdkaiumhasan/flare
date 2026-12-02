@@ -10,7 +10,7 @@
  * - Mutual Curiosity Gate when empty
  */
 
-import { View, Text, TouchableOpacity, ScrollView, Image, Icon, Loader } from '../elements.js';
+import { View, Text, TouchableOpacity, ScrollView, Image, Icon, Loader, Video, TextInput } from '../elements.js';
 import { IC } from '../icons.js';
 import { renderMobileComposer } from '../components/Composer.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
@@ -239,42 +239,135 @@ export function renderMobileHomeScreen(
                     ),
                     Text(
                       { style: { fontSize: 11.5, color: subColor } },
-                      `@${capsule.authorHandle}`
+                      capsule.isEdited ? `@${capsule.authorHandle} · Edited` : `@${capsule.authorHandle}`
                     )
                   )
                 ),
-                capsule.campusOnly
-                  ? View(
-                      {
-                        style: {
-                          paddingHorizontal: 8,
-                          height: 22,
-                          borderRadius: 999,
-                          backgroundColor: isNight ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF',
-                          alignItems: 'center',
-                          justifyContent: 'center',
+                View(
+                  { style: { flexDirection: 'row', alignItems: 'center', gap: 6 } },
+                  capsule.campusOnly
+                    ? View(
+                        {
+                          style: {
+                            paddingHorizontal: 8,
+                            height: 22,
+                            borderRadius: 999,
+                            backgroundColor: isNight ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          },
                         },
+                        Text(
+                          { style: { color: '#4F46E5', fontSize: 10.5, fontWeight: '700' } },
+                          'Campus'
+                        )
+                      )
+                    : null,
+                  (() => {
+                    const isMine =
+                      (capsule.authorUserId && capsule.authorUserId === user?.userId) ||
+                      (capsule.authorHandle && capsule.authorHandle === user?.handle);
+                    const canEditTextOnly =
+                      isMine &&
+                      capsule.modality === 'LIVE_KEYSTROKE' &&
+                      !capsule.audioDataUrl &&
+                      !capsule.mediaDataUrl &&
+                      !capsule.videoDataUrl;
+                    if (isMine) {
+                      return View(
+                        { style: { flexDirection: 'row', alignItems: 'center', gap: 6 } },
+                        canEditTextOnly
+                          ? TouchableOpacity(
+                              {
+                                testId: `capsule_edit_btn_${capsule.capsuleId}`,
+                                onPress: () => actions.startEditPost?.(capsule.capsuleId, capsule.topicText),
+                                style: { paddingHorizontal: 6, paddingVertical: 4 },
+                              },
+                              Icon({ name: IC.EDIT, size: 15, color: subColor })
+                            )
+                          : null,
+                        TouchableOpacity(
+                          {
+                            testId: `capsule_delete_btn_${capsule.capsuleId}`,
+                            onPress: () => void actions.deletePost?.(capsule.capsuleId),
+                            style: { paddingHorizontal: 6, paddingVertical: 4 },
+                          },
+                          Icon({ name: IC.TRASH, size: 15, color: '#E11D48' })
+                        )
+                      );
+                    }
+                    return TouchableOpacity(
+                      {
+                        testId: `capsule_report_btn_${capsule.capsuleId}`,
+                        onPress: () =>
+                          void actions.reportPost?.(
+                            capsule.capsuleId,
+                            capsule.audioDataUrl ? 'VOICE_ABUSE' : 'ABUSIVE_LANGUAGE'
+                          ),
+                        style: { paddingHorizontal: 6, paddingVertical: 4 },
                       },
-                      Text(
-                        { style: { color: '#4F46E5', fontSize: 10.5, fontWeight: '700' } },
-                        'Campus'
+                      Icon({ name: IC.FLAG, size: 14, color: subColor })
+                    );
+                  })()
+                )
+              ),
+              // Inline Text-Only Edit Box (when author clicks Edit)
+              state.editingPostId === capsule.capsuleId
+                ? View(
+                    { style: { gap: 8, marginBottom: 8 } },
+                    TextInput({
+                      testId: `capsule_edit_input_${capsule.capsuleId}`,
+                      value: state.editingPostText ?? '',
+                      onChangeText: (t: string) => actions.setEditingPostText?.(t),
+                      style: {
+                        backgroundColor: isNight ? '#171C2A' : '#F4F5FA',
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: '#EC297B',
+                        paddingHorizontal: 10,
+                        paddingVertical: 8,
+                        fontSize: 13.5,
+                        color: txtColor,
+                      },
+                    }),
+                    View(
+                      { style: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 } },
+                      TouchableOpacity(
+                        {
+                          onPress: () => actions.cancelEditPost?.(),
+                          style: { paddingHorizontal: 12, height: 28, borderRadius: 999, justifyContent: 'center' },
+                        },
+                        Text({ style: { fontSize: 12, color: subColor, fontWeight: '600' } }, 'Cancel')
+                      ),
+                      TouchableOpacity(
+                        {
+                          testId: `capsule_edit_save_${capsule.capsuleId}`,
+                          onPress: () => void actions.saveEditPost?.(),
+                          style: {
+                            paddingHorizontal: 14,
+                            height: 28,
+                            borderRadius: 999,
+                            backgroundColor: '#EC297B',
+                            justifyContent: 'center',
+                          },
+                        },
+                        Text({ style: { fontSize: 12, color: '#FFFFFF', fontWeight: '700' } }, 'Save')
                       )
                     )
-                  : null
-              ),
-              // Body Content
-              Text(
-                {
-                  testId: `capsule_text_${capsule.capsuleId}`,
-                  style: {
-                    fontSize: 14,
-                    color: txtColor,
-                    lineHeight: 20,
-                    marginBottom: capsule.audioDataUrl || capsule.mediaDataUrl ? 10 : 0,
-                  },
-                },
-                capsule.topicText
-              ),
+                  )
+                : Text(
+                    {
+                      testId: `capsule_text_${capsule.capsuleId}`,
+                      style: {
+                        fontSize: 14,
+                        color: txtColor,
+                        lineHeight: 20,
+                        marginBottom:
+                          capsule.audioDataUrl || capsule.mediaDataUrl || capsule.videoDataUrl ? 10 : 0,
+                      },
+                    },
+                    capsule.topicText
+                  ),
               // Voice Waveform Player
               capsule.audioDataUrl
                 ? View(
@@ -312,9 +405,17 @@ export function renderMobileHomeScreen(
                     )
                   )
                 : null,
-              // Live Photo (Facebook-style full-width responsive aspect ratio, zero sidebars)
-              capsule.mediaDataUrl
-                ? View(
+              // Live Photos (1-photo Facebook-style auto-aspect, or 2/3/4-photo adaptive grid)
+              (() => {
+                const imgs =
+                  capsule.mediaUrls && capsule.mediaUrls.length > 0
+                    ? capsule.mediaUrls
+                    : capsule.mediaDataUrl
+                      ? [capsule.mediaDataUrl]
+                      : [];
+                if (imgs.length === 0) return null;
+                if (imgs.length === 1) {
+                  return View(
                     {
                       style: {
                         width: '100%',
@@ -326,10 +427,47 @@ export function renderMobileHomeScreen(
                     },
                     Image({
                       testId: `capsule_image_${capsule.capsuleId}`,
-                      source: { uri: capsule.mediaDataUrl },
+                      source: { uri: imgs[0] },
                       autoAspect: true,
                       resizeMode: 'cover',
                       style: { width: '100%', borderRadius: 12 },
+                    })
+                  );
+                }
+                return View(
+                  {
+                    testId: `capsule_image_grid_${capsule.capsuleId}`,
+                    style: {
+                      flexDirection: 'row',
+                      flexWrap: 'wrap',
+                      gap: 4,
+                      marginTop: 6,
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                    },
+                  },
+                  ...imgs.slice(0, 4).map((uri, i) =>
+                    Image({
+                      key: `img_${i}`,
+                      source: { uri },
+                      resizeMode: 'cover',
+                      style: {
+                        width: imgs.length === 3 && i === 0 ? '100%' : '49%',
+                        height: imgs.length === 3 && i === 0 ? 220 : 170,
+                        borderRadius: 8,
+                      },
+                    })
+                  )
+                );
+              })(),
+              // 60-Second Live Video Player
+              capsule.videoDataUrl
+                ? View(
+                    { style: { marginTop: 6, borderRadius: 12, overflow: 'hidden' } },
+                    Video({
+                      testId: `capsule_video_${capsule.capsuleId}`,
+                      uri: capsule.videoDataUrl,
+                      durationSec: capsule.videoDurationSec ?? 0,
                     })
                   )
                 : null

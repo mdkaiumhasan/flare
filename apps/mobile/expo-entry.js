@@ -166,6 +166,29 @@ function FlareAutoAspectImage({ source, style, testID }) {
 }
 globalThis.FlareAutoImage = FlareAutoAspectImage;
 
+// Inline 60-second Live Video Player powered by expo-av
+function FlareNativeVideoPlayer({ uri, durationSec, style, testID }) {
+  try {
+    const { Video, ResizeMode } = require('expo-av');
+    if (Video) {
+      return React.createElement(Video, {
+        testID,
+        source: { uri },
+        useNativeControls: true,
+        resizeMode: ResizeMode ? ResizeMode.CONTAIN : 'contain',
+        isLooping: false,
+        style: [{ width: '100%', height: 320, borderRadius: 12, backgroundColor: '#0A0D14' }, style],
+      });
+    }
+  } catch {}
+  return React.createElement(
+    ReactNative.View,
+    { testID, style: [{ width: '100%', height: 220, borderRadius: 12, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' }, style] },
+    React.createElement(ReactNative.Text, { style: { color: '#FFFFFF', fontWeight: '700' } }, `Live Video (${durationSec || 0}s)`)
+  );
+}
+globalThis.FlareVideoPlayer = FlareNativeVideoPlayer;
+
 // Persistent session storage using Expo FileSystem (survives app kill/restart)
 globalThis.FlareSessionStorage = {
   _cache: {},
@@ -254,15 +277,65 @@ globalThis.FlareMediaBridge = {
       }
       const result = await ImagePicker.launchCameraAsync({
         allowsEditing: false,
-        quality: 0.75,
+        quality: 0.78,
         base64: true,
+        exif: true,
       });
       if (!result.canceled && result.assets && result.assets[0]) {
-        return 'data:image/jpeg;base64,' + result.assets[0].base64;
+        const asset = result.assets[0];
+        const exif = asset.exif || {};
+        const lens = String(exif.LensModel || exif.LensMake || exif.Model || '').toLowerCase();
+        const isSelfie = lens.includes('front') || lens.includes('truedepth') || lens.includes('selfie') || exif.Orientation === 2 || exif.Orientation === 4;
+        return {
+          dataUrl: 'data:image/jpeg;base64,' + asset.base64,
+          isSelfie,
+        };
       }
       return null;
     } catch (e) {
       console.warn('Camera unavailable:', e);
+      return null;
+    }
+  },
+  recordVideo: async (signFn) => {
+    try {
+      const ImagePicker = require('expo-image-picker');
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        ReactNative.Alert.alert('Permission Required', 'Please grant camera access in Settings.');
+        return null;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions ? ImagePicker.MediaTypeOptions.Videos : ['videos'],
+        videoMaxDuration: 60,
+        allowsEditing: false,
+        quality: 0.7,
+      });
+      if (result.canceled || !result.assets || !result.assets[0]) return null;
+      const asset = result.assets[0];
+      const durationSec = Math.max(1, Math.min(60, Math.round((asset.duration || 1000) / 1000)));
+      const sig = await signFn('video');
+      const form = new FormData();
+      form.append('file', {
+        uri: asset.uri,
+        type: asset.mimeType || 'video/mp4',
+        name: 'flare_live_video.mp4',
+      });
+      form.append('api_key', sig.apiKey);
+      form.append('timestamp', sig.timestamp);
+      form.append('folder', sig.folder);
+      form.append('transformation', sig.transformation);
+      form.append('signature', sig.signature);
+      const up = await fetch(sig.uploadUrl, { method: 'POST', body: form });
+      if (!up.ok) {
+        throw new Error('Video upload failed. Please try again.');
+      }
+      const json = await up.json();
+      if (!json.secure_url) throw new Error('Could not obtain video URL.');
+      return { videoUrl: json.secure_url, durationSec };
+    } catch (e) {
+      console.warn('Video record/upload error:', e);
+      ReactNative.Alert.alert('Video Upload Failed', String(e?.message || e));
       return null;
     }
   },

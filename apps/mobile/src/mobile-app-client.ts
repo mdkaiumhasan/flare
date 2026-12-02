@@ -136,10 +136,16 @@ export interface MobileCapsule {
   readonly unlockedTopic?: string;
   readonly participantCount?: number;
   readonly distanceMiles?: number;
-  readonly modality: 'LIVE_KEYSTROKE' | 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS';
+  readonly modality: 'LIVE_KEYSTROKE' | 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_VIDEO';
   readonly audioDataUrl: string | null;
   readonly audioDurationSec: number;
   readonly mediaDataUrl: string | null;
+  readonly mediaUrls?: readonly string[];
+  readonly videoDataUrl?: string | null;
+  readonly videoDurationSec?: number;
+  readonly isEdited?: boolean;
+  readonly moderationStatus?: 'PUBLISHED' | 'HIDDEN' | 'PENDING_REVIEW';
+  readonly moderationReason?: string | null;
   readonly campusOnly: boolean;
   readonly createdAtUnixMs: number;
 }
@@ -154,9 +160,13 @@ export interface MobileNotificationItem {
     | 'inner_circle'
     | 'music_sync'
     | 'dm_knock'
-    | 'dm_accepted';
+    | 'dm_accepted'
+    | 'moderation_aura';
   readonly title: string;
   readonly body: string;
+  readonly targetCapsuleId?: string | null;
+  readonly postStatus?: 'PUBLISHED' | 'HIDDEN' | 'PENDING_REVIEW' | null;
+  readonly auraDelta?: number | null;
   readonly isRead: boolean;
   readonly createdAtUnixMs: number;
 }

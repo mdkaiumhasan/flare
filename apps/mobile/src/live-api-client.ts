@@ -325,16 +325,74 @@ export class FlareMobileLiveApiClient {
 
   // ── RADAR & LIVE MULTIMODAL POSTS ──
 
+  public async signMediaUpload(
+    kind: 'avatar' | 'cover' | 'post_image' | 'voice_audio' | 'video',
+    flipHorizontal = false,
+  ): Promise<{
+    uploadUrl: string;
+    apiKey: string;
+    cloudName: string;
+    timestamp: string;
+    folder: string;
+    transformation: string;
+    signature: string;
+  }> {
+    return this.request('POST', '/api/media/sign', { kind, flipHorizontal });
+  }
+
   public async dropFlare(input: {
     topicText: string;
-    modality: 'LIVE_KEYSTROKE' | 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS';
+    modality: 'LIVE_KEYSTROKE' | 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_VIDEO';
     campusOnly?: boolean;
     pasteDetected?: boolean;
     audioDataUrl?: string | null;
     audioDurationSec?: number;
     mediaDataUrl?: string | null;
-  }): Promise<{ capsuleId: string; podId: string }> {
-    return this.request<{ capsuleId: string; podId: string }>('POST', '/api/radar/drop-flare', input);
+    mediaUrls?: readonly string[];
+    mediaFlipped?: readonly boolean[];
+    videoDataUrl?: string | null;
+    videoDurationSec?: number;
+  }): Promise<{
+    capsuleId: string;
+    podId: string;
+    moderationStatus?: 'PUBLISHED' | 'HIDDEN' | 'PENDING_REVIEW';
+    moderationReason?: string | null;
+    auraDelta?: number;
+  }> {
+    return this.request('POST', '/api/radar/drop-flare', input);
+  }
+
+  public async editFlarePost(capsuleId: string, topicText: string): Promise<{
+    capsuleId: string;
+    topicText: string;
+    isEdited: boolean;
+    moderationStatus?: string;
+    auraDelta?: number;
+  }> {
+    return this.request('POST', '/api/flare/edit', { capsuleId, topicText });
+  }
+
+  public async deleteFlarePost(capsuleId: string): Promise<{ deleted: true; capsuleId: string }> {
+    return this.request('POST', '/api/flare/delete', { capsuleId });
+  }
+
+  public async fetchSinglePost(capsuleId: string): Promise<Record<string, unknown>> {
+    return this.request('GET', `/api/flare/post?capsuleId=${encodeURIComponent(capsuleId)}`, undefined, true);
+  }
+
+  public async reportContent(input: {
+    targetKind: 'post' | 'pod_message' | 'voice_abuse';
+    targetId: string;
+    reasonCode: string;
+    audioEvidenceUrl?: string | null;
+    reportedText?: string | null;
+  }): Promise<{
+    reportId: string;
+    verificationStatus: string;
+    actionTaken: string;
+    auraDeducted: number;
+  }> {
+    return this.request('POST', '/api/report', input);
   }
 
   // ── ENTERPRISE TALKS (CIRCLE & KNOCKS) ──

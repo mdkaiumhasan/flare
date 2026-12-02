@@ -64,6 +64,9 @@ export const Icon = (props: Record<string, unknown> = {}) =>
 export const Loader = (props: Record<string, unknown> = {}) =>
   createUiNode('Loader', props);
 
+export const Video = (props: Record<string, unknown> = {}) =>
+  createUiNode('Video', props);
+
 export const Modal = (props: Record<string, unknown> = {}, ...children: readonly (FlareUiNode | string | number | null | undefined)[]) =>
   createUiNode('Modal', props, ...children);
 
@@ -223,6 +226,26 @@ export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, un
         testID: nativeProps['testID'],
       });
     }
+  }
+
+  // Resolve Video nodes to expo-av FlareVideoPlayer
+  if (node.type === 'Video') {
+    const VideoComp = typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['FlareVideoPlayer'] : undefined;
+    if (typeof VideoComp === 'function') {
+      return createElement(VideoComp as any, {
+        uri: nativeProps['uri'],
+        durationSec: nativeProps['durationSec'],
+        style: nativeProps['style'],
+        testID: nativeProps['testID'],
+      });
+    }
+    if (reactNative && reactNative.View) {
+      return createElement(reactNative.View, {
+        testID: nativeProps['testID'],
+        style: nativeProps['style'] ?? { width: '100%', height: 220, backgroundColor: '#0F172A', borderRadius: 12 },
+      });
+    }
+    return node;
   }
 
   // Protect against invalid local URIs (e.g. { uri: 'assets/logo.png' }) which crash RCTImageLoader on iOS and OkHttp on Android

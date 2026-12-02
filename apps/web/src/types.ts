@@ -31,7 +31,8 @@ export type NotificationKind =
   | 'music_sync'
   | 'showdown_live'
   | 'dm_knock'
-  | 'dm_accepted';
+  | 'dm_accepted'
+  | 'moderation_aura';
 
 export type DmThreadStatus = 'CIRCLE_ACTIVE' | 'KNOCK_PENDING' | 'DECLINED' | 'BLOCKED';
 export type DmInboxFolder = 'CIRCLE' | 'KNOCKS' | 'ARCHIVED';
@@ -119,6 +120,9 @@ export interface UserNotificationItem {
   readonly actorAvatarDataUrl?: string | null;
   readonly targetSurface: ConsumerSurfaceId;
   readonly targetPodId?: string | null;
+  readonly targetCapsuleId?: string | null;
+  readonly postStatus?: 'PUBLISHED' | 'HIDDEN' | 'PENDING_REVIEW' | null;
+  readonly auraDelta?: number | null;
   readonly isRead: boolean;
   readonly createdAtUnixMs: number;
   readonly createdLabel: string;
@@ -256,10 +260,16 @@ export interface RadarCapsuleNode {
   readonly participantCount: number;
   readonly distanceMiles: number;
   readonly campusOnly: boolean;
-  readonly modality: 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_KEYSTROKE';
+  readonly modality: 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_KEYSTROKE' | 'LIVE_VIDEO';
   readonly audioDataUrl?: string | null;
   readonly audioDurationSec?: number;
   readonly mediaDataUrl?: string | null;
+  readonly mediaUrls?: readonly string[];
+  readonly videoDataUrl?: string | null;
+  readonly videoDurationSec?: number;
+  readonly moderationStatus?: 'PUBLISHED' | 'HIDDEN' | 'PENDING_REVIEW';
+  readonly moderationReason?: string | null;
+  readonly isEdited?: boolean;
   readonly createdAtUnixMs: number;
 }
 

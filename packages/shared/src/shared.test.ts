@@ -150,7 +150,7 @@ test('scarcity game theory matches golden vector and quarantines low trust aura'
   assert.equal(computeScarcityResonateWeight(100, 100), 0.0824);
 
   const aura = computeUpdatedTrustAura({
-    currentAura: 38,
+    currentAura: 30,
     mutualResonatesEarned: 0,
     participatedInQuorumLock: false,
     verifiedIrlShowUp: false,
