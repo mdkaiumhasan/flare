@@ -1489,7 +1489,7 @@ export class WebPostgresPersistence {
     if (nextNomA && nextNomB && nextTier !== 1) {
       const innerCountRes = await this.pool.query(
         `SELECT COUNT(*)::int AS cnt FROM core.orbit_connections
-         WHERE (user_a_id = $1 OR user_b_id = $1) AND orbit_tier = 1`,
+         WHERE (user_a_id = $1 OR user_b_id = $1) AND orbit_tier IN ('1', 'INNER')`,
         [sess.user.userId],
       );
       if (Number(innerCountRes.rows[0]?.cnt ?? 0) >= DUNBAR_INNER_ORBIT_MAX) {
@@ -1937,7 +1937,7 @@ export class WebPostgresPersistence {
       `SELECT
          (SELECT COUNT(*)::int FROM core.live_flare_capsules WHERE author_user_id = $1) AS post_count,
          (SELECT COUNT(*)::int FROM core.orbit_connections WHERE user_a_id = $1 OR user_b_id = $1) AS conn_count,
-         (SELECT COUNT(*)::int FROM core.orbit_connections WHERE (user_a_id = $1 OR user_b_id = $1) AND orbit_tier = 1) AS inner_count`,
+         (SELECT COUNT(*)::int FROM core.orbit_connections WHERE (user_a_id = $1 OR user_b_id = $1) AND orbit_tier IN ('1', 'INNER')) AS inner_count`,
       [targetUserId],
     );
     const postCount = Number(countsRes.rows[0]?.post_count ?? 0);
