@@ -143,9 +143,10 @@ export class FlareMobileAppController {
   public async refreshRemoteState(): Promise<void> {
     if (process.env['NODE_ENV'] === 'test') return;
     try {
-      const snap = await this.liveApiClient.fetchState(this.state.activeTalkThreadId);
-      if (snap && Array.isArray(snap.capsules)) {
-        this.remoteFeedCapsules = snap.capsules.map((c: Record<string, unknown>) => ({
+      const snap = (await this.liveApiClient.fetchState(this.state.activeTalkThreadId)) as Record<string, unknown> | null;
+      const rawCapsules = snap && Array.isArray(snap['capsules']) ? (snap['capsules'] as Record<string, unknown>[]) : null;
+      if (rawCapsules) {
+        this.remoteFeedCapsules = rawCapsules.map((c: Record<string, unknown>) => ({
           capsuleId: String(c['capsuleId'] ?? ''),
           podId: String(c['podId'] ?? ''),
           authorDisplayName: String(c['authorDisplayName'] ?? c['authorHandle'] ?? 'Flare User'),
@@ -163,8 +164,8 @@ export class FlareMobileAppController {
           createdAtUnixMs: Number(c['createdAtUnixMs'] ?? Date.now()),
         }));
       }
-      if (snap && snap.unreadNotificationsCount !== undefined) {
-        this.state = { ...this.state, unreadNotificationsCount: Number(snap.unreadNotificationsCount) };
+      if (snap && snap['unreadNotificationsCount'] !== undefined) {
+        this.state = { ...this.state, unreadNotificationsCount: Number(snap['unreadNotificationsCount']) };
       }
       this.notify();
     } catch {
