@@ -326,10 +326,30 @@ export class FlareMobileAppController {
           this.updateState({ activeToast: this.localEngine.getActiveToast() });
           return;
         }
-        const res = await this.liveApiClient.updateProfile(patch);
-        const updated = res?.user
-          ? normalizeRemoteUser(res.user as Record<string, unknown>)
-          : this.localEngine.updateProfile(patch);
+        const res = (await this.liveApiClient.updateProfile(patch)) as unknown as Record<string, unknown>;
+        const cur = this.state.currentUser;
+        const remoteProfile = (res && res['profile'] && typeof res['profile'] === 'object')
+          ? (res['profile'] as Record<string, unknown>)
+          : {};
+        const updated = res && res['user']
+          ? normalizeRemoteUser({
+              ...(res['user'] as Record<string, unknown>),
+              profile: {
+                ...(cur?.profile as unknown as Record<string, unknown> | undefined),
+                ...patch,
+                ...remoteProfile,
+              },
+            })
+          : cur
+            ? normalizeRemoteUser({
+                ...(cur as unknown as Record<string, unknown>),
+                profile: {
+                  ...(cur.profile as unknown as Record<string, unknown>),
+                  ...patch,
+                  ...remoteProfile,
+                },
+              })
+            : this.localEngine.updateProfile(patch);
         await this.persistUserSession(updated);
         this.updateState({ currentUser: updated });
         this.localEngine.showToast('Profile updated successfully.');

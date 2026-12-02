@@ -157,6 +157,22 @@ globalThis.FlareMediaBridge = {
         ReactNative.Alert.alert('Permission Required', 'Please grant microphone access in Settings.');
         return false;
       }
+      // Wait for iOS AppState to return to 'active' after system permission dialog
+      if (ReactNative.AppState && ReactNative.AppState.currentState !== 'active') {
+        await new Promise((resolve) => {
+          const sub = ReactNative.AppState.addEventListener('change', (nextState) => {
+            if (nextState === 'active') {
+              if (sub && typeof sub.remove === 'function') sub.remove();
+              resolve();
+            }
+          });
+          setTimeout(() => {
+            if (sub && typeof sub.remove === 'function') sub.remove();
+            resolve();
+          }, 1500);
+        });
+      }
+      await new Promise((r) => setTimeout(r, 250));
       await Audio.setAudioModeAsync({
         allowsRecordingIOS: true,
         playsInSilentModeIOS: true,
