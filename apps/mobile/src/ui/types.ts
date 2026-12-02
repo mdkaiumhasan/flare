@@ -64,6 +64,7 @@ export interface MobileAppState {
   readonly isUploadingVideo?: boolean;
   readonly editingPostId?: string | null;
   readonly editingPostText?: string;
+  readonly openPostMenuId?: string | null;
   readonly inspectedPost?: MobileCapsule | null;
   readonly isSubmittingPost: boolean;
   readonly isRefreshingFeed?: boolean;
@@ -112,6 +113,7 @@ export interface MobileAppActions {
   setEditingPostText?(text: string): void;
   saveEditPost?(): Promise<void>;
   cancelEditPost?(): void;
+  togglePostMenu?(capsuleId: string | null): void;
   deletePost?(capsuleId: string): Promise<void>;
   reportPost?(capsuleId: string, reasonCode?: string): Promise<void>;
   openNotificationPost?(capsuleId: string): Promise<void>;

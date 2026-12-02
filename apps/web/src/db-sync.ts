@@ -1072,8 +1072,8 @@ export class WebPostgresPersistence {
       if (!input.audioDataUrl || (!input.audioDataUrl.startsWith('data:audio/') && !input.audioDataUrl.startsWith('https://'))) {
         throw new Error('Record a short voice note before posting.');
       }
-      if (input.audioDataUrl.length > 4_000_000) {
-        throw new Error('Voice notes can be up to 15 seconds.');
+      if (input.audioDataUrl.length > 8_000_000) {
+        throw new Error('Voice notes can be up to 30 seconds.');
       }
     } else if (input.modality === 'DUAL_LIVE_LENS') {
       if (normalizedMediaUrls.length === 0) {
@@ -1119,7 +1119,7 @@ export class WebPostgresPersistence {
         : input.modality === 'LIVE_VIDEO'
           ? `${sess.user.displayName}'s Live Video`
           : `${sess.user.displayName}'s Live Campfire Pod`;
-    const durationSec = Math.max(1, Math.min(15, Math.round(Number(input.audioDurationSec ?? 0))));
+    const durationSec = Math.max(1, Math.min(30, Math.round(Number(input.audioDurationSec ?? 0))));
     const videoDurationSec = Math.max(0, Math.min(60, Math.round(Number(input.videoDurationSec ?? 0))));
     const primaryMediaUrl = input.modality === 'DUAL_LIVE_LENS' ? (normalizedMediaUrls[0] ?? null) : null;
     const storedMediaUrls = input.modality === 'DUAL_LIVE_LENS' ? normalizedMediaUrls : [];

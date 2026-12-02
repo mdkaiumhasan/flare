@@ -189,6 +189,181 @@ function FlareNativeVideoPlayer({ uri, durationSec, style, testID }) {
 }
 globalThis.FlareVideoPlayer = FlareNativeVideoPlayer;
 
+// Interactive Vertical-Bar Waveform Audio Player (expo-av) with Theme Color Progress Fill
+let _activeFlareSound = null;
+let _activeFlareStopCb = null;
+
+const WAVE_BAR_HEIGHTS = [
+  16, 22, 18, 26, 20, 14, 24, 28, 19, 15, 25, 22, 17, 12, 21, 28,
+  24, 16, 27, 22, 18, 25, 20, 14, 23, 28, 21, 17, 24, 19, 26, 15,
+];
+
+function formatAudioClock(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+}
+
+function FlareWaveformAudioPlayer({ uri, durationSec = 0, theme = 'day', testID }) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [posSec, setPosSec] = useState(0);
+  const [totalSec, setTotalSec] = useState(Math.max(1, Number(durationSec) || 1));
+  const soundRef = React.useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (soundRef.current) {
+        soundRef.current.unloadAsync().catch(() => {});
+        soundRef.current = null;
+      }
+    };
+  }, [uri]);
+
+  const togglePlay = async () => {
+    if (!uri) return;
+    try {
+      const { Audio } = require('expo-av');
+      if (isPlaying && soundRef.current) {
+        await soundRef.current.pauseAsync();
+        setIsPlaying(false);
+        return;
+      }
+
+      if (_activeFlareSound && _activeFlareSound !== soundRef.current) {
+        try {
+          await _activeFlareSound.stopAsync();
+          await _activeFlareSound.unloadAsync();
+        } catch {}
+        if (typeof _activeFlareStopCb === 'function') _activeFlareStopCb();
+        _activeFlareSound = null;
+        _activeFlareStopCb = null;
+      }
+
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        playsInSilentModeIOS: true,
+        shouldDuckAndroid: true,
+      });
+
+      if (soundRef.current) {
+        const status = await soundRef.current.getStatusAsync();
+        if (status && status.isLoaded) {
+          if (status.positionMillis >= (status.durationMillis || 0) - 200) {
+            await soundRef.current.setPositionAsync(0);
+          }
+          await soundRef.current.playAsync();
+          _activeFlareSound = soundRef.current;
+          _activeFlareStopCb = () => { setIsPlaying(false); setPosSec(0); };
+          setIsPlaying(true);
+          return;
+        }
+      }
+
+      setIsLoading(true);
+      const { sound } = await Audio.Sound.createAsync(
+        { uri },
+        { shouldPlay: true, progressUpdateIntervalMillis: 120 },
+        (st) => {
+          if (!st || !st.isLoaded) return;
+          const dSec = st.durationMillis ? st.durationMillis / 1000 : Math.max(1, Number(durationSec) || 1);
+          const pSec = st.positionMillis ? st.positionMillis / 1000 : 0;
+          setTotalSec(dSec);
+          setPosSec(pSec);
+          if (st.didJustFinish) {
+            setIsPlaying(false);
+            setPosSec(0);
+          }
+        }
+      );
+      soundRef.current = sound;
+      _activeFlareSound = sound;
+      _activeFlareStopCb = () => { setIsPlaying(false); setPosSec(0); };
+      setIsPlaying(true);
+    } catch (e) {
+      console.warn('Audio playback error:', e);
+      ReactNative.Alert.alert('Audio Playback Error', 'Could not play this voice note right now.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const isNight = theme === 'night';
+  const bg = isNight ? '#171C2A' : '#F4F5FA';
+  const inactiveBar = isNight ? '#334155' : '#CBD5E1';
+  const activeBar = '#EC297B';
+  const subTxt = isNight ? '#94A3B8' : '#64748B';
+  const progressRatio = totalSec > 0 ? Math.min(1, posSec / totalSec) : 0;
+  const filledBars = Math.round(progressRatio * WAVE_BAR_HEIGHTS.length);
+
+  return React.createElement(
+    ReactNative.TouchableOpacity,
+    {
+      testID,
+      activeOpacity: 0.85,
+      onPress: togglePlay,
+      style: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: bg,
+        borderRadius: 14,
+        paddingVertical: 10,
+        paddingHorizontal: 12,
+        gap: 10,
+      },
+    },
+    React.createElement(
+      ReactNative.View,
+      {
+        style: {
+          width: 36,
+          height: 36,
+          borderRadius: 18,
+          backgroundColor: '#EC297B',
+          alignItems: 'center',
+          justifyContent: 'center',
+        },
+      },
+      React.createElement(Ionicons, {
+        name: isLoading ? 'hourglass-outline' : isPlaying ? 'pause' : 'play',
+        size: 18,
+        color: '#FFFFFF',
+      })
+    ),
+    React.createElement(
+      ReactNative.View,
+      {
+        style: {
+          flex: 1,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          height: 30,
+          gap: 2,
+        },
+      },
+      ...WAVE_BAR_HEIGHTS.map((h, idx) =>
+        React.createElement(ReactNative.View, {
+          key: `wb_${idx}`,
+          style: {
+            width: 3.5,
+            height: h,
+            borderRadius: 2,
+            backgroundColor: idx < filledBars ? activeBar : inactiveBar,
+          },
+        })
+      )
+    ),
+    React.createElement(
+      ReactNative.Text,
+      { style: { fontSize: 11.5, fontWeight: '700', color: subTxt, minWidth: 34, textAlign: 'right' } },
+      isPlaying ? formatAudioClock(posSec) : formatAudioClock(totalSec)
+    )
+  );
+}
+globalThis.FlareAudioPlayer = FlareWaveformAudioPlayer;
+
 // Persistent session storage using Expo FileSystem (survives app kill/restart)
 globalThis.FlareSessionStorage = {
   _cache: {},
@@ -386,7 +561,7 @@ globalThis.FlareMediaBridge = {
       const rec = this._recording;
       if (!rec) return null;
       this._recording = null;
-      const durationSec = Math.max(1, Math.min(15, Math.round((Date.now() - this._recordStartMs) / 1000)));
+      const durationSec = Math.max(1, Math.min(30, Math.round((Date.now() - this._recordStartMs) / 1000)));
       await rec.stopAndUnloadAsync();
       const uri = rec.getURI();
       if (!uri) return null;

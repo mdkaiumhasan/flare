@@ -67,6 +67,9 @@ export const Loader = (props: Record<string, unknown> = {}) =>
 export const Video = (props: Record<string, unknown> = {}) =>
   createUiNode('Video', props);
 
+export const AudioPlayer = (props: Record<string, unknown> = {}) =>
+  createUiNode('AudioPlayer', props);
+
 export const Modal = (props: Record<string, unknown> = {}, ...children: readonly (FlareUiNode | string | number | null | undefined)[]) =>
   createUiNode('Modal', props, ...children);
 
@@ -243,6 +246,26 @@ export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, un
       return createElement(reactNative.View, {
         testID: nativeProps['testID'],
         style: nativeProps['style'] ?? { width: '100%', height: 220, backgroundColor: '#0F172A', borderRadius: 12 },
+      });
+    }
+    return node;
+  }
+
+  // Resolve AudioPlayer nodes to interactive waveform FlareAudioPlayer
+  if (node.type === 'AudioPlayer') {
+    const AudioComp = typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['FlareAudioPlayer'] : undefined;
+    if (typeof AudioComp === 'function') {
+      return createElement(AudioComp as any, {
+        uri: nativeProps['uri'],
+        durationSec: nativeProps['durationSec'],
+        theme: nativeProps['theme'] ?? 'day',
+        testID: nativeProps['testID'],
+      });
+    }
+    if (reactNative && reactNative.View) {
+      return createElement(reactNative.View, {
+        testID: nativeProps['testID'],
+        style: { flexDirection: 'row', alignItems: 'center', padding: 10, borderRadius: 12 },
       });
     }
     return node;

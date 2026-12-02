@@ -44,6 +44,7 @@ export const IC = {
   TRASH: 'trash-outline',
   FLAG: 'flag-outline',
   SWAP: 'swap-horizontal-outline',
+  MORE: 'ellipsis-horizontal',
 
   // ---- Media & Playback ----
   PLAY: 'play',

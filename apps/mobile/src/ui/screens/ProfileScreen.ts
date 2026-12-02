@@ -13,7 +13,7 @@
  *   - 'settings': Light/Dark theme toggle, privacy settings, and Logout button (triggers 2-step modal)
  */
 
-import { View, Text, TouchableOpacity, TextInput, ScrollView, Image, Icon, Loader } from '../elements.js';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, Image, Icon, Loader, AudioPlayer } from '../elements.js';
 import { IC } from '../icons.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 import type { MobileProfileLayoutSpec } from '../../mobile-ui-ux.js';
@@ -697,32 +697,11 @@ export function renderMobileProfileScreen(
                             )
                           : null,
                         postAudio
-                          ? View(
-                              {
-                                style: {
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                  backgroundColor: isNight ? '#171C2A' : '#F4F5FA',
-                                  borderRadius: 12,
-                                  padding: 8,
-                                  gap: 10,
-                                },
-                              },
-                              View(
-                                {
-                                  style: {
-                                    width: 30,
-                                    height: 30,
-                                    borderRadius: 15,
-                                    backgroundColor: '#EC297B',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                  },
-                                },
-                                Icon({ name: IC.PLAY, size: 15, color: '#FFFFFF' })
-                              ),
-                              Text({ style: { fontSize: 12, color: subColor } }, `Voice note (${postDur}s)`)
-                            )
+                          ? AudioPlayer({
+                              uri: postAudio,
+                              durationSec: postDur,
+                              theme: state.theme,
+                            })
                           : null,
                         postImg
                           ? View(

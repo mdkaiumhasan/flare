@@ -10,7 +10,7 @@
  * - Mutual Curiosity Gate when empty
  */
 
-import { View, Text, TouchableOpacity, ScrollView, Image, Icon, Loader, Video, TextInput } from '../elements.js';
+import { View, Text, TouchableOpacity, ScrollView, Image, Icon, Loader, Video, AudioPlayer, TextInput } from '../elements.js';
 import { IC } from '../icons.js';
 import { renderMobileComposer } from '../components/Composer.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
@@ -263,7 +263,25 @@ export function renderMobileHomeScreen(
                         )
                       )
                     : null,
-                  (() => {
+                  TouchableOpacity(
+                    {
+                      testId: `capsule_more_btn_${capsule.capsuleId}`,
+                      onPress: () => actions.togglePostMenu?.(capsule.capsuleId),
+                      style: {
+                        width: 30,
+                        height: 30,
+                        borderRadius: 15,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      },
+                    },
+                    Icon({ name: IC.MORE, size: 18, color: subColor })
+                  )
+                )
+              ),
+              // Expandable 3-Dot Post Action Menu (extensible for future actions)
+              state.openPostMenuId === capsule.capsuleId
+                ? (() => {
                     const isMine =
                       (capsule.authorUserId && capsule.authorUserId === user?.userId) ||
                       (capsule.authorHandle && capsule.authorHandle === user?.handle);
@@ -273,44 +291,86 @@ export function renderMobileHomeScreen(
                       !capsule.audioDataUrl &&
                       !capsule.mediaDataUrl &&
                       !capsule.videoDataUrl;
-                    if (isMine) {
-                      return View(
-                        { style: { flexDirection: 'row', alignItems: 'center', gap: 6 } },
-                        canEditTextOnly
-                          ? TouchableOpacity(
-                              {
-                                testId: `capsule_edit_btn_${capsule.capsuleId}`,
-                                onPress: () => actions.startEditPost?.(capsule.capsuleId, capsule.topicText),
-                                style: { paddingHorizontal: 6, paddingVertical: 4 },
-                              },
-                              Icon({ name: IC.EDIT, size: 15, color: subColor })
-                            )
-                          : null,
-                        TouchableOpacity(
-                          {
-                            testId: `capsule_delete_btn_${capsule.capsuleId}`,
-                            onPress: () => void actions.deletePost?.(capsule.capsuleId),
-                            style: { paddingHorizontal: 6, paddingVertical: 4 },
-                          },
-                          Icon({ name: IC.TRASH, size: 15, color: '#E11D48' })
-                        )
-                      );
-                    }
-                    return TouchableOpacity(
+                    return View(
                       {
-                        testId: `capsule_report_btn_${capsule.capsuleId}`,
-                        onPress: () =>
-                          void actions.reportPost?.(
-                            capsule.capsuleId,
-                            capsule.audioDataUrl ? 'VOICE_ABUSE' : 'ABUSIVE_LANGUAGE'
-                          ),
-                        style: { paddingHorizontal: 6, paddingVertical: 4 },
+                        testId: `capsule_menu_${capsule.capsuleId}`,
+                        style: {
+                          backgroundColor: isNight ? '#1B2132' : '#F8FAFC',
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: bdrColor,
+                          paddingVertical: 4,
+                          paddingHorizontal: 6,
+                          marginBottom: 10,
+                          gap: 2,
+                        },
                       },
-                      Icon({ name: IC.FLAG, size: 14, color: subColor })
+                      isMine && canEditTextOnly
+                        ? TouchableOpacity(
+                            {
+                              testId: `capsule_edit_btn_${capsule.capsuleId}`,
+                              onPress: () => actions.startEditPost?.(capsule.capsuleId, capsule.topicText),
+                              style: {
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 8,
+                                paddingVertical: 8,
+                                paddingHorizontal: 10,
+                                borderRadius: 8,
+                              },
+                            },
+                            Icon({ name: IC.EDIT, size: 15, color: txtColor }),
+                            Text({ style: { fontSize: 13, fontWeight: '600', color: txtColor } }, 'Edit Post')
+                          )
+                        : null,
+                      isMine
+                        ? TouchableOpacity(
+                            {
+                              testId: `capsule_delete_btn_${capsule.capsuleId}`,
+                              onPress: () => {
+                                actions.togglePostMenu?.(null);
+                                void actions.deletePost?.(capsule.capsuleId);
+                              },
+                              style: {
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 8,
+                                paddingVertical: 8,
+                                paddingHorizontal: 10,
+                                borderRadius: 8,
+                              },
+                            },
+                            Icon({ name: IC.TRASH, size: 15, color: '#E11D48' }),
+                            Text({ style: { fontSize: 13, fontWeight: '600', color: '#E11D48' } }, 'Delete Post')
+                          )
+                        : TouchableOpacity(
+                            {
+                              testId: `capsule_report_btn_${capsule.capsuleId}`,
+                              onPress: () => {
+                                actions.togglePostMenu?.(null);
+                                void actions.reportPost?.(
+                                  capsule.capsuleId,
+                                  capsule.audioDataUrl ? 'VOICE_ABUSE' : 'ABUSIVE_LANGUAGE'
+                                );
+                              },
+                              style: {
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 8,
+                                paddingVertical: 8,
+                                paddingHorizontal: 10,
+                                borderRadius: 8,
+                              },
+                            },
+                            Icon({ name: IC.FLAG, size: 15, color: '#E11D48' }),
+                            Text(
+                              { style: { fontSize: 13, fontWeight: '600', color: '#E11D48' } },
+                              capsule.audioDataUrl ? 'Report Voice Abuse' : 'Report Post'
+                            )
+                          )
                     );
                   })()
-                )
-              ),
+                : null,
               // Inline Text-Only Edit Box (when author clicks Edit)
               state.editingPostId === capsule.capsuleId
                 ? View(
@@ -368,42 +428,14 @@ export function renderMobileHomeScreen(
                     },
                     capsule.topicText
                   ),
-              // Voice Waveform Player
+              // Playable Theme-Color Waveform Voice Player
               capsule.audioDataUrl
-                ? View(
-                    {
-                      testId: `capsule_voice_${capsule.capsuleId}`,
-                      style: {
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        backgroundColor: isNight ? '#171C2A' : '#F4F5FA',
-                        borderRadius: 12,
-                        padding: 8,
-                        gap: 10,
-                      },
-                    },
-                    View(
-                      {
-                        style: {
-                          width: 32,
-                          height: 32,
-                          borderRadius: 16,
-                          backgroundColor: '#EC297B',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        },
-                      },
-                      Icon({
-                        name: IC.PLAY,
-                        size: 16,
-                        color: '#FFFFFF',
-                      })
-                    ),
-                    Text(
-                      { style: { fontSize: 12, color: subColor } },
-                      `Voice note (${capsule.audioDurationSec}s)`
-                    )
-                  )
+                ? AudioPlayer({
+                    testId: `capsule_voice_${capsule.capsuleId}`,
+                    uri: capsule.audioDataUrl,
+                    durationSec: capsule.audioDurationSec,
+                    theme: state.theme,
+                  })
                 : null,
               // Live Photos (1-photo Facebook-style auto-aspect, or 2/3/4-photo adaptive grid)
               (() => {

@@ -121,6 +121,7 @@ export class FlareMobileAppController {
       isUploadingVideo: false,
       editingPostId: null,
       editingPostText: '',
+      openPostMenuId: null,
       inspectedPost: null,
       isSubmittingPost: false,
       isRefreshingFeed: false,
@@ -488,9 +489,11 @@ export class FlareMobileAppController {
       },
       clearVideo: () => this.updateState({ videoDataUrl: null, videoDurationSec: 0 }),
       startEditPost: (capsuleId, currentText) =>
-        this.updateState({ editingPostId: capsuleId, editingPostText: currentText }),
+        this.updateState({ editingPostId: capsuleId, editingPostText: currentText, openPostMenuId: null }),
       setEditingPostText: (text) => this.updateState({ editingPostText: text }),
       cancelEditPost: () => this.updateState({ editingPostId: null, editingPostText: '' }),
+      togglePostMenu: (capsuleId) =>
+        this.updateState({ openPostMenuId: this.state.openPostMenuId === capsuleId ? null : capsuleId }),
       saveEditPost: async () => {
         const cid = this.state.editingPostId;
         const txt = (this.state.editingPostText ?? '').trim();

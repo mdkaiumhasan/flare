@@ -398,8 +398,8 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
           Text(
             { style: { flex: 1, fontSize: 12, color: txtColor, fontWeight: '600' } },
             state.voiceAudioDataUrl
-              ? `Voice note ready (${state.voiceDurationSec || 5}s)`
-              : '15s Voice Capsule mode selected'
+              ? `Voice note ready (${state.voiceDurationSec || 5}s / 30s max)`
+              : '30s Voice Capsule mode selected'
           ),
           TouchableOpacity(
             {
@@ -433,7 +433,7 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
             },
             Text(
               { style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } },
-              state.isRecordingVoice ? 'Stop & Save' : 'Record 15s'
+              state.isRecordingVoice ? 'Stop & Save' : 'Record 30s'
             )
           )
         )
