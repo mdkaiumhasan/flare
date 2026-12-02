@@ -201,27 +201,36 @@ export function renderMobileHomeScreen(
                 },
                 View(
                   { style: { flexDirection: 'row', alignItems: 'center', gap: 10 } },
-                  capsule.authorAvatarDataUrl
-                    ? Image({
-                        source: { uri: capsule.authorAvatarDataUrl },
-                        style: { width: 36, height: 36, borderRadius: 18 },
-                      })
-                    : View(
-                        {
-                          style: {
-                            width: 36,
-                            height: 36,
-                            borderRadius: 18,
-                            backgroundColor: '#EC297B',
-                            alignItems: 'center',
-                            justifyContent: 'center',
+                  (() => {
+                    const avatarUri =
+                      capsule.authorAvatarDataUrl ||
+                      ((capsule.authorUserId && capsule.authorUserId === user?.userId) ||
+                      (capsule.authorHandle && capsule.authorHandle === user?.handle)
+                        ? user?.profile?.avatarDataUrl ?? null
+                        : null);
+                    return avatarUri
+                      ? Image({
+                          source: { uri: avatarUri },
+                          resizeMode: 'cover',
+                          style: { width: 38, height: 38, borderRadius: 19 },
+                        })
+                      : View(
+                          {
+                            style: {
+                              width: 38,
+                              height: 38,
+                              borderRadius: 19,
+                              backgroundColor: '#EC297B',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            },
                           },
-                        },
-                        Text(
-                          { style: { color: '#FFF', fontSize: 13, fontWeight: '700' } },
-                          capsule.authorDisplayName[0] ?? 'U'
-                        )
-                      ),
+                          Text(
+                            { style: { color: '#FFF', fontSize: 13, fontWeight: '700' } },
+                            capsule.authorDisplayName[0] ?? 'U'
+                          )
+                        );
+                  })(),
                   View(
                     {},
                     Text(
@@ -303,14 +312,14 @@ export function renderMobileHomeScreen(
                     )
                   )
                 : null,
-              // Live Photo (uncropped portrait & landscape support)
+              // Live Photo (Facebook-style full-width responsive aspect ratio, zero sidebars)
               capsule.mediaDataUrl
                 ? View(
                     {
                       style: {
                         width: '100%',
                         borderRadius: 12,
-                        marginTop: 4,
+                        marginTop: 6,
                         overflow: 'hidden',
                         backgroundColor: isNight ? '#0D111A' : '#F1F5F9',
                       },
@@ -318,8 +327,9 @@ export function renderMobileHomeScreen(
                     Image({
                       testId: `capsule_image_${capsule.capsuleId}`,
                       source: { uri: capsule.mediaDataUrl },
-                      resizeMode: 'contain',
-                      style: { width: '100%', height: 340 },
+                      autoAspect: true,
+                      resizeMode: 'cover',
+                      style: { width: '100%', borderRadius: 12 },
                     })
                   )
                 : null

@@ -308,7 +308,7 @@ export function renderMobileProfileScreen(
                 testId: `stat_val_${stat.key}`,
                 style: { fontSize: 16, fontWeight: '800', color: txtColor },
               },
-              String(stat.value)
+              String(stat.value ?? (stat as unknown as Record<string, unknown>)['count'] ?? 0)
             ),
             Text(
               {
@@ -603,23 +603,150 @@ export function renderMobileProfileScreen(
                     )
                   )
                 )
-              : View(
-                  {
-                    testId: 'profile_timeline_pane',
-                    style: {
-                      backgroundColor: cardBg,
-                      borderRadius: 18,
-                      borderWidth: 1,
-                      borderColor: bdrColor,
-                      padding: 24,
-                      alignItems: 'center',
+              : (() => {
+                  const timelinePosts = Array.isArray((layout as unknown as Record<string, unknown>)['posts'])
+                    ? ((layout as unknown as Record<string, unknown>)['posts'] as Array<Record<string, unknown>>)
+                    : [];
+                  if (timelinePosts.length === 0) {
+                    return View(
+                      {
+                        testId: 'profile_timeline_pane',
+                        style: {
+                          backgroundColor: cardBg,
+                          borderRadius: 18,
+                          borderWidth: 1,
+                          borderColor: bdrColor,
+                          padding: 24,
+                          alignItems: 'center',
+                        },
+                      },
+                      Text(
+                        { style: { fontSize: 14, color: subColor } },
+                        'No moments posted yet. Share your first Flare from Home.'
+                      )
+                    );
+                  }
+                  return View(
+                    {
+                      testId: 'profile_timeline_pane',
+                      style: { flexDirection: 'column', gap: 12 },
                     },
-                  },
-                  Text(
-                    { style: { fontSize: 14, color: subColor } },
-                    'No moments posted yet. Share your first Flare from Home.'
-                  )
-                )
+                    ...timelinePosts.map((post) => {
+                      const postId = String(post['capsuleId'] ?? '');
+                      const postAvatar =
+                        (post['authorAvatarDataUrl'] as string | null) || user?.profile?.avatarDataUrl || null;
+                      const postAuthor = String(post['authorDisplayName'] ?? user?.displayName ?? 'Member');
+                      const postHandle = String(post['authorHandle'] ?? user?.handle ?? 'member');
+                      const postText = String(post['topicText'] ?? post['unlockedTopic'] ?? '');
+                      const postImg = (post['mediaDataUrl'] as string | null) ?? null;
+                      const postAudio = (post['audioDataUrl'] as string | null) ?? null;
+                      const postDur = Number(post['audioDurationSec'] ?? 0);
+                      return View(
+                        {
+                          key: postId,
+                          testId: `profile_post_${postId}`,
+                          style: {
+                            backgroundColor: cardBg,
+                            borderRadius: 18,
+                            borderWidth: 1,
+                            borderColor: bdrColor,
+                            padding: 16,
+                          },
+                        },
+                        View(
+                          { style: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 } },
+                          postAvatar
+                            ? Image({
+                                source: { uri: postAvatar },
+                                resizeMode: 'cover',
+                                style: { width: 36, height: 36, borderRadius: 18 },
+                              })
+                            : View(
+                                {
+                                  style: {
+                                    width: 36,
+                                    height: 36,
+                                    borderRadius: 18,
+                                    backgroundColor: '#EC297B',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  },
+                                },
+                                Text(
+                                  { style: { color: '#FFF', fontSize: 13, fontWeight: '700' } },
+                                  postAuthor[0] ?? 'U'
+                                )
+                              ),
+                          View(
+                            {},
+                            Text({ style: { fontSize: 14, fontWeight: '700', color: txtColor } }, postAuthor),
+                            Text({ style: { fontSize: 11.5, color: subColor } }, `@${postHandle}`)
+                          )
+                        ),
+                        postText
+                          ? Text(
+                              {
+                                style: {
+                                  fontSize: 14,
+                                  color: txtColor,
+                                  lineHeight: 20,
+                                  marginBottom: postImg || postAudio ? 10 : 0,
+                                },
+                              },
+                              postText
+                            )
+                          : null,
+                        postAudio
+                          ? View(
+                              {
+                                style: {
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  backgroundColor: isNight ? '#171C2A' : '#F4F5FA',
+                                  borderRadius: 12,
+                                  padding: 8,
+                                  gap: 10,
+                                },
+                              },
+                              View(
+                                {
+                                  style: {
+                                    width: 30,
+                                    height: 30,
+                                    borderRadius: 15,
+                                    backgroundColor: '#EC297B',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  },
+                                },
+                                Icon({ name: IC.PLAY, size: 15, color: '#FFFFFF' })
+                              ),
+                              Text({ style: { fontSize: 12, color: subColor } }, `Voice note (${postDur}s)`)
+                            )
+                          : null,
+                        postImg
+                          ? View(
+                              {
+                                style: {
+                                  width: '100%',
+                                  borderRadius: 12,
+                                  marginTop: 6,
+                                  overflow: 'hidden',
+                                  backgroundColor: isNight ? '#0D111A' : '#F1F5F9',
+                                },
+                              },
+                              Image({
+                                source: { uri: postImg },
+                                autoAspect: true,
+                                resizeMode: 'cover',
+                                style: { width: '100%', borderRadius: 12 },
+                              })
+                            )
+                          : null
+                      );
+                    })
+                  );
+                })()
           )
   );
 }

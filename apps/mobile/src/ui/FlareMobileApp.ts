@@ -388,7 +388,21 @@ export class FlareMobileAppController {
                 })
               : this.localEngine.updateProfile(patch);
           await this.persistUserSession(updated);
+          if (updated?.profile?.avatarDataUrl) {
+            const newAvatar = updated.profile.avatarDataUrl;
+            this.remoteFeedCapsules = this.remoteFeedCapsules.map((cap) =>
+              (cap.authorUserId && cap.authorUserId === updated.userId) ||
+              (cap.authorHandle && cap.authorHandle === updated.handle)
+                ? { ...cap, authorAvatarDataUrl: newAvatar }
+                : cap
+            );
+            const storage = typeof globalThis !== 'undefined' ? (globalThis as any).FlareSessionStorage : null;
+            if (storage && typeof storage.setItem === 'function') {
+              void storage.setItem('flare_cached_feed', JSON.stringify(this.remoteFeedCapsules.slice(0, 10)));
+            }
+          }
           this.updateState({ currentUser: updated });
+          void this.refreshRemoteState();
           this.localEngine.showToast('Profile updated successfully.');
           this.updateState({ activeToast: this.localEngine.getActiveToast() });
         } finally {
@@ -623,22 +637,32 @@ export class FlareMobileAppController {
         );
         break;
       case 'profile': {
-        let layout;
+        let layout: Record<string, unknown>;
+        const cu = this.state.currentUser;
+        const targetHandle = this.state.visitingHandle ?? cu?.handle ?? '';
+        const userPosts =
+          process.env['NODE_ENV'] === 'test'
+            ? this.localEngine
+                .getFeedCapsules()
+                .filter((c) => c.authorHandle === targetHandle || (cu?.userId && c.authorUserId === cu.userId))
+            : this.remoteFeedCapsules.filter(
+                (c) => c.authorHandle === targetHandle || (cu?.userId && c.authorUserId === cu.userId)
+              );
         try {
-          layout = this.localEngine.getProfileLayout(this.state.visitingHandle ?? undefined);
+          layout = this.localEngine.getProfileLayout(this.state.visitingHandle ?? undefined) as unknown as Record<string, unknown>;
+          layout['posts'] = userPosts;
         } catch {
-          const cu = this.state.currentUser;
           layout = {
             user: cu,
             isOwnProfile: !this.state.visitingHandle || this.state.visitingHandle === cu?.handle,
             isMutualCircle: false,
             stats: [
-              { id: 'posts' as const, label: 'POSTS', count: 0 },
-              { id: 'circle' as const, label: 'CIRCLE', count: 0 },
-              { id: 'close15' as const, label: 'CLOSE 15', count: 0 },
-              { id: 'trust' as const, label: 'TRUST AURA', count: (cu as any)?.trustAura ?? 85 },
+              { key: 'posts' as const, label: 'POSTS', value: userPosts.length },
+              { key: 'circle' as const, label: 'CIRCLE', value: 0 },
+              { key: 'close15' as const, label: 'CLOSE 15', value: 0 },
+              { key: 'trust' as const, label: 'TRUST AURA', value: (cu as any)?.trustAura ?? 85 },
             ],
-            posts: [],
+            posts: userPosts,
             circleMembers: [],
           };
         }

@@ -120,6 +120,52 @@ function FlareSpinSwirlLoader({ size = 56, label, theme = 'day', testID }) {
 }
 globalThis.FlareLoaderComponent = FlareSpinSwirlLoader;
 
+// Facebook-style responsive full-width auto-aspect Image (zero sidebars, zero head crop)
+const _aspectRatioCache = {};
+function FlareAutoAspectImage({ source, style, testID }) {
+  const uri = source && typeof source === 'object' ? source.uri : null;
+  const [ratio, setRatio] = useState(() => (uri && _aspectRatioCache[uri] ? _aspectRatioCache[uri] : 0.8));
+
+  useEffect(() => {
+    if (!uri) return;
+    if (_aspectRatioCache[uri]) {
+      setRatio(_aspectRatioCache[uri]);
+      return;
+    }
+    let mounted = true;
+    ReactNative.Image.getSize(
+      uri,
+      (w, h) => {
+        if (mounted && w > 0 && h > 0) {
+          const clamped = Math.max(0.62, Math.min(1.91, w / h));
+          _aspectRatioCache[uri] = clamped;
+          setRatio(clamped);
+        }
+      },
+      () => {}
+    );
+    return () => {
+      mounted = false;
+    };
+  }, [uri]);
+
+  return React.createElement(ReactNative.Image, {
+    testID,
+    source,
+    resizeMode: 'cover',
+    onLoad: (ev) => {
+      const dims = ev && ev.nativeEvent && ev.nativeEvent.source;
+      if (dims && dims.width > 0 && dims.height > 0) {
+        const clamped = Math.max(0.62, Math.min(1.91, dims.width / dims.height));
+        if (uri) _aspectRatioCache[uri] = clamped;
+        setRatio(clamped);
+      }
+    },
+    style: [style, { width: '100%', height: undefined, aspectRatio: ratio }],
+  });
+}
+globalThis.FlareAutoImage = FlareAutoAspectImage;
+
 // Persistent session storage using Expo FileSystem (survives app kill/restart)
 globalThis.FlareSessionStorage = {
   _cache: {},
