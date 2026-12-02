@@ -289,6 +289,22 @@ export class FlareMobileLiveApiClient {
     return this.request<MobileLiveRemoteStateSnapshot>('GET', `/api/state${qs}`, undefined, true);
   }
 
+  public async fetchFeed(opts: { limit?: number; offset?: number; campusOnly?: boolean } = {}): Promise<{
+    capsules: Record<string, unknown>[];
+    hasMore: boolean;
+    nextOffset: number;
+  }> {
+    const limit = opts.limit ?? 10;
+    const offset = opts.offset ?? 0;
+    const campus = opts.campusOnly ? '1' : '0';
+    return this.request<{ capsules: Record<string, unknown>[]; hasMore: boolean; nextOffset: number }>(
+      'GET',
+      `/api/feed?limit=${limit}&offset=${offset}&campusOnly=${campus}`,
+      undefined,
+      true,
+    );
+  }
+
   public async setTheme(mode: ThemeMode): Promise<void> {
     await this.request('POST', '/api/theme', { mode });
   }

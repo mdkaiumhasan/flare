@@ -59,6 +59,8 @@ export interface MobileAppState {
   readonly cameraPhotoDataUrl: string | null;
   readonly isSubmittingPost: boolean;
   readonly isRefreshingFeed?: boolean;
+  readonly isLoadingMoreFeed?: boolean;
+  readonly hasMoreFeed?: boolean;
   readonly isUpdatingProfile?: boolean;
 }
 
@@ -95,6 +97,7 @@ export interface MobileAppActions {
   setCameraPhoto(mediaDataUrl: string | null): void;
   submitPost(): Promise<void>;
   refreshFeed?(): Promise<void>;
+  loadMoreFeed?(): Promise<void>;
   setTalksFolder(folder: 'circle' | 'knocks'): void;
   openTalkThread(threadId: string): void;
   closeTalkThread(): void;

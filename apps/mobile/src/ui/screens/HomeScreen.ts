@@ -40,8 +40,23 @@ export function renderMobileHomeScreen(
         const y = ne?.contentOffset?.y ?? 0;
         const ch = ne?.contentSize?.height ?? 0;
         const lh = ne?.layoutMeasurement?.height ?? 0;
-        if (y < -30 || (ch > lh && y + lh >= ch - 20)) {
+        if (y < -30) {
           void actions.refreshFeed?.();
+        } else if (ch > lh && y + lh >= ch - 80) {
+          if (state.hasMoreFeed) {
+            void actions.loadMoreFeed?.();
+          } else {
+            void actions.refreshFeed?.();
+          }
+        }
+      },
+      onMomentumScrollEnd: (e: { nativeEvent?: { contentOffset?: { y?: number }; contentSize?: { height?: number }; layoutMeasurement?: { height?: number } } }) => {
+        const ne = e?.nativeEvent;
+        const y = ne?.contentOffset?.y ?? 0;
+        const ch = ne?.contentSize?.height ?? 0;
+        const lh = ne?.layoutMeasurement?.height ?? 0;
+        if (ch > lh && y + lh >= ch - 80 && state.hasMoreFeed) {
+          void actions.loadMoreFeed?.();
         }
       },
     },
@@ -186,22 +201,27 @@ export function renderMobileHomeScreen(
                 },
                 View(
                   { style: { flexDirection: 'row', alignItems: 'center', gap: 10 } },
-                  View(
-                    {
-                      style: {
-                        width: 36,
-                        height: 36,
-                        borderRadius: 18,
-                        backgroundColor: '#EC297B',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      },
-                    },
-                    Text(
-                      { style: { color: '#FFF', fontSize: 13, fontWeight: '700' } },
-                      capsule.authorDisplayName[0] ?? 'U'
-                    )
-                  ),
+                  capsule.authorAvatarDataUrl
+                    ? Image({
+                        source: { uri: capsule.authorAvatarDataUrl },
+                        style: { width: 36, height: 36, borderRadius: 18 },
+                      })
+                    : View(
+                        {
+                          style: {
+                            width: 36,
+                            height: 36,
+                            borderRadius: 18,
+                            backgroundColor: '#EC297B',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          },
+                        },
+                        Text(
+                          { style: { color: '#FFF', fontSize: 13, fontWeight: '700' } },
+                          capsule.authorDisplayName[0] ?? 'U'
+                        )
+                      ),
                   View(
                     {},
                     Text(
@@ -305,6 +325,14 @@ export function renderMobileHomeScreen(
                 : null
             )
           )
-        )
+        ),
+    state.isLoadingMoreFeed
+      ? Loader({
+          testId: 'home_feed_load_more_loader',
+          size: 42,
+          label: 'Loading more moments...',
+          theme: state.theme,
+        })
+      : null
   );
 }

@@ -116,6 +116,8 @@ export class FlareMobileAppController {
       cameraPhotoDataUrl: null,
       isSubmittingPost: false,
       isRefreshingFeed: false,
+      isLoadingMoreFeed: false,
+      hasMoreFeed: false,
       isUpdatingProfile: false,
     };
   }
@@ -126,6 +128,15 @@ export class FlareMobileAppController {
         typeof globalThis !== 'undefined' ? (globalThis as any).FlareSessionStorage : null;
       const token = await this.liveApiClient.restoreSessionToken();
       const rawUser = storage && typeof storage.getItem === 'function' ? await storage.getItem('flare_auth_user') : null;
+      const rawFeed = storage && typeof storage.getItem === 'function' ? await storage.getItem('flare_cached_feed') : null;
+      if (rawFeed) {
+        try {
+          const parsedFeed = JSON.parse(rawFeed);
+          if (Array.isArray(parsedFeed)) {
+            this.remoteFeedCapsules = parsedFeed as MobileCapsule[];
+          }
+        } catch {}
+      }
       if (token && rawUser) {
         const parsed = JSON.parse(rawUser) as Record<string, unknown>;
         const user = normalizeRemoteUser(parsed);
@@ -142,43 +153,60 @@ export class FlareMobileAppController {
     }
   }
 
+  private mapRawCapsule(c: Record<string, unknown>): MobileCapsule {
+    return {
+      capsuleId: String(c['capsuleId'] ?? ''),
+      podId: String(c['podId'] ?? ''),
+      authorUserId: String(c['authorUserId'] ?? ''),
+      authorDisplayName: String(c['authorDisplayName'] ?? c['authorHandle'] ?? 'Flare User'),
+      authorHandle: String(c['authorHandle'] ?? ''),
+      authorAvatarDataUrl: (c['authorAvatarDataUrl'] as string | null) ?? null,
+      authorLocationLabel: String(c['authorLocationLabel'] ?? 'Dhaka'),
+      topicText: String(c['unlockedTopic'] ?? c['title'] ?? ''),
+      unlockedTopic: String(c['unlockedTopic'] ?? c['title'] ?? ''),
+      participantCount: Number(c['participantCount'] ?? 1),
+      distanceMiles: Number(c['distanceMiles'] ?? 0.1),
+      campusOnly: Boolean(c['campusOnly']),
+      modality: (c['modality'] as MobileCapsule['modality']) ?? 'LIVE_KEYSTROKE',
+      audioDataUrl: (c['audioDataUrl'] as string | null) ?? null,
+      audioDurationSec: Number(c['audioDurationSec'] ?? 0),
+      mediaDataUrl: (c['mediaDataUrl'] as string | null) ?? null,
+      createdAtUnixMs: Number(c['createdAtUnixMs'] ?? Date.now()),
+    };
+  }
+
   public async refreshRemoteState(): Promise<void> {
     if (process.env['NODE_ENV'] === 'test') return;
     try {
-      const snap = (await this.liveApiClient.fetchState(this.state.activeTalkThreadId)) as unknown as Record<string, unknown> | null;
-      const radarObj = snap && snap['radar'] && typeof snap['radar'] === 'object' ? (snap['radar'] as Record<string, unknown>) : null;
-      const rawCapsules = radarObj && Array.isArray(radarObj['capsules'])
-        ? (radarObj['capsules'] as Record<string, unknown>[])
-        : snap && Array.isArray(snap['capsules'])
-          ? (snap['capsules'] as Record<string, unknown>[])
-          : null;
-      if (rawCapsules) {
-        this.remoteFeedCapsules = rawCapsules.map((c: Record<string, unknown>) => ({
-          capsuleId: String(c['capsuleId'] ?? ''),
-          podId: String(c['podId'] ?? ''),
-          authorUserId: String(c['authorUserId'] ?? ''),
-          authorDisplayName: String(c['authorDisplayName'] ?? c['authorHandle'] ?? 'Flare User'),
-          authorHandle: String(c['authorHandle'] ?? ''),
-          authorAvatarDataUrl: (c['authorAvatarDataUrl'] as string | null) ?? null,
-          authorLocationLabel: String(c['authorLocationLabel'] ?? 'Dhaka'),
-          topicText: String(c['unlockedTopic'] ?? c['title'] ?? ''),
-          unlockedTopic: String(c['unlockedTopic'] ?? c['title'] ?? ''),
-          participantCount: Number(c['participantCount'] ?? 1),
-          distanceMiles: Number(c['distanceMiles'] ?? 0.1),
-          campusOnly: Boolean(c['campusOnly']),
-          modality: (c['modality'] as MobileCapsule['modality']) ?? 'LIVE_KEYSTROKE',
-          audioDataUrl: (c['audioDataUrl'] as string | null) ?? null,
-          audioDurationSec: Number(c['audioDurationSec'] ?? 0),
-          mediaDataUrl: (c['mediaDataUrl'] as string | null) ?? null,
-          createdAtUnixMs: Number(c['createdAtUnixMs'] ?? Date.now()),
-        }));
-      }
-      if (snap && snap['unreadNotificationsCount'] !== undefined) {
-        this.state = { ...this.state, unreadNotificationsCount: Number(snap['unreadNotificationsCount']) };
+      const feedRes = await this.liveApiClient.fetchFeed({
+        limit: 10,
+        offset: 0,
+        campusOnly: this.state.composerCampusOnly,
+      });
+      if (feedRes && Array.isArray(feedRes.capsules)) {
+        this.remoteFeedCapsules = feedRes.capsules.map((c) => this.mapRawCapsule(c));
+        this.state = { ...this.state, hasMoreFeed: Boolean(feedRes.hasMore) };
+        const storage = typeof globalThis !== 'undefined' ? (globalThis as any).FlareSessionStorage : null;
+        if (storage && typeof storage.setItem === 'function') {
+          void storage.setItem('flare_cached_feed', JSON.stringify(this.remoteFeedCapsules.slice(0, 10)));
+        }
       }
       this.notify();
     } catch {
-      // Keep existing feed on transient network failure
+      // Fallback to full /api/state if /api/feed is not yet deployed
+      try {
+        const snap = (await this.liveApiClient.fetchState(this.state.activeTalkThreadId)) as unknown as Record<string, unknown> | null;
+        const radarObj = snap && snap['radar'] && typeof snap['radar'] === 'object' ? (snap['radar'] as Record<string, unknown>) : null;
+        const rawCapsules = radarObj && Array.isArray(radarObj['capsules'])
+          ? (radarObj['capsules'] as Record<string, unknown>[])
+          : snap && Array.isArray(snap['capsules'])
+            ? (snap['capsules'] as Record<string, unknown>[])
+            : null;
+        if (rawCapsules) {
+          this.remoteFeedCapsules = rawCapsules.map((c) => this.mapRawCapsule(c));
+        }
+        this.notify();
+      } catch {}
     }
   }
 
@@ -369,7 +397,10 @@ export class FlareMobileAppController {
       },
       setComposerText: (text) => this.updateState({ composerText: text }),
       setComposerModality: (modality) => this.updateState({ composerModality: modality }),
-      setComposerCampusOnly: (campusOnly) => this.updateState({ composerCampusOnly: campusOnly }),
+      setComposerCampusOnly: (campusOnly) => {
+        this.updateState({ composerCampusOnly: campusOnly });
+        void this.refreshRemoteState();
+      },
       setVoiceRecording: (recording) => this.updateState({ isRecordingVoice: recording }),
       setVoiceData: (audioDataUrl, durationSec) =>
         this.updateState({ voiceAudioDataUrl: audioDataUrl, voiceDurationSec: durationSec }),
@@ -383,26 +414,82 @@ export class FlareMobileAppController {
           this.updateState({ isRefreshingFeed: false });
         }
       },
+      loadMoreFeed: async () => {
+        if (this.state.isLoadingMoreFeed || !this.state.hasMoreFeed || process.env['NODE_ENV'] === 'test') return;
+        this.updateState({ isLoadingMoreFeed: true });
+        try {
+          const more = await this.liveApiClient.fetchFeed({
+            limit: 10,
+            offset: this.remoteFeedCapsules.length,
+            campusOnly: this.state.composerCampusOnly,
+          });
+          if (more && Array.isArray(more.capsules)) {
+            const existingIds = new Set(this.remoteFeedCapsules.map((x) => x.capsuleId));
+            const nextItems = more.capsules
+              .map((c) => this.mapRawCapsule(c))
+              .filter((x) => !existingIds.has(x.capsuleId));
+            this.remoteFeedCapsules = [...this.remoteFeedCapsules, ...nextItems];
+            this.updateState({ hasMoreFeed: Boolean(more.hasMore) });
+          }
+        } catch {
+          // Ignore transient pagination error
+        } finally {
+          this.updateState({ isLoadingMoreFeed: false });
+        }
+      },
       submitPost: async () => {
+        const draftText = this.state.composerText;
+        const draftModality = this.state.composerModality;
+        const draftCampus = this.state.composerCampusOnly;
+        const draftAudio = this.state.voiceAudioDataUrl;
+        const draftDur = this.state.voiceDurationSec;
+        const draftPhoto = this.state.cameraPhotoDataUrl;
         this.updateState({ isSubmittingPost: true });
         try {
           if (process.env['NODE_ENV'] === 'test') {
             this.localEngine.dropFlare({
-              topicText: this.state.composerText,
-              modality: this.state.composerModality,
-              campusOnly: this.state.composerCampusOnly,
-              audioDataUrl: this.state.voiceAudioDataUrl,
-              audioDurationSec: this.state.voiceDurationSec,
-              mediaDataUrl: this.state.cameraPhotoDataUrl,
+              topicText: draftText,
+              modality: draftModality,
+              campusOnly: draftCampus,
+              audioDataUrl: draftAudio,
+              audioDurationSec: draftDur,
+              mediaDataUrl: draftPhoto,
             });
           } else {
+            const cu = this.state.currentUser;
+            const optimisticCapsule: MobileCapsule = {
+              capsuleId: `opt_${Date.now()}`,
+              podId: `pod_opt_${Date.now()}`,
+              authorUserId: cu?.userId ?? '',
+              authorDisplayName: cu?.displayName ?? 'You',
+              authorHandle: cu?.handle ?? 'you',
+              authorAvatarDataUrl: cu?.profile?.avatarDataUrl ?? null,
+              authorLocationLabel: cu?.cityLabel ?? 'Dhaka',
+              topicText: draftText || (draftModality === 'VOICE_WAVEFORM' ? 'Voice Flare' : 'Live Camera Flare'),
+              unlockedTopic: draftText || (draftModality === 'VOICE_WAVEFORM' ? 'Voice Flare' : 'Live Camera Flare'),
+              participantCount: 1,
+              distanceMiles: 0.0,
+              campusOnly: draftCampus,
+              modality: draftModality,
+              audioDataUrl: draftAudio,
+              audioDurationSec: draftDur,
+              mediaDataUrl: draftPhoto,
+              createdAtUnixMs: Date.now(),
+            };
+            this.remoteFeedCapsules = [optimisticCapsule, ...this.remoteFeedCapsules];
+            this.updateState({
+              composerText: '',
+              voiceAudioDataUrl: null,
+              voiceDurationSec: 0,
+              cameraPhotoDataUrl: null,
+            });
             await this.liveApiClient.dropFlare({
-              topicText: this.state.composerText,
-              modality: this.state.composerModality,
-              campusOnly: this.state.composerCampusOnly,
-              audioDataUrl: this.state.voiceAudioDataUrl,
-              audioDurationSec: this.state.voiceDurationSec,
-              mediaDataUrl: this.state.cameraPhotoDataUrl,
+              topicText: draftText,
+              modality: draftModality,
+              campusOnly: draftCampus,
+              audioDataUrl: draftAudio,
+              audioDurationSec: draftDur,
+              mediaDataUrl: draftPhoto,
             });
             await this.refreshRemoteState();
           }

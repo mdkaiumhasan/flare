@@ -149,6 +149,15 @@ export class WebPostgresPersistence {
   private pool: Pool | null = null;
   private isConnected = false;
   private checkedConnection = false;
+  private readonly sessionCache = new Map<string, { sess: AuthenticatedSessionRecord; expiresAt: number }>();
+  private readonly feedPageCache = new Map<string, { data: unknown; expiresAt: number }>();
+  private readonly snapshotCache = new Map<string, { data: unknown; expiresAt: number }>();
+
+  public invalidateCaches(): void {
+    this.sessionCache.clear();
+    this.feedPageCache.clear();
+    this.snapshotCache.clear();
+  }
 
   constructor(databaseUrl?: string) {
     const url = databaseUrl ?? process.env['FLARE_DATABASE_URL'] ?? process.env['DATABASE_URL'] ?? DEFAULT_PG_URL;
@@ -432,6 +441,8 @@ export class WebPostgresPersistence {
         );
         ALTER TABLE core.partner_venues
           ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+        CREATE INDEX IF NOT EXISTS idx_live_flare_capsules_created_at
+          ON core.live_flare_capsules (created_at DESC);
         CREATE TABLE IF NOT EXISTS core.venue_checkins (
           checkin_id          TEXT PRIMARY KEY,
           venue_id            TEXT NOT NULL,
@@ -727,6 +738,7 @@ export class WebPostgresPersistence {
       );
 
       await client.query('COMMIT');
+      this.invalidateCaches();
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -792,12 +804,17 @@ export class WebPostgresPersistence {
   public async resolveSession(rawToken: string | null | undefined): Promise<AuthenticatedSessionRecord | null> {
     if (!rawToken || !this.pool || !(await this.ensureConnected())) return null;
     const tokenSha = sha256Hex(rawToken);
+    const cached = this.sessionCache.get(tokenSha);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.sess;
+    }
     const res = await this.pool.query(
       `SELECT s.active_surface, s.theme_mode, s.campus_ring_active, s.curiosity_unlocked, s.active_pod_id,
               u.user_id, u.display_name, u.is_verified_adult, u.campus_domain, u.trust_aura,
               u.wrapped_user_master_dek, u.is_crypto_shredded,
               a.handle, a.bio_status, a.city_label, a.lat, a.lng,
-              pr.avatar_data_url
+              pr.avatar_data_url,
+              (SELECT tier FROM core.flare_plus_subscriptions fp WHERE fp.user_id = u.user_id::text AND fp.is_active = TRUE LIMIT 1) AS sub_tier
        FROM core.web_sessions s
        JOIN core.users u ON u.user_id = s.user_id
        JOIN core.web_accounts a ON a.user_id = s.user_id
@@ -808,13 +825,9 @@ export class WebPostgresPersistence {
     const r = res.rows[0];
     if (!r) return null;
 
-    const subRes = await this.pool.query(
-      `SELECT tier FROM core.flare_plus_subscriptions WHERE user_id = $1::text AND is_active = TRUE`,
-      [String(r.user_id)],
-    );
-    const tier: 'FREE' | 'PLUS' = subRes.rows[0]?.tier === 'PLUS' ? 'PLUS' : 'FREE';
+    const tier: 'FREE' | 'PLUS' = r.sub_tier === 'PLUS' ? 'PLUS' : 'FREE';
 
-    return {
+    const sessObj: AuthenticatedSessionRecord = {
       user: {
         userId: String(r.user_id),
         handle: String(r.handle),
@@ -838,6 +851,8 @@ export class WebPostgresPersistence {
       userMasterDek: String(r.wrapped_user_master_dek),
       isCryptoShredded: Boolean(r.is_crypto_shredded),
     };
+    this.sessionCache.set(tokenSha, { sess: sessObj, expiresAt: Date.now() + 20_000 });
+    return sessObj;
   }
 
   public async updateSessionPrefs(
@@ -869,6 +884,7 @@ export class WebPostgresPersistence {
         patch.activePodId ?? null,
       ],
     );
+    this.invalidateCaches();
   }
 
   // ── 2. SURFACE 1: LIVE FLARE DROP (REAL MIC VOICE, REAL CAMERA, ZERO-SLOP TEXT) ──
@@ -974,6 +990,7 @@ export class WebPostgresPersistence {
         [sha256Hex(sess.user.token), podId],
       );
       await client.query('COMMIT');
+      this.invalidateCaches();
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -981,7 +998,79 @@ export class WebPostgresPersistence {
       client.release();
     }
 
+    this.invalidateCaches();
     return { capsuleId, podId };
+  }
+
+  public async fetchPaginatedFeed(
+    sess: AuthenticatedSessionRecord,
+    opts: { limit?: number; offset?: number; campusOnly?: boolean } = {},
+  ) {
+    if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
+    const limit = Math.max(1, Math.min(30, Number(opts.limit ?? 10)));
+    const offset = Math.max(0, Number(opts.offset ?? 0));
+    const campusOnly = Boolean(opts.campusOnly ?? sess.campusRingActive);
+    const cacheKey = `${sess.user.userId}:${sess.curiosityUnlocked ? 1 : 0}:${campusOnly ? 1 : 0}:${limit}:${offset}`;
+    const cached = this.feedPageCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data as { capsules: unknown[]; hasMore: boolean; nextOffset: number };
+    }
+
+    const myLat = sess.user.lat ?? 23.8103;
+    const myLng = sess.user.lng ?? 90.4125;
+    const capsRes = await this.pool.query(
+      `SELECT c.capsule_id, c.pod_id, c.cell_id, c.kind, c.title, c.masked_preview, c.unlocked_topic,
+              c.participant_count, c.campus_only, c.modality, c.author_user_id, c.author_display_name,
+              c.author_handle, c.city_label, c.audio_data_url, c.audio_duration_sec, c.media_data_url,
+              EXTRACT(EPOCH FROM c.created_at)*1000 AS crt_ms,
+              a.lat AS author_lat, a.lng AS author_lng,
+              pr.avatar_data_url AS author_avatar
+       FROM core.live_flare_capsules c
+       LEFT JOIN core.web_accounts a ON a.user_id = c.author_user_id
+       LEFT JOIN core.user_profiles pr ON pr.user_id = c.author_user_id
+       WHERE ($1::boolean = FALSE OR c.campus_only = TRUE)
+       ORDER BY c.created_at DESC
+       LIMIT $2 OFFSET $3`,
+      [campusOnly, limit + 1, offset],
+    );
+
+    const hasMore = capsRes.rows.length > limit;
+    const rows = hasMore ? capsRes.rows.slice(0, limit) : capsRes.rows;
+    const capsules = rows.map((r) => {
+      const isMine = String(r.author_user_id) === sess.user.userId;
+      const isUnlocked = isMine || sess.curiosityUnlocked;
+      const dist =
+        r.author_lat != null && r.author_lng != null
+          ? haversineMiles(myLat, myLng, Number(r.author_lat), Number(r.author_lng))
+          : 0.1;
+      return {
+        capsuleId: String(r.capsule_id),
+        podId: String(r.pod_id),
+        cellId: String(r.cell_id),
+        kind: String(r.kind),
+        title: String(r.title),
+        authorUserId: String(r.author_user_id),
+        authorDisplayName: String(r.author_display_name),
+        authorHandle: String(r.author_handle),
+        authorAvatarDataUrl: r.author_avatar ? String(r.author_avatar) : null,
+        authorLocationLabel: String(r.city_label),
+        maskedPreview: String(r.masked_preview),
+        unlockedTopic: isUnlocked ? String(r.unlocked_topic) : '',
+        isUnlockedForViewer: isUnlocked,
+        participantCount: Number(r.participant_count),
+        distanceMiles: dist,
+        campusOnly: Boolean(r.campus_only),
+        modality: String(r.modality),
+        audioDataUrl: isUnlocked && r.audio_data_url ? String(r.audio_data_url) : null,
+        audioDurationSec: Number(r.audio_duration_sec ?? 0),
+        mediaDataUrl: isUnlocked && r.media_data_url ? String(r.media_data_url) : null,
+        createdAtUnixMs: Math.round(Number(r.crt_ms)),
+      };
+    });
+
+    const out = { capsules, hasMore, nextOffset: offset + capsules.length };
+    this.feedPageCache.set(cacheKey, { data: out, expiresAt: Date.now() + 8_000 });
+    return out;
   }
 
   // ── 3. SURFACE 2: MULTI-USER CAMPFIRE POD, QUORUM +15M, CHAT & DOUBLE-BLIND RESONATE ──
@@ -2261,6 +2350,7 @@ export class WebPostgresPersistence {
         ],
       );
       await client.query('COMMIT');
+      this.invalidateCaches();
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -2345,6 +2435,7 @@ export class WebPostgresPersistence {
         input.targetPodId ?? null,
       ],
     );
+    this.invalidateCaches();
   }
 
   public async listNotifications(sess: AuthenticatedSessionRecord): Promise<{
@@ -2796,6 +2887,7 @@ export class WebPostgresPersistence {
       );
 
       await client.query('COMMIT');
+      this.invalidateCaches();
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -3420,28 +3512,60 @@ export class WebPostgresPersistence {
     activeTalkThreadId?: string | null,
   ) {
     if (!this.pool) throw new Error('DATABASE_UNAVAILABLE');
+    const snapKey = `${sess.user.userId}:${sess.campusRingActive ? 1 : 0}:${sess.curiosityUnlocked ? 1 : 0}:${activeTalkThreadId ?? ''}`;
+    const cachedSnap = this.snapshotCache.get(snapKey);
+    if (cachedSnap && cachedSnap.expiresAt > Date.now()) {
+      return cachedSnap.data as Record<string, unknown>;
+    }
+
     const myLat = sess.user.lat ?? 23.8103;
     const myLng = sess.user.lng ?? 90.4125;
     const fuzzed = fuzzCoordinates(myLat, myLng, 120);
     const centerCell = latLngToHexCell(fuzzed.fuzzedLat, fuzzed.fuzzedLng, 9);
     const ringCells = hexKRing(centerCell, 1);
 
-    // 1. Live Capsules from PostgreSQL
-    const capsRes = await this.pool.query(
-      `SELECT c.capsule_id, c.pod_id, c.cell_id, c.kind, c.title, c.masked_preview, c.unlocked_topic,
-              c.participant_count, c.campus_only, c.modality, c.author_user_id, c.author_display_name,
-              c.author_handle, c.city_label, c.audio_data_url, c.audio_duration_sec, c.media_data_url,
-              EXTRACT(EPOCH FROM c.created_at)*1000 AS crt_ms,
-              a.lat AS author_lat, a.lng AS author_lng,
-              pr.avatar_data_url AS author_avatar
-       FROM core.live_flare_capsules c
-       LEFT JOIN core.web_accounts a ON a.user_id = c.author_user_id
-       LEFT JOIN core.user_profiles pr ON pr.user_id = c.author_user_id
-       WHERE ($1::boolean = FALSE OR c.campus_only = TRUE)
-       ORDER BY c.created_at DESC
-       LIMIT 50`,
-      [sess.campusRingActive],
-    );
+    // Run independent PostgreSQL queries concurrently instead of 20+ sequential roundtrips!
+    const [capsRes, usersRes, openPodsRes, myProfile, myNotifications, myTalks] = await Promise.all([
+      this.pool.query(
+        `SELECT c.capsule_id, c.pod_id, c.cell_id, c.kind, c.title, c.masked_preview, c.unlocked_topic,
+                c.participant_count, c.campus_only, c.modality, c.author_user_id, c.author_display_name,
+                c.author_handle, c.city_label, c.audio_data_url, c.audio_duration_sec, c.media_data_url,
+                EXTRACT(EPOCH FROM c.created_at)*1000 AS crt_ms,
+                a.lat AS author_lat, a.lng AS author_lng,
+                pr.avatar_data_url AS author_avatar
+         FROM core.live_flare_capsules c
+         LEFT JOIN core.web_accounts a ON a.user_id = c.author_user_id
+         LEFT JOIN core.user_profiles pr ON pr.user_id = c.author_user_id
+         WHERE ($1::boolean = FALSE OR c.campus_only = TRUE)
+         ORDER BY c.created_at DESC
+         LIMIT 25`,
+        [sess.campusRingActive],
+      ),
+      this.pool.query(
+        `SELECT u.user_id, u.display_name, u.campus_domain, u.trust_aura,
+                a.handle, a.bio_status, a.city_label, a.lat, a.lng,
+                pr.avatar_data_url, pr.headline, pr.workplace, pr.education
+         FROM core.users u
+         JOIN core.web_accounts a ON a.user_id = u.user_id
+         LEFT JOIN core.user_profiles pr ON pr.user_id = u.user_id
+         WHERE u.user_id <> $1 AND u.is_crypto_shredded = FALSE
+         ORDER BY u.created_at DESC
+         LIMIT 20`,
+        [sess.user.userId],
+      ),
+      this.pool.query(
+        `SELECT p.pod_id, p.title, p.quorum_locked,
+                GREATEST(0, EXTRACT(EPOCH FROM (p.expires_at - NOW()))::int) AS rem_sec,
+                (SELECT COUNT(*)::int FROM core.pod_participants pp WHERE pp.pod_id = p.pod_id) AS member_count
+         FROM core.active_pod_rooms p
+         WHERE p.expires_at > NOW()
+         ORDER BY p.created_at DESC
+         LIMIT 15`,
+      ),
+      this.getUserProfileByHandle(sess, sess.user.handle),
+      this.listNotifications(sess),
+      this.getTalksOverview(sess, activeTalkThreadId),
+    ]);
 
     const capsules = capsRes.rows.map((r) => {
       const isMine = String(r.author_user_id) === sess.user.userId;
@@ -3475,19 +3599,6 @@ export class WebPostgresPersistence {
       };
     });
 
-    // 2. Real Registered Nearby Users (Excluding Self)
-    const usersRes = await this.pool.query(
-      `SELECT u.user_id, u.display_name, u.campus_domain, u.trust_aura,
-              a.handle, a.bio_status, a.city_label, a.lat, a.lng,
-              pr.avatar_data_url, pr.headline, pr.workplace, pr.education
-       FROM core.users u
-       JOIN core.web_accounts a ON a.user_id = u.user_id
-       LEFT JOIN core.user_profiles pr ON pr.user_id = u.user_id
-       WHERE u.user_id <> $1 AND u.is_crypto_shredded = FALSE
-       ORDER BY u.created_at DESC
-       LIMIT 20`,
-      [sess.user.userId],
-    );
     const nearbyUsers = usersRes.rows.map((u) => ({
       userId: String(u.user_id),
       handle: String(u.handle),
@@ -3515,17 +3626,6 @@ export class WebPostgresPersistence {
       );
       activePodId = myPodRes.rows[0]?.pod_id ? String(myPodRes.rows[0].pod_id) : null;
     }
-
-    // Also list all open active pods so users can see & join any live pod!
-    const openPodsRes = await this.pool.query(
-      `SELECT p.pod_id, p.title, p.quorum_locked,
-              GREATEST(0, EXTRACT(EPOCH FROM (p.expires_at - NOW()))::int) AS rem_sec,
-              (SELECT COUNT(*)::int FROM core.pod_participants pp WHERE pp.pod_id = p.pod_id) AS member_count
-       FROM core.active_pod_rooms p
-       WHERE p.expires_at > NOW()
-       ORDER BY p.created_at DESC
-       LIMIT 15`,
-    );
 
     let podData: {
       podId: string | null;
@@ -3686,30 +3786,48 @@ export class WebPostgresPersistence {
       ? computeGoldenSplitBalance(Number(shRow.votes_a), Number(shRow.votes_b))
       : computeGoldenSplitBalance(0, 0);
 
-    // 6. Vault Memories
-    const vaultRes = await this.pool.query(
-      `SELECT memory_id, peer_display_name, memory_kind, venue_name, spatial_cell_id,
-              iv_hex, auth_tag_hex, is_crypto_shredded, created_at
-       FROM core.constellation_memory_vault
-       WHERE user_id = $1 OR peer_user_id = $1
-       ORDER BY created_at DESC`,
-      [sess.user.userId],
-    );
-
-    // 7. Real Concentric Orbits
-    const orbRes = await this.pool.query(
-      `SELECT c.user_a_id, c.user_b_id, c.orbit_tier, c.mutual_resonate_count,
-              c.inner_nominated_by_a, c.inner_nominated_by_b,
-              u.user_id AS peer_id, u.display_name,
-              COALESCE(a.handle, 'member') AS handle,
-              COALESCE(a.bio_status, 'Connected via Flare Pod') AS bio_status
-       FROM core.orbit_connections c
-       JOIN core.users u ON u.user_id = (CASE WHEN c.user_a_id = $1 THEN c.user_b_id ELSE c.user_a_id END)
-       LEFT JOIN core.web_accounts a ON a.user_id = u.user_id
-       WHERE (c.user_a_id = $1 OR c.user_b_id = $1) AND u.is_crypto_shredded = FALSE
-       ORDER BY c.orbit_tier ASC, c.updated_at DESC`,
-      [sess.user.userId],
-    );
+    const [vaultRes, orbRes, latestBeaconRes, venRes] = await Promise.all([
+      this.pool.query(
+        `SELECT memory_id, peer_display_name, memory_kind, venue_name, spatial_cell_id,
+                iv_hex, auth_tag_hex, is_crypto_shredded, created_at
+         FROM core.constellation_memory_vault
+         WHERE user_id = $1 OR peer_user_id = $1
+         ORDER BY created_at DESC`,
+        [sess.user.userId],
+      ),
+      this.pool.query(
+        `SELECT c.user_a_id, c.user_b_id, c.orbit_tier, c.mutual_resonate_count,
+                c.inner_nominated_by_a, c.inner_nominated_by_b,
+                u.user_id AS peer_id, u.display_name,
+                COALESCE(a.handle, 'member') AS handle,
+                COALESCE(a.bio_status, 'Connected via Flare Pod') AS bio_status
+         FROM core.orbit_connections c
+         JOIN core.users u ON u.user_id = (CASE WHEN c.user_a_id = $1 THEN c.user_b_id ELSE c.user_a_id END)
+         LEFT JOIN core.web_accounts a ON a.user_id = u.user_id
+         WHERE (c.user_a_id = $1 OR c.user_b_id = $1) AND u.is_crypto_shredded = FALSE
+         ORDER BY c.orbit_tier ASC, c.updated_at DESC`,
+        [sess.user.userId],
+      ),
+      this.pool.query(
+        `SELECT peer_name, intent, epoch_slot, blind_token_hex, midpoint_venue_name,
+                midpoint_address, midpoint_perk, my_travel_minutes
+         FROM core.open_door_beacons
+         WHERE user_id = $1
+         ORDER BY created_at DESC LIMIT 1`,
+        [sess.user.userId],
+      ),
+      this.pool.query(
+        `SELECT v.venue_id, v.org_id, o.owner_user_id, v.venue_name, v.metro_code, v.category,
+                v.address_line, v.perk_summary, v.spatial_cell_id, v.cpa_bid_cents,
+                v.daily_budget_cents, v.daily_spent_cents,
+                (SELECT COUNT(*)::int FROM core.venue_checkins vc WHERE vc.venue_id = v.venue_id AND vc.is_dual_attested = TRUE) AS total_checkins,
+                (SELECT COUNT(*)::int FROM core.venue_checkins vc WHERE vc.venue_id = v.venue_id AND vc.is_dual_attested = FALSE) AS fraud_blocked
+         FROM core.partner_venues v
+         JOIN core.partner_orgs o ON o.org_id = v.org_id
+         WHERE v.is_active = TRUE
+         ORDER BY v.created_at DESC`,
+      ),
+    ]);
 
     const orbitPeers = orbRes.rows.map((o) => {
       const isUserA = String(o.user_a_id) === sess.user.userId;
@@ -3725,33 +3843,7 @@ export class WebPostgresPersistence {
       };
     });
 
-    const latestBeaconRes = await this.pool.query(
-      `SELECT peer_name, intent, epoch_slot, blind_token_hex, midpoint_venue_name,
-              midpoint_address, midpoint_perk, my_travel_minutes
-       FROM core.open_door_beacons
-       WHERE user_id = $1
-       ORDER BY created_at DESC LIMIT 1`,
-      [sess.user.userId],
-    );
-
-    // 8. Real Partner Venues
-    const venRes = await this.pool.query(
-      `SELECT v.venue_id, v.org_id, o.owner_user_id, v.venue_name, v.metro_code, v.category,
-              v.address_line, v.perk_summary, v.spatial_cell_id, v.cpa_bid_cents,
-              v.daily_budget_cents, v.daily_spent_cents,
-              (SELECT COUNT(*)::int FROM core.venue_checkins vc WHERE vc.venue_id = v.venue_id AND vc.is_dual_attested = TRUE) AS total_checkins,
-              (SELECT COUNT(*)::int FROM core.venue_checkins vc WHERE vc.venue_id = v.venue_id AND vc.is_dual_attested = FALSE) AS fraud_blocked
-       FROM core.partner_venues v
-       JOIN core.partner_orgs o ON o.org_id = v.org_id
-       WHERE v.is_active = TRUE
-       ORDER BY v.created_at DESC`,
-    );
-
-    const myProfile = await this.getUserProfileByHandle(sess, sess.user.handle);
-    const myNotifications = await this.listNotifications(sess);
-    const myTalks = await this.getTalksOverview(sess, activeTalkThreadId);
-
-    return {
+    const snapshotPayload = {
       authenticated: true,
       theme: sess.themeMode,
       activeSurface: sess.activeSurface,
@@ -3857,5 +3949,7 @@ export class WebPostgresPersistence {
         })),
       },
     };
+    this.snapshotCache.set(snapKey, { data: snapshotPayload, expiresAt: Date.now() + 8_000 });
+    return snapshotPayload;
   }
 }

@@ -130,7 +130,12 @@ export interface MobileCapsule {
   readonly authorUserId: string;
   readonly authorDisplayName: string;
   readonly authorHandle: string;
+  readonly authorAvatarDataUrl?: string | null;
+  readonly authorLocationLabel?: string;
   readonly topicText: string;
+  readonly unlockedTopic?: string;
+  readonly participantCount?: number;
+  readonly distanceMiles?: number;
   readonly modality: 'LIVE_KEYSTROKE' | 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS';
   readonly audioDataUrl: string | null;
   readonly audioDurationSec: number;

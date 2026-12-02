@@ -4075,6 +4075,27 @@ export function createFlareWebServer(
         return;
       }
 
+      if (req.method === 'GET' && url === '/api/feed') {
+        const limit = Math.max(1, Math.min(30, Number(searchParams.get('limit') ?? 10)));
+        const offset = Math.max(0, Number(searchParams.get('offset') ?? 0));
+        const campusParam = searchParams.get('campusOnly');
+        const campusOnly = campusParam === '1' || campusParam === 'true';
+        if (usePg) {
+          const sess = await db.resolveSession(rawToken);
+          if (!sess) return sendJson(res, 401, { error: 'Sign in required.' });
+          return sendJson(res, 200, await db.fetchPaginatedFeed(sess, { limit, offset, campusOnly }));
+        }
+        const ms = rawToken ? mem.sessions.get(rawToken) : undefined;
+        const u = ms ? mem.usersById.get(ms.userId) : undefined;
+        if (!ms || !u) return sendJson(res, 401, { error: 'Sign in required.' });
+        const filtered = mem.capsules.filter((c) => !campusOnly || Boolean(c['campusOnly']));
+        const slice = filtered.slice(offset, offset + limit).map((c) => {
+          const unlocked = c['authorUserId'] === u.userId || ms.curiosityUnlocked;
+          return { ...c, isUnlockedForViewer: unlocked, unlockedTopic: unlocked ? c['unlockedTopic'] : '', audioDataUrl: unlocked ? c['audioDataUrl'] : null, mediaDataUrl: unlocked ? c['mediaDataUrl'] : null };
+        });
+        return sendJson(res, 200, { capsules: slice, hasMore: offset + limit < filtered.length, nextOffset: offset + slice.length });
+      }
+
       if (req.method === 'GET' && url === '/api/state') {
         const requestedThreadId = searchParams.get('threadId')?.trim() || null;
         if (usePg) {
