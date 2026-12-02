@@ -143,16 +143,18 @@ export class FlareMobileAppController {
   public async refreshRemoteState(): Promise<void> {
     if (process.env['NODE_ENV'] === 'test') return;
     try {
-      const snap = (await this.liveApiClient.fetchState(this.state.activeTalkThreadId)) as Record<string, unknown> | null;
+      const snap = (await this.liveApiClient.fetchState(this.state.activeTalkThreadId)) as unknown as Record<string, unknown> | null;
       const rawCapsules = snap && Array.isArray(snap['capsules']) ? (snap['capsules'] as Record<string, unknown>[]) : null;
       if (rawCapsules) {
         this.remoteFeedCapsules = rawCapsules.map((c: Record<string, unknown>) => ({
           capsuleId: String(c['capsuleId'] ?? ''),
           podId: String(c['podId'] ?? ''),
+          authorUserId: String(c['authorUserId'] ?? ''),
           authorDisplayName: String(c['authorDisplayName'] ?? c['authorHandle'] ?? 'Flare User'),
           authorHandle: String(c['authorHandle'] ?? ''),
           authorAvatarDataUrl: (c['authorAvatarDataUrl'] as string | null) ?? null,
           authorLocationLabel: String(c['authorLocationLabel'] ?? 'Dhaka'),
+          topicText: String(c['unlockedTopic'] ?? c['title'] ?? ''),
           unlockedTopic: String(c['unlockedTopic'] ?? c['title'] ?? ''),
           participantCount: Number(c['participantCount'] ?? 1),
           distanceMiles: Number(c['distanceMiles'] ?? 0.1),
