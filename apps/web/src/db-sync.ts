@@ -218,6 +218,11 @@ export class WebPostgresPersistence {
           expires_at         TIMESTAMPTZ NOT NULL,
           created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE core.city_showdown_sessions
+          ADD COLUMN IF NOT EXISTS metro_code TEXT NOT NULL DEFAULT 'DAC',
+          ADD COLUMN IF NOT EXISTS prompt_text TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS choice_a_label TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS choice_b_label TEXT NOT NULL DEFAULT '';
 
         -- 4. Live Flare Capsules (Audio Voice & Photo Moments)
         CREATE TABLE IF NOT EXISTS core.live_flare_capsules (
@@ -294,8 +299,17 @@ export class WebPostgresPersistence {
           artist_name        TEXT NOT NULL,
           playback_offset_ms INTEGER NOT NULL DEFAULT 0,
           is_broadcasting    BOOLEAN NOT NULL DEFAULT TRUE,
+          display_name       TEXT NOT NULL DEFAULT '',
+          isrc_code          TEXT NOT NULL DEFAULT '',
+          my_offset_sec      DOUBLE PRECISION NOT NULL DEFAULT 0,
+          checked_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE core.soundtrack_sync_checks
+          ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS isrc_code TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS my_offset_sec DOUBLE PRECISION NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
         -- 10. City Showdowns
         CREATE TABLE IF NOT EXISTS core.city_showdown_sessions (
@@ -310,6 +324,11 @@ export class WebPostgresPersistence {
           expires_at         TIMESTAMPTZ NOT NULL,
           created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE core.city_showdown_sessions
+          ADD COLUMN IF NOT EXISTS metro_code TEXT NOT NULL DEFAULT 'DAC',
+          ADD COLUMN IF NOT EXISTS prompt_text TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS choice_a_label TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS choice_b_label TEXT NOT NULL DEFAULT '';
 
         CREATE TABLE IF NOT EXISTS core.city_showdown_votes (
           showdown_id        TEXT NOT NULL REFERENCES core.city_showdown_sessions(showdown_id) ON DELETE CASCADE,
@@ -339,18 +358,86 @@ export class WebPostgresPersistence {
           topic_label        TEXT NOT NULL,
           ciphertext_b64     TEXT NOT NULL,
           iv_hex             TEXT NOT NULL,
-          tag_hex            TEXT NOT NULL,
+          tag_hex            TEXT NOT NULL DEFAULT '',
+          peer_display_name  TEXT NOT NULL DEFAULT '',
+          memory_kind        TEXT NOT NULL DEFAULT 'pod_communion',
+          venue_name         TEXT NOT NULL DEFAULT '',
+          spatial_cell_id    TEXT NOT NULL DEFAULT '',
+          auth_tag_hex       TEXT NOT NULL DEFAULT '',
+          is_crypto_shredded BOOLEAN NOT NULL DEFAULT FALSE,
           created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE core.constellation_memory_vault
+          ADD COLUMN IF NOT EXISTS peer_display_name TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS memory_kind TEXT NOT NULL DEFAULT 'pod_communion',
+          ADD COLUMN IF NOT EXISTS venue_name TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS spatial_cell_id TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS auth_tag_hex TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS is_crypto_shredded BOOLEAN NOT NULL DEFAULT FALSE;
 
         -- 13. Dunbar Orbit Connections
         CREATE TABLE IF NOT EXISTS core.orbit_connections (
-          connection_id      TEXT PRIMARY KEY,
-          user_a_id          UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
-          user_b_id          UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
-          orbit_tier         TEXT NOT NULL DEFAULT 'close_15',
-          created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          connection_id         TEXT PRIMARY KEY,
+          user_a_id             UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          user_b_id             UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          orbit_tier            TEXT NOT NULL DEFAULT 'close_15',
+          mutual_resonate_count INTEGER NOT NULL DEFAULT 1,
+          inner_nominated_by_a  BOOLEAN NOT NULL DEFAULT FALSE,
+          inner_nominated_by_b  BOOLEAN NOT NULL DEFAULT FALSE,
+          updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           CONSTRAINT uq_orbit_pair UNIQUE (user_a_id, user_b_id)
+        );
+        ALTER TABLE core.orbit_connections
+          ADD COLUMN IF NOT EXISTS mutual_resonate_count INTEGER NOT NULL DEFAULT 1,
+          ADD COLUMN IF NOT EXISTS inner_nominated_by_a BOOLEAN NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS inner_nominated_by_b BOOLEAN NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+        -- 13b. Open Door Beacons & Partner Venues (Core schema)
+        CREATE TABLE IF NOT EXISTS core.open_door_beacons (
+          beacon_id           TEXT PRIMARY KEY,
+          user_id             UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          peer_name           TEXT NOT NULL DEFAULT '',
+          intent              TEXT NOT NULL DEFAULT 'Coffee',
+          epoch_slot          TEXT NOT NULL DEFAULT '',
+          blind_token_hex     TEXT NOT NULL DEFAULT '',
+          midpoint_venue_name TEXT NOT NULL DEFAULT '',
+          midpoint_address    TEXT NOT NULL DEFAULT '',
+          midpoint_perk       TEXT NOT NULL DEFAULT '',
+          my_travel_minutes   INTEGER NOT NULL DEFAULT 5,
+          created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS core.partner_orgs (
+          org_id              TEXT PRIMARY KEY,
+          owner_user_id       UUID,
+          org_name            TEXT NOT NULL DEFAULT '',
+          billing_email       TEXT NOT NULL DEFAULT '',
+          created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS core.partner_venues (
+          venue_id            TEXT PRIMARY KEY,
+          org_id              TEXT NOT NULL DEFAULT '',
+          venue_name          TEXT NOT NULL DEFAULT '',
+          metro_code          TEXT NOT NULL DEFAULT 'DAC',
+          category            TEXT NOT NULL DEFAULT 'cafe',
+          address_line        TEXT NOT NULL DEFAULT '',
+          perk_summary        TEXT NOT NULL DEFAULT '',
+          spatial_cell_id     TEXT NOT NULL DEFAULT '',
+          cpa_bid_cents       INTEGER NOT NULL DEFAULT 500,
+          daily_budget_cents  INTEGER NOT NULL DEFAULT 5000,
+          daily_spent_cents   INTEGER NOT NULL DEFAULT 0,
+          is_active           BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        ALTER TABLE core.partner_venues
+          ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+        CREATE TABLE IF NOT EXISTS core.venue_checkins (
+          checkin_id          TEXT PRIMARY KEY,
+          venue_id            TEXT NOT NULL,
+          user_id             UUID,
+          is_dual_attested    BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
         -- 14. Subscriptions
