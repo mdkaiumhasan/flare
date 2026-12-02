@@ -18,7 +18,7 @@ import { renderMobileOrbitsScreen } from './screens/OrbitsScreen.js';
 import { renderMobileNotificationsScreen } from './screens/NotificationsScreen.js';
 import { renderMobileProfileScreen } from './screens/ProfileScreen.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from './types.js';
-import { MobileAppClientEngine } from '../mobile-app-client.js';
+import { MobileAppClientEngine, type MobileCapsule } from '../mobile-app-client.js';
 import { FlareMobileLiveApiClient } from '../live-api-client.js';
 import type {
   MobilePrimarySurface,
@@ -63,6 +63,7 @@ export class FlareMobileAppController {
   public readonly liveApiClient: FlareMobileLiveApiClient;
   private state: MobileAppState;
   private listeners: Set<() => void> = new Set();
+  private remoteFeedCapsules: MobileCapsule[] = [];
 
   // Local screen states
   public authLocal: MobileAuthScreenLocalState = {
@@ -131,10 +132,43 @@ export class FlareMobileAppController {
             isAuthenticated: true,
             currentUser: user,
           });
+          void this.refreshRemoteState();
         }
       }
     } catch {
       // Ignore corrupt cached session
+    }
+  }
+
+  public async refreshRemoteState(): Promise<void> {
+    if (process.env['NODE_ENV'] === 'test') return;
+    try {
+      const snap = await this.liveApiClient.fetchState(this.state.activeTalkThreadId);
+      if (snap && Array.isArray(snap.capsules)) {
+        this.remoteFeedCapsules = snap.capsules.map((c: Record<string, unknown>) => ({
+          capsuleId: String(c['capsuleId'] ?? ''),
+          podId: String(c['podId'] ?? ''),
+          authorDisplayName: String(c['authorDisplayName'] ?? c['authorHandle'] ?? 'Flare User'),
+          authorHandle: String(c['authorHandle'] ?? ''),
+          authorAvatarDataUrl: (c['authorAvatarDataUrl'] as string | null) ?? null,
+          authorLocationLabel: String(c['authorLocationLabel'] ?? 'Dhaka'),
+          unlockedTopic: String(c['unlockedTopic'] ?? c['title'] ?? ''),
+          participantCount: Number(c['participantCount'] ?? 1),
+          distanceMiles: Number(c['distanceMiles'] ?? 0.1),
+          campusOnly: Boolean(c['campusOnly']),
+          modality: (c['modality'] as MobileCapsule['modality']) ?? 'LIVE_KEYSTROKE',
+          audioDataUrl: (c['audioDataUrl'] as string | null) ?? null,
+          audioDurationSec: Number(c['audioDurationSec'] ?? 0),
+          mediaDataUrl: (c['mediaDataUrl'] as string | null) ?? null,
+          createdAtUnixMs: Number(c['createdAtUnixMs'] ?? Date.now()),
+        }));
+      }
+      if (snap && snap.unreadNotificationsCount !== undefined) {
+        this.state = { ...this.state, unreadNotificationsCount: Number(snap.unreadNotificationsCount) };
+      }
+      this.notify();
+    } catch {
+      // Keep existing feed on transient network failure
     }
   }
 
@@ -261,6 +295,7 @@ export class FlareMobileAppController {
           currentUser: user,
           activeSurface: 'radar',
         });
+        void this.refreshRemoteState();
       },
       login: async (handle, password) => {
         if (process.env['NODE_ENV'] === 'test') {
@@ -278,6 +313,7 @@ export class FlareMobileAppController {
           currentUser: user,
           activeSurface: 'radar',
         });
+        void this.refreshRemoteState();
       },
       updateProfile: async (patch) => {
         if (process.env['NODE_ENV'] === 'test') {
@@ -299,6 +335,7 @@ export class FlareMobileAppController {
       setComposerText: (text) => this.updateState({ composerText: text }),
       setComposerModality: (modality) => this.updateState({ composerModality: modality }),
       setComposerCampusOnly: (campusOnly) => this.updateState({ composerCampusOnly: campusOnly }),
+      setVoiceRecording: (recording) => this.updateState({ isRecordingVoice: recording }),
       setVoiceData: (audioDataUrl, durationSec) =>
         this.updateState({ voiceAudioDataUrl: audioDataUrl, voiceDurationSec: durationSec }),
       setCameraPhoto: (mediaDataUrl) => this.updateState({ cameraPhotoDataUrl: mediaDataUrl }),
@@ -323,6 +360,7 @@ export class FlareMobileAppController {
               audioDurationSec: this.state.voiceDurationSec,
               mediaDataUrl: this.state.cameraPhotoDataUrl,
             });
+            await this.refreshRemoteState();
           }
           this.updateState({
             composerText: '',
@@ -414,7 +452,7 @@ export class FlareMobileAppController {
         screenContent = renderMobileHomeScreen(
           this.state,
           actions,
-          this.localEngine.getFeedCapsules()
+          process.env['NODE_ENV'] === 'test' ? this.localEngine.getFeedCapsules() : this.remoteFeedCapsules
         );
         break;
       case 'talks': {

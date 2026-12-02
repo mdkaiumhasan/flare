@@ -88,6 +88,7 @@ export interface MobileAppActions {
   setComposerText(text: string): void;
   setComposerModality(modality: 'LIVE_KEYSTROKE' | 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS'): void;
   setComposerCampusOnly(campusOnly: boolean): void;
+  setVoiceRecording?(recording: boolean): void;
   setVoiceData(audioDataUrl: string | null, durationSec: number): void;
   setCameraPhoto(mediaDataUrl: string | null): void;
   submitPost(): Promise<void>;

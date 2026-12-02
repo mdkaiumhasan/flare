@@ -279,19 +279,38 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
           ),
           TouchableOpacity(
             {
-              onPress: () => {
-                actions.showToast('Hold Voice in Talks or grant microphone access to record.');
+              onPress: async () => {
+                const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareMediaBridge : null;
+                if (!bridge || typeof bridge.startVoiceRecording !== 'function') {
+                  actions.showToast('Microphone bridge unavailable on this device.', true);
+                  return;
+                }
+                if (state.isRecordingVoice) {
+                  const res = await bridge.stopVoiceRecording();
+                  actions.setVoiceRecording?.(false);
+                  if (res && res.dataUrl) {
+                    actions.setVoiceData(res.dataUrl, res.durationSec || 5);
+                  }
+                } else {
+                  const started = await bridge.startVoiceRecording();
+                  if (started) {
+                    actions.setVoiceRecording?.(true);
+                  }
+                }
               },
               style: {
                 paddingHorizontal: 12,
                 height: 28,
                 borderRadius: 999,
-                backgroundColor: '#EC297B',
+                backgroundColor: state.isRecordingVoice ? '#EF4444' : '#EC297B',
                 alignItems: 'center',
                 justifyContent: 'center',
               },
             },
-            Text({ style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } }, 'Record 15s')
+            Text(
+              { style: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' } },
+              state.isRecordingVoice ? 'Stop & Save' : 'Record 15s'
+            )
           )
         )
       : null

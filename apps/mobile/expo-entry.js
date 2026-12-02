@@ -147,6 +147,52 @@ globalThis.FlareMediaBridge = {
       return null;
     }
   },
+  _recording: null,
+  _recordStartMs: 0,
+  startVoiceRecording: async function () {
+    try {
+      const { Audio } = require('expo-av');
+      const perm = await Audio.requestPermissionsAsync();
+      if (!perm || perm.status !== 'granted') {
+        ReactNative.Alert.alert('Permission Required', 'Please grant microphone access in Settings.');
+        return false;
+      }
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+      });
+      const { recording } = await Audio.Recording.createAsync(
+        Audio.RecordingOptionsPresets.HIGH_QUALITY
+      );
+      this._recording = recording;
+      this._recordStartMs = Date.now();
+      return true;
+    } catch (e) {
+      console.warn('Voice recording failed to start:', e);
+      ReactNative.Alert.alert('Microphone Unavailable', String(e?.message || e));
+      return false;
+    }
+  },
+  stopVoiceRecording: async function () {
+    try {
+      const rec = this._recording;
+      if (!rec) return null;
+      this._recording = null;
+      const durationSec = Math.max(1, Math.min(15, Math.round((Date.now() - this._recordStartMs) / 1000)));
+      await rec.stopAndUnloadAsync();
+      const uri = rec.getURI();
+      if (!uri) return null;
+      const FS = require('expo-file-system');
+      const b64 = await FS.readAsStringAsync(uri, { encoding: FS.EncodingType.Base64 });
+      return {
+        dataUrl: 'data:audio/m4a;base64,' + b64,
+        durationSec,
+      };
+    } catch (e) {
+      console.warn('Voice recording failed to stop:', e);
+      return null;
+    }
+  },
 };
 
 import { getSharedFlareAppController } from './dist/ui/FlareMobileApp.js';

@@ -26,7 +26,9 @@
   "dependencies": {
     "@flare/proto": "*",
     "@flare/shared": "*",
-    "@flare/ui-tokens": "*"
+    "@flare/ui-tokens": "*",
+    "expo-av": "~15.0.2",
+    "expo-image-picker": "~16.0.6"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",

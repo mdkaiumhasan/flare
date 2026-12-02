@@ -24,6 +24,12 @@
           "photosPermission": "Flare accesses your chosen photo when sharing an image in Talks or updating your profile.",
           "cameraPermission": "Flare uses your camera to capture live moments and update your profile photo."
         }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Flare uses your microphone to record 15-second voice notes and join live audio pods."
+        }
       ]
     ],
     "ios": {
