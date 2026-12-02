@@ -130,9 +130,21 @@ func (c *ShardedL1Cache) Delete(key string) {
 	sh.mu.Unlock()
 }
 
-// ValkeyL2Store provides ephemeral TTL-bounded L2 state storage (zero PostgreSQL disk writes).
+// ValkeyL2Store provides ephemeral TTL-bounded L2 state storage (zero PostgreSQL disk writes),
+// backed by a remote Valkey 9 TLS/TCP cluster when AttachRemoteValkey is configured.
 type ValkeyL2Store struct {
 	shards [l1ShardCount]l1Shard
+	remote *RemoteValkeyBridge
+}
+
+func (s *ValkeyL2Store) AttachRemoteValkey(rawURL string) {
+	s.remote = NewRemoteValkeyBridge(rawURL)
+}
+
+func (s *ValkeyL2Store) CloseRemote() {
+	if s.remote != nil {
+		s.remote.Close()
+	}
 }
 
 func NewValkeyL2Store(maxItemsPerShard int) *ValkeyL2Store {
@@ -211,6 +223,11 @@ func (s *ValkeyL2Store) SetNX(key string, value any, ttlMs, nowUnixMs int64) boo
 	if cur, ok := sh.items[key]; ok && cur.expiresAtUnixMs > nowUnixMs {
 		return false
 	}
+	if s.remote != nil {
+		if acquired, handled := s.remote.TryRemoteSetNX(key, value, ttlMs); handled && !acquired {
+			return false
+		}
+	}
 	if _, exists := sh.items[key]; !exists {
 		sh.ensureCapacityLocked(nowUnixMs)
 	}
@@ -230,6 +247,9 @@ func (s *ValkeyL2Store) SetEx(key string, value any, ttlMs, nowUnixMs int64) {
 	ent.hits.Store(1)
 	sh.items[key] = ent
 	sh.mu.Unlock()
+	if s.remote != nil {
+		s.remote.EnqueueSetEx(key, value, ttlMs)
+	}
 }
 
 // Len returns the total number of entries (expired or not) across all shards.
@@ -260,6 +280,9 @@ func (s *ValkeyL2Store) Delete(key string) {
 	sh.mu.Lock()
 	delete(sh.items, key)
 	sh.mu.Unlock()
+	if s.remote != nil {
+		s.remote.EnqueueDel(key)
+	}
 }
 
 func (s *ValkeyL2Store) DeleteByPrefix(prefix string) int {

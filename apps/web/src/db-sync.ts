@@ -37,6 +37,7 @@ import {
   type ConstellationMemoryPayload,
   type KeystrokeSample,
 } from '@flare/shared';
+import { type FlareValkeyClient, getSharedValkeyClient } from '@flare/shared/valkey';
 import { WEB_BLIND_PAIR_KEY, WEB_KMS_MASTER_KEY } from './router.js';
 import {
   ALLOWED_DM_REACTIONS,
@@ -149,17 +150,47 @@ export class WebPostgresPersistence {
   private pool: Pool | null = null;
   private isConnected = false;
   private checkedConnection = false;
+  private readonly valkey: FlareValkeyClient;
+  private unsubscribeValkey: (() => void) | null = null;
   private readonly sessionCache = new Map<string, { sess: AuthenticatedSessionRecord; expiresAt: number }>();
   private readonly feedPageCache = new Map<string, { data: unknown; expiresAt: number }>();
   private readonly snapshotCache = new Map<string, { data: unknown; expiresAt: number }>();
+  private readonly profileCache = new Map<string, { data: UserProfileView; expiresAt: number }>();
 
-  public invalidateCaches(): void {
+  private clearLocalL1(): void {
     this.sessionCache.clear();
     this.feedPageCache.clear();
     this.snapshotCache.clear();
+    this.profileCache.clear();
+  }
+
+  public invalidateCaches(): void {
+    this.clearLocalL1();
+    void this.valkey.bumpEpochAndPublish();
+  }
+
+  public async getCacheHealth() {
+    const pingRes = this.valkey.isEnabled() ? await this.valkey.ping() : { ok: false, latencyMs: 0 };
+    return {
+      l1: {
+        sessions: this.sessionCache.size,
+        feedPages: this.feedPageCache.size,
+        snapshots: this.snapshotCache.size,
+        profiles: this.profileCache.size,
+      },
+      l2Valkey: {
+        ...this.valkey.getTelemetry(),
+        pingOk: pingRes.ok,
+        pingLatencyMs: pingRes.latencyMs,
+      },
+    };
   }
 
   constructor(databaseUrl?: string) {
+    this.valkey = getSharedValkeyClient();
+    this.unsubscribeValkey = this.valkey.onInvalidation(() => {
+      this.clearLocalL1();
+    });
     const url = databaseUrl ?? process.env['FLARE_DATABASE_URL'] ?? process.env['DATABASE_URL'] ?? DEFAULT_PG_URL;
     const isLocal = url.includes('localhost') || url.includes('127.0.0.1');
     this.pool = new Pool({
@@ -617,6 +648,10 @@ export class WebPostgresPersistence {
   }
 
   public async close(): Promise<void> {
+    if (this.unsubscribeValkey) {
+      this.unsubscribeValkey();
+      this.unsubscribeValkey = null;
+    }
     if (this.pool) {
       const p = this.pool;
       this.pool = null;
@@ -796,9 +831,10 @@ export class WebPostgresPersistence {
 
   public async logoutSession(rawToken: string): Promise<void> {
     if (!this.pool || !(await this.ensureConnected()) || !rawToken) return;
-    await this.pool.query(`DELETE FROM core.web_sessions WHERE token_sha256 = $1`, [
-      sha256Hex(rawToken),
-    ]);
+    const tokenSha = sha256Hex(rawToken);
+    await this.pool.query(`DELETE FROM core.web_sessions WHERE token_sha256 = $1`, [tokenSha]);
+    void this.valkey.del(`flare:sess:${tokenSha}`);
+    this.invalidateCaches();
   }
 
   public async resolveSession(rawToken: string | null | undefined): Promise<AuthenticatedSessionRecord | null> {
@@ -808,6 +844,18 @@ export class WebPostgresPersistence {
     if (cached && cached.expiresAt > Date.now()) {
       return cached.sess;
     }
+    const epoch = await this.valkey.getEpoch();
+    const l2Key = `flare:sess:v${epoch}:${tokenSha}`;
+    const l2Sess = await this.valkey.getJson<AuthenticatedSessionRecord>(l2Key);
+    if (l2Sess && l2Sess.user?.userId) {
+      const hydrated: AuthenticatedSessionRecord = {
+        ...l2Sess,
+        user: { ...l2Sess.user, token: rawToken },
+      };
+      this.sessionCache.set(tokenSha, { sess: hydrated, expiresAt: Date.now() + 15_000 });
+      return hydrated;
+    }
+
     const res = await this.pool.query(
       `SELECT s.active_surface, s.theme_mode, s.campus_ring_active, s.curiosity_unlocked, s.active_pod_id,
               u.user_id, u.display_name, u.is_verified_adult, u.campus_domain, u.trust_aura,
@@ -851,7 +899,8 @@ export class WebPostgresPersistence {
       userMasterDek: String(r.wrapped_user_master_dek),
       isCryptoShredded: Boolean(r.is_crypto_shredded),
     };
-    this.sessionCache.set(tokenSha, { sess: sessObj, expiresAt: Date.now() + 20_000 });
+    this.sessionCache.set(tokenSha, { sess: sessObj, expiresAt: Date.now() + 15_000 });
+    void this.valkey.setJson(l2Key, sessObj, 300);
     return sessObj;
   }
 
@@ -1018,24 +1067,62 @@ export class WebPostgresPersistence {
 
     const myLat = sess.user.lat ?? 23.8103;
     const myLng = sess.user.lng ?? 90.4125;
-    const capsRes = await this.pool.query(
-      `SELECT c.capsule_id, c.pod_id, c.cell_id, c.kind, c.title, c.masked_preview, c.unlocked_topic,
-              c.participant_count, c.campus_only, c.modality, c.author_user_id, c.author_display_name,
-              c.author_handle, c.city_label, c.audio_data_url, c.audio_duration_sec, c.media_data_url,
-              EXTRACT(EPOCH FROM c.created_at)*1000 AS crt_ms,
-              a.lat AS author_lat, a.lng AS author_lng,
-              pr.avatar_data_url AS author_avatar
-       FROM core.live_flare_capsules c
-       LEFT JOIN core.web_accounts a ON a.user_id = c.author_user_id
-       LEFT JOIN core.user_profiles pr ON pr.user_id = c.author_user_id
-       WHERE ($1::boolean = FALSE OR c.campus_only = TRUE)
-       ORDER BY c.created_at DESC
-       LIMIT $2 OFFSET $3`,
-      [campusOnly, limit + 1, offset],
-    );
+    const epoch = await this.valkey.getEpoch();
+    const l2RawFeedKey = `flare:feed:raw:v${epoch}:${campusOnly ? 1 : 0}:${limit}:${offset}`;
 
-    const hasMore = capsRes.rows.length > limit;
-    const rows = hasMore ? capsRes.rows.slice(0, limit) : capsRes.rows;
+    interface RawFeedRow {
+      capsule_id: unknown;
+      pod_id: unknown;
+      cell_id: unknown;
+      kind: unknown;
+      title: unknown;
+      masked_preview: unknown;
+      unlocked_topic: unknown;
+      participant_count: unknown;
+      campus_only: unknown;
+      modality: unknown;
+      author_user_id: unknown;
+      author_display_name: unknown;
+      author_handle: unknown;
+      city_label: unknown;
+      audio_data_url: unknown;
+      audio_duration_sec: unknown;
+      media_data_url: unknown;
+      crt_ms: unknown;
+      author_lat: unknown;
+      author_lng: unknown;
+      author_avatar: unknown;
+    }
+
+    interface RawFeedPage {
+      readonly hasMore: boolean;
+      readonly rows: RawFeedRow[];
+    }
+
+    let rawPage = await this.valkey.getJson<RawFeedPage>(l2RawFeedKey);
+    if (!rawPage || !Array.isArray(rawPage.rows)) {
+      const capsRes = await this.pool.query(
+        `SELECT c.capsule_id, c.pod_id, c.cell_id, c.kind, c.title, c.masked_preview, c.unlocked_topic,
+                c.participant_count, c.campus_only, c.modality, c.author_user_id, c.author_display_name,
+                c.author_handle, c.city_label, c.audio_data_url, c.audio_duration_sec, c.media_data_url,
+                EXTRACT(EPOCH FROM c.created_at)*1000 AS crt_ms,
+                a.lat AS author_lat, a.lng AS author_lng,
+                pr.avatar_data_url AS author_avatar
+         FROM core.live_flare_capsules c
+         LEFT JOIN core.web_accounts a ON a.user_id = c.author_user_id
+         LEFT JOIN core.user_profiles pr ON pr.user_id = c.author_user_id
+         WHERE ($1::boolean = FALSE OR c.campus_only = TRUE)
+         ORDER BY c.created_at DESC
+         LIMIT $2 OFFSET $3`,
+        [campusOnly, limit + 1, offset],
+      );
+      const hasMore = capsRes.rows.length > limit;
+      const rows = (hasMore ? capsRes.rows.slice(0, limit) : capsRes.rows) as RawFeedRow[];
+      rawPage = { hasMore, rows };
+      void this.valkey.setJson(l2RawFeedKey, rawPage, 120);
+    }
+
+    const { hasMore, rows } = rawPage;
     const capsules = rows.map((r) => {
       const isMine = String(r.author_user_id) === sess.user.userId;
       const isUnlocked = isMine || sess.curiosityUnlocked;
@@ -1151,6 +1238,8 @@ export class WebPostgresPersistence {
       [podId, wireHex],
     );
     if (res.rowCount === 0) throw new Error('This pod is no longer active.');
+    const remSec = Math.max(0, Number(res.rows[0].rem_sec));
+    void this.valkey.extendKeyTtl(`flare:pod:msgs:${podId}`, Math.max(2700, remSec));
     const peersRes = await this.pool.query(
       `SELECT user_id FROM core.pod_participants WHERE pod_id = $1 AND user_id <> $2`,
       [podId, sess.user.userId],
@@ -1166,9 +1255,10 @@ export class WebPostgresPersistence {
         targetPodId: podId,
       });
     }
+    this.invalidateCaches();
     return {
       locked: Boolean(res.rows[0].quorum_locked),
-      remainingSeconds: Math.max(0, Number(res.rows[0].rem_sec)),
+      remainingSeconds: remSec,
       wireHexPreview: wireHex,
     };
   }
@@ -1182,12 +1272,29 @@ export class WebPostgresPersistence {
       [podId, sess.user.userId],
     );
     const messageId = `msg_${randomBytes(6).toString('hex')}`;
-    await this.pool.query(
-      `INSERT INTO core.pod_chat_messages
-       (message_id, pod_id, sender_user_id, sender_name, sender_role, message_text, kinematics_verified)
-       VALUES ($1,$2,$3,$4,'Member',$5,TRUE)`,
-      [messageId, podId, sess.user.userId, sess.user.displayName, clean],
+    const podMsgPayload = {
+      messageId,
+      senderUserId: sess.user.userId,
+      senderName: sess.user.displayName,
+      senderRole: 'Member',
+      text: clean,
+      createdAtIso: new Date().toISOString(),
+    };
+    // ARCHITECTURE.md Section 3 Rule 1: Ephemeral 45m pod messages live in Valkey L2 stream (TTL=2700s)
+    const storedInValkey = await this.valkey.appendEphemeralStreamItem(
+      `flare:pod:msgs:${podId}`,
+      podMsgPayload,
+      2700,
+      100,
     );
+    if (!storedInValkey) {
+      await this.pool.query(
+        `INSERT INTO core.pod_chat_messages
+         (message_id, pod_id, sender_user_id, sender_name, sender_role, message_text, kinematics_verified)
+         VALUES ($1,$2,$3,$4,'Member',$5,TRUE)`,
+        [messageId, podId, sess.user.userId, sess.user.displayName, clean],
+      );
+    }
     const peersRes = await this.pool.query(
       `SELECT user_id FROM core.pod_participants WHERE pod_id = $1 AND user_id <> $2`,
       [podId, sess.user.userId],
@@ -1203,6 +1310,7 @@ export class WebPostgresPersistence {
         targetPodId: podId,
       });
     }
+    this.invalidateCaches();
     return { messageId };
   }
 
@@ -2071,6 +2179,19 @@ export class WebPostgresPersistence {
       throw new Error('Specify a valid username to view.');
     }
 
+    const profKey = `${sess.user.userId}:${sess.curiosityUnlocked ? 1 : 0}:${cleanHandle}`;
+    const cachedL1 = this.profileCache.get(profKey);
+    if (cachedL1 && cachedL1.expiresAt > Date.now()) {
+      return cachedL1.data;
+    }
+    const epoch = await this.valkey.getEpoch();
+    const l2ProfKey = `flare:profile:v${epoch}:${profKey}`;
+    const cachedL2 = await this.valkey.getJson<UserProfileView>(l2ProfKey);
+    if (cachedL2 && cachedL2.userId) {
+      this.profileCache.set(profKey, { data: cachedL2, expiresAt: Date.now() + 12_000 });
+      return cachedL2;
+    }
+
     const res = await this.pool.query(
       `SELECT u.user_id, u.display_name, u.is_verified_adult, u.campus_domain, u.trust_aura, u.created_at,
               a.handle, a.bio_status, a.city_label,
@@ -2169,7 +2290,7 @@ export class WebPostgresPersistence {
     const joinedDate = r.created_at ? new Date(String(r.created_at)) : new Date();
     const joinedAtLabel = joinedDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 
-    return {
+    const profileView: UserProfileView = {
       userId: targetUserId,
       handle: String(r.handle),
       displayName: String(r.display_name),
@@ -2209,6 +2330,9 @@ export class WebPostgresPersistence {
       showContactInfo,
       recentPosts,
     };
+    this.profileCache.set(profKey, { data: profileView, expiresAt: Date.now() + 12_000 });
+    void this.valkey.setJson(l2ProfKey, profileView, 120);
+    return profileView;
   }
 
   public async updateUserProfile(
@@ -2443,6 +2567,12 @@ export class WebPostgresPersistence {
     readonly items: readonly UserNotificationItem[];
   }> {
     if (!this.pool) return { unreadCount: 0, items: [] };
+    const epoch = await this.valkey.getEpoch();
+    const l2NotifKey = `flare:notifs:v${epoch}:${sess.user.userId}`;
+    const cachedNotifs = await this.valkey.getJson<{ unreadCount: number; items: UserNotificationItem[] }>(l2NotifKey);
+    if (cachedNotifs && Array.isArray(cachedNotifs.items)) {
+      return cachedNotifs;
+    }
     const res = await this.pool.query(
       `SELECT n.notification_id, n.kind, n.title, n.body, n.target_surface, n.target_pod_id,
               n.is_read, EXTRACT(EPOCH FROM n.created_at)*1000 AS crt_ms,
@@ -2488,7 +2618,9 @@ export class WebPostgresPersistence {
         createdLabel,
       };
     });
-    return { unreadCount, items };
+    const out = { unreadCount, items };
+    void this.valkey.setJson(l2NotifKey, out, 45);
+    return out;
   }
 
   public async markNotificationsRead(
@@ -2507,6 +2639,7 @@ export class WebPostgresPersistence {
         [sess.user.userId],
       );
     }
+    this.invalidateCaches();
     const unreadRes = await this.pool.query(
       `SELECT COUNT(*)::int AS cnt FROM core.user_notifications WHERE recipient_user_id = $1 AND is_read = FALSE`,
       [sess.user.userId],
@@ -2529,6 +2662,7 @@ export class WebPostgresPersistence {
         [sess.user.userId],
       );
     }
+    this.invalidateCaches();
     const unreadRes = await this.pool.query(
       `SELECT COUNT(*)::int AS cnt FROM core.user_notifications WHERE recipient_user_id = $1 AND is_read = FALSE`,
       [sess.user.userId],
@@ -2991,6 +3125,7 @@ export class WebPostgresPersistence {
        WHERE thread_id = $1 AND user_id = $2`,
       [cleanId, sess.user.userId, lastSeq],
     );
+    this.invalidateCaches();
     return { threadId: cleanId, peerUserId, readSeq: lastSeq };
   }
 
@@ -3058,6 +3193,7 @@ export class WebPostgresPersistence {
        WHERE thread_id = $1 AND user_id = $2`,
       [threadId, sess.user.userId],
     );
+    this.invalidateCaches();
     return { threadId, peerUserId, status: 'DECLINED' };
   }
 
@@ -3077,6 +3213,7 @@ export class WebPostgresPersistence {
        WHERE thread_id = $1 AND user_id = $2`,
       [threadId, sess.user.userId],
     );
+    this.invalidateCaches();
     return { threadId, status: 'CIRCLE_ACTIVE' };
   }
 
@@ -3092,6 +3229,7 @@ export class WebPostgresPersistence {
        RETURNING is_pinned`,
       [threadId, sess.user.userId],
     );
+    this.invalidateCaches();
     return { isPinned: Boolean(res.rows[0]?.is_pinned) };
   }
 
@@ -3138,6 +3276,7 @@ export class WebPostgresPersistence {
         [messageId, sess.user.userId, reactionCode],
       );
     }
+    this.invalidateCaches();
     return { threadId, peerUserId };
   }
 
@@ -3197,6 +3336,7 @@ export class WebPostgresPersistence {
         [threadId, buildTalkMessagePreview('TEXT', cleanText, 0)],
       );
     }
+    this.invalidateCaches();
     return { threadId, peerUserId };
   }
 
@@ -3249,6 +3389,7 @@ export class WebPostgresPersistence {
         [threadId],
       );
     }
+    this.invalidateCaches();
     return { threadId, peerUserId };
   }
 
@@ -3258,22 +3399,37 @@ export class WebPostgresPersistence {
     isTyping: boolean,
   ): Promise<{ readonly peerUserId: string | null }> {
     if (!this.pool) return { peerUserId: null };
-    const tRes = await this.pool.query(
-      `SELECT participant_low_id, participant_high_id FROM core.dm_threads WHERE thread_id = $1`,
-      [threadId],
-    );
-    const tRow = tRes.rows[0];
-    if (!tRow) return { peerUserId: null };
-    const lowId = String(tRow.participant_low_id);
-    const highId = String(tRow.participant_high_id);
+    const pairKey = `flare:dm:pair:${threadId}`;
+    let pair = await this.valkey.getJson<{ lowId: string; highId: string }>(pairKey);
+    if (!pair) {
+      const tRes = await this.pool.query(
+        `SELECT participant_low_id, participant_high_id FROM core.dm_threads WHERE thread_id = $1`,
+        [threadId],
+      );
+      const tRow = tRes.rows[0];
+      if (!tRow) return { peerUserId: null };
+      pair = { lowId: String(tRow.participant_low_id), highId: String(tRow.participant_high_id) };
+      void this.valkey.setJson(pairKey, pair, 600);
+    }
+    const { lowId, highId } = pair;
     if (sess.user.userId !== lowId && sess.user.userId !== highId) return { peerUserId: null };
 
-    await this.pool.query(
-      `UPDATE core.dm_participants
-       SET typing_until = CASE WHEN $3 THEN NOW() + INTERVAL '5 seconds' ELSE NULL END
-       WHERE thread_id = $1 AND user_id = $2`,
-      [threadId, sess.user.userId, isTyping],
-    );
+    // ARCHITECTURE.md Section 3 Rule 1: Ephemeral typing kinematics live in Valkey L2 (zero PG disk writes)
+    const typingKey = `flare:typing:${threadId}:${sess.user.userId}`;
+    if (this.valkey.isConnected()) {
+      if (isTyping) {
+        await this.valkey.setRawEx(typingKey, '1', 6);
+      } else {
+        await this.valkey.del(typingKey);
+      }
+    } else {
+      await this.pool.query(
+        `UPDATE core.dm_participants
+         SET typing_until = CASE WHEN $3 THEN NOW() + INTERVAL '5 seconds' ELSE NULL END
+         WHERE thread_id = $1 AND user_id = $2`,
+        [threadId, sess.user.userId, isTyping],
+      );
+    }
     return { peerUserId: sess.user.userId === lowId ? highId : lowId };
   }
 
@@ -3329,8 +3485,14 @@ export class WebPostgresPersistence {
     const nowMs = Date.now();
     let circleUnreadCount = 0;
     let knocksUnreadCount = 0;
+    const l2TypingFlags =
+      threadsRes.rows.length > 0 && this.valkey.isConnected()
+        ? await this.valkey.mgetRaw(
+            threadsRes.rows.map((r) => `flare:typing:${String(r.thread_id)}:${String(r.peer_id)}`),
+          )
+        : null;
 
-    const threads: DmThreadSummaryView[] = threadsRes.rows.map((r) => {
+    const threads: DmThreadSummaryView[] = threadsRes.rows.map((r, rowIdx) => {
       const status = String(r.thread_status) as DmThreadStatus;
       const peerConnectionTier: 'INNER' | 'OUTER' | 'NONE' =
         r.orbit_tier != null ? (Number(r.orbit_tier) === 1 ? 'INNER' : 'OUTER') : 'NONE';
@@ -3362,7 +3524,7 @@ export class WebPostgresPersistence {
         peerCityLabel: String(r.peer_city),
         peerHeadline: String(r.peer_headline),
         peerConnectionTier,
-        isPeerTyping: Boolean(r.peer_typing),
+        isPeerTyping: Boolean(r.peer_typing) || Boolean(l2TypingFlags?.[rowIdx]),
         isPinned: Boolean(r.is_pinned),
         isMuted: Boolean(r.is_muted),
         unreadCount: unread,
@@ -3433,14 +3595,14 @@ export class WebPostgresPersistence {
         const opened = isUnsent
           ? { text: '', verified: true }
           : openTalkTextEnvelope(
-              WEB_KMS_MASTER_KEY,
-              activeThreadId,
-              seq,
-              m.cipher_payload_b64 ? String(m.cipher_payload_b64) : null,
-              m.cipher_iv_hex ? String(m.cipher_iv_hex) : null,
-              m.cipher_tag_hex ? String(m.cipher_tag_hex) : null,
-              String(m.body_text ?? ''),
-            );
+            WEB_KMS_MASTER_KEY,
+            activeThreadId,
+            seq,
+            m.cipher_payload_b64 ? String(m.cipher_payload_b64) : null,
+            m.cipher_iv_hex ? String(m.cipher_iv_hex) : null,
+            m.cipher_tag_hex ? String(m.cipher_tag_hex) : null,
+            String(m.body_text ?? ''),
+          );
 
         const crtMs = Math.round(Number(m.crt_ms ?? nowMs));
         const delMs = m.del_ms != null ? Math.round(Number(m.del_ms)) : null;
@@ -3476,12 +3638,12 @@ export class WebPostgresPersistence {
           replySenderName: m.reply_sender_name ? String(m.reply_sender_name) : null,
           deliveryState: isMine
             ? resolveOutgoingDeliveryState(
-                seq,
-                delMs,
-                rdMs,
-                activeThread.peerLastDeliveredSeq,
-                activeThread.peerLastReadSeq,
-              )
+              seq,
+              delMs,
+              rdMs,
+              activeThread.peerLastDeliveredSeq,
+              activeThread.peerLastReadSeq,
+            )
             : 'READ',
           createdAtUnixMs: crtMs,
           timeLabel: formatTalkMessageClock(crtMs),
@@ -3516,6 +3678,13 @@ export class WebPostgresPersistence {
     const cachedSnap = this.snapshotCache.get(snapKey);
     if (cachedSnap && cachedSnap.expiresAt > Date.now()) {
       return cachedSnap.data as Record<string, unknown>;
+    }
+    const epoch = await this.valkey.getEpoch();
+    const l2SnapKey = `flare:snap:v${epoch}:${snapKey}`;
+    const cachedL2Snap = await this.valkey.getJson<Record<string, unknown>>(l2SnapKey);
+    if (cachedL2Snap && cachedL2Snap['authenticated'] === true) {
+      this.snapshotCache.set(snapKey, { data: cachedL2Snap, expiresAt: Date.now() + 8_000 });
+      return cachedL2Snap;
     }
 
     const myLat = sess.user.lat ?? 23.8103;
@@ -3708,23 +3877,48 @@ export class WebPostgresPersistence {
           };
         });
 
-        const msgRes = await this.pool.query(
-          `SELECT message_id, sender_user_id, sender_name, sender_role, message_text, created_at
-           FROM core.pod_chat_messages
-           WHERE pod_id = $1
-           ORDER BY created_at ASC
-           LIMIT 100`,
-          [activePodId],
+        interface ValkeyPodMsg {
+          messageId: string;
+          senderUserId: string;
+          senderName: string;
+          senderRole: string;
+          text: string;
+          createdAtIso: string;
+        }
+        const valkeyPodMsgs = await this.valkey.readEphemeralStreamItems<ValkeyPodMsg>(
+          `flare:pod:msgs:${activePodId}`,
+          100,
         );
-
-        podData = {
-          podId: String(pRow.pod_id),
-          title: String(pRow.title),
-          quorumLocked: Boolean(pRow.quorum_locked),
-          remainingSeconds: Number(pRow.rem_sec),
-          lastBinaryHeartbeatHex: String(pRow.last_binary_heartbeat_hex),
-          participants,
-          messages: msgRes.rows.map((m) => ({
+        let formattedPodMsgs: Array<{
+          messageId: string;
+          senderUserId: string;
+          senderName: string;
+          senderRole: string;
+          text: string;
+          sentAtLabel: string;
+        }>;
+        if (valkeyPodMsgs && valkeyPodMsgs.length > 0) {
+          formattedPodMsgs = valkeyPodMsgs.map((m) => ({
+            messageId: String(m.messageId),
+            senderUserId: String(m.senderUserId ?? ''),
+            senderName: String(m.senderName),
+            senderRole: String(m.senderRole || 'Member'),
+            text: String(m.text),
+            sentAtLabel: new Date(String(m.createdAtIso)).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          }));
+        } else {
+          const msgRes = await this.pool.query(
+            `SELECT message_id, sender_user_id, sender_name, sender_role, message_text, created_at
+             FROM core.pod_chat_messages
+             WHERE pod_id = $1
+             ORDER BY created_at ASC
+             LIMIT 100`,
+            [activePodId],
+          );
+          formattedPodMsgs = msgRes.rows.map((m) => ({
             messageId: String(m.message_id),
             senderUserId: String(m.sender_user_id ?? ''),
             senderName: String(m.sender_name),
@@ -3734,7 +3928,17 @@ export class WebPostgresPersistence {
               hour: '2-digit',
               minute: '2-digit',
             }),
-          })),
+          }));
+        }
+
+        podData = {
+          podId: String(pRow.pod_id),
+          title: String(pRow.title),
+          quorumLocked: Boolean(pRow.quorum_locked),
+          remainingSeconds: Number(pRow.rem_sec),
+          lastBinaryHeartbeatHex: String(pRow.last_binary_heartbeat_hex),
+          participants,
+          messages: formattedPodMsgs,
         };
       }
     }
@@ -3950,6 +4154,7 @@ export class WebPostgresPersistence {
       },
     };
     this.snapshotCache.set(snapKey, { data: snapshotPayload, expiresAt: Date.now() + 8_000 });
+    void this.valkey.setJson(l2SnapKey, snapshotPayload, 45);
     return snapshotPayload;
   }
 }

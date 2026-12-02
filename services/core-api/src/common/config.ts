@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_FLARE_VALKEY_URL } from '@flare/shared/valkey';
 
 const HexSecret64 = z.string().regex(/^[0-9a-fA-F]{64,}$/, 'Expected >=32-byte hex secret');
 const HexSecretExact64 = z.string().regex(/^[0-9a-fA-F]{64}$/, 'Expected exact 32-byte hex secret');
@@ -22,6 +23,7 @@ const CoreApiEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   CORE_API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   DATABASE_URL: z.string().optional(),
+  VALKEY_URL: z.string().default(DEFAULT_FLARE_VALKEY_URL),
   ATTESTATION_CHALLENGE_SECRET: HexSecret64.default(DEV_DEFAULTS.ATTESTATION_CHALLENGE_SECRET),
   BLIND_HMAC_EPOCH_MASTER_KEY: HexSecret64.default(DEV_DEFAULTS.BLIND_HMAC_EPOCH_MASTER_KEY),
   CONSTELLATION_KMS_MASTER_KEY: HexSecretExact64.default(DEV_DEFAULTS.CONSTELLATION_KMS_MASTER_KEY),

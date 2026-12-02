@@ -12,17 +12,58 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import type { HsgeOmegaWeights, MonteCarloSimulationSummary } from '@flare/proto';
 import type { MerkleAuditRecord } from '@flare/shared';
+import { type FlareValkeyClient, getSharedValkeyClient } from '@flare/shared/valkey';
 import type { OverwatchControllersBundle } from './server.js';
 
 const DEFAULT_PG_URL =
   'postgresql://postgres.atufwuavlvhmnhijalib:1810299952%40Km%2F%40K@aws-1-us-west-1.pooler.supabase.com:6543/postgres';
 
+interface CachedOverwatchHydration {
+  readonly totalUsers: number;
+  readonly quorumCount: number;
+  readonly showdown: {
+    readonly metroCode: string;
+    readonly promptText: string;
+    readonly choiceALabel: string;
+    readonly choiceBLabel: string;
+    readonly votesA: number;
+    readonly votesB: number;
+    readonly goldenSplit: number;
+    readonly isActive: boolean;
+  } | null;
+  readonly mergedPoints: Array<{
+    readonly spatialCellId: string;
+    readonly centroidLat: number;
+    readonly centroidLng: number;
+    readonly activePodsCount: number;
+    readonly nearbyPartnerVenues: number;
+    readonly unmonetizedImpressions: number;
+    readonly suggestedCpaBidCents: number;
+  }>;
+  readonly finops: {
+    readonly hourlyRevenueCents: number;
+    readonly hourlyComputeCostCents: number;
+    readonly hourlyLivekitCostCents: number;
+    readonly hourlyAiCostCents: number;
+  };
+  readonly innerEdges: number;
+  readonly outerEdges: number;
+  readonly merkleChain: MerkleAuditRecord[];
+}
+
 export class OverwatchPostgresPersistence {
   private pool: Pool | null = null;
   private isConnected = false;
   private checkedOnce = false;
+  private readonly valkey: FlareValkeyClient;
+  private unsubscribeValkey: (() => void) | null = null;
+  private l1Hydration: { data: CachedOverwatchHydration; expiresAt: number } | null = null;
 
   constructor(databaseUrl?: string, disablePostgres = false) {
+    this.valkey = getSharedValkeyClient();
+    this.unsubscribeValkey = this.valkey.onInvalidation(() => {
+      this.l1Hydration = null;
+    });
     if (
       disablePostgres ||
       (process.env['NODE_ENV'] === 'test' && !process.env['FORCE_PG_OVERWATCH_TEST'])
@@ -37,6 +78,11 @@ export class OverwatchPostgresPersistence {
       max: 10,
       connectionTimeoutMillis: 10000,
     });
+  }
+
+  private invalidateOverwatchCaches(): void {
+    this.l1Hydration = null;
+    void this.valkey.bumpEpochAndPublish();
   }
 
   public async ensureConnected(): Promise<boolean> {
@@ -58,6 +104,10 @@ export class OverwatchPostgresPersistence {
   }
 
   public async close(): Promise<void> {
+    if (this.unsubscribeValkey) {
+      this.unsubscribeValkey();
+      this.unsubscribeValkey = null;
+    }
     if (this.pool) {
       const p = this.pool;
       this.pool = null;
@@ -66,61 +116,93 @@ export class OverwatchPostgresPersistence {
     }
   }
 
+  private applyHydrationToBundle(b: OverwatchControllersBundle, snap: CachedOverwatchHydration): void {
+    b.ignition.setLiveActiveUsersCount(snap.totalUsers);
+    b.warRoom.setLiveQuorumCount(snap.quorumCount);
+    b.director.syncFromDatabaseSession(snap.showdown);
+    b.demandRadar.setDemandPoints(snap.mergedPoints);
+    b.finops.setMetricsFromDb({
+      metroCode: b.shell.getActiveMetro(),
+      ...snap.finops,
+    });
+    const { totalUsers, innerEdges, outerEdges } = snap;
+    b.dunbar.setMetrics({
+      totalUsersAnalyzed: totalUsers,
+      avgInnerOrbitSize: totalUsers > 0 ? Math.round(((innerEdges * 2) / totalUsers) * 100) / 100 : 0,
+      avgOuterOrbitSize: totalUsers > 0 ? Math.round(((outerEdges * 2) / totalUsers) * 100) / 100 : 0,
+      innerCapViolations: 0,
+      outerCapViolations: 0,
+      mutualResonanceRate:
+        totalUsers > 1 ? Math.min(1, Math.round(((innerEdges + outerEdges) / totalUsers) * 100) / 100) : 0,
+    });
+    if (snap.merkleChain.length > 0) {
+      b.merkle.setChainFromDatabase(snap.merkleChain);
+    }
+  }
+
   /**
-   * Read-only live hydration from PostgreSQL (`core.*` + `governance.*`) — NEVER inserts mock rows!
+   * Read-only live hydration from L1 -> L2 Valkey 9 -> PostgreSQL (`core.*` + `governance.*`) — NEVER inserts mock rows!
    */
   public async hydrateFromDatabase(b: OverwatchControllersBundle): Promise<boolean> {
     if (!(await this.ensureConnected()) || !this.pool) return false;
 
-    // 1. Real Active Users Count -> City Ignition (M05)
-    const usersRes = await this.pool.query(
-      `SELECT COUNT(*)::int AS cnt FROM core.users WHERE is_crypto_shredded = FALSE`,
-    );
-    b.ignition.setLiveActiveUsersCount(Number(usersRes.rows[0]?.cnt ?? 0));
+    if (this.l1Hydration && this.l1Hydration.expiresAt > Date.now()) {
+      this.applyHydrationToBundle(b, this.l1Hydration.data);
+      return true;
+    }
 
-    // 2. Real Active Quorum Locks -> HSGE War-Room (M02)
-    const qRes = await this.pool.query(
-      `SELECT COUNT(*)::int AS cnt FROM core.active_pod_rooms WHERE quorum_locked = TRUE AND expires_at > NOW()`,
-    );
-    b.warRoom.setLiveQuorumCount(Number(qRes.rows[0]?.cnt ?? 0));
+    const epoch = await this.valkey.getEpoch();
+    const l2Key = `flare:overwatch:hydration:v${epoch}`;
+    const l2Snap = await this.valkey.getJson<CachedOverwatchHydration>(l2Key);
+    if (l2Snap && typeof l2Snap.totalUsers === 'number') {
+      this.l1Hydration = { data: l2Snap, expiresAt: Date.now() + 10_000 };
+      this.applyHydrationToBundle(b, l2Snap);
+      return true;
+    }
 
-    // 3. Real Active 9:09 Showdown -> Showdown Director (M04)
-    const shRes = await this.pool.query(
-      `SELECT metro_code, prompt_text, choice_a_label, choice_b_label, votes_a, votes_b, golden_split_balance, is_active
-       FROM core.city_showdown_sessions
-       ORDER BY created_at DESC LIMIT 1`,
-    );
+    const [usersRes, qRes, shRes, dgRes, livePodCellsRes, foRes, innerEdgesRes, outerEdgesRes, mkRes] =
+      await Promise.all([
+        this.pool.query(`SELECT COUNT(*)::int AS cnt FROM core.users WHERE is_crypto_shredded = FALSE`),
+        this.pool.query(
+          `SELECT COUNT(*)::int AS cnt FROM core.active_pod_rooms WHERE quorum_locked = TRUE AND expires_at > NOW()`,
+        ),
+        this.pool.query(
+          `SELECT metro_code, prompt_text, choice_a_label, choice_b_label, votes_a, votes_b, golden_split_balance, is_active
+           FROM core.city_showdown_sessions
+           ORDER BY created_at DESC LIMIT 1`,
+        ),
+        this.pool.query(
+          `SELECT spatial_cell_id, centroid_lat, centroid_lng, active_pods_count, nearby_partner_venues,
+                  unmonetized_impressions, suggested_cpa_bid_cents
+           FROM governance.demand_gap_points
+           ORDER BY unmonetized_impressions DESC`,
+        ),
+        this.pool.query(
+          `SELECT p.spatial_cell_id,
+                  COUNT(*)::int AS active_pods,
+                  (SELECT COUNT(*)::int FROM core.partner_venues v WHERE v.spatial_cell_id = p.spatial_cell_id AND v.is_active = TRUE) AS partner_cnt
+           FROM core.active_pod_rooms p
+           WHERE p.expires_at > NOW()
+           GROUP BY p.spatial_cell_id`,
+        ),
+        this.pool.query(
+          `SELECT COALESCE(SUM(hourly_revenue_cents), 0)::int AS rev,
+                  COALESCE(SUM(hourly_compute_cost_cents), 0)::int AS comp,
+                  COALESCE(SUM(hourly_livekit_cost_cents), 0)::int AS lk,
+                  COALESCE(SUM(hourly_ai_cost_cents), 0)::int AS ai
+           FROM governance.finops_live_ledger`,
+        ),
+        this.pool.query(`SELECT COUNT(*)::int AS cnt FROM core.orbit_connections WHERE orbit_tier::text IN ('1', 'INNER')`),
+        this.pool.query(`SELECT COUNT(*)::int AS cnt FROM core.orbit_connections WHERE orbit_tier::text IN ('2', 'OUTER')`),
+        this.pool.query(
+          `SELECT sequence, timestamp_unix_ms, actor_staff_id, staff_role, action_code,
+                  target_scope, cosigner_staff_id, payload_sha256, prev_hash, entry_hash
+           FROM governance.merkle_audit_ledger
+           ORDER BY sequence ASC`,
+        ),
+      ]);
+
     const sh = shRes.rows[0];
-    b.director.syncFromDatabaseSession(
-      sh
-        ? {
-            metroCode: String(sh.metro_code),
-            promptText: String(sh.prompt_text),
-            choiceALabel: String(sh.choice_a_label),
-            choiceBLabel: String(sh.choice_b_label),
-            votesA: Number(sh.votes_a),
-            votesB: Number(sh.votes_b),
-            goldenSplit: Number(sh.golden_split_balance),
-            isActive: Boolean(sh.is_active),
-          }
-        : null,
-    );
-
-    // 4. Real Demand Gaps (from `governance.demand_gap_points` + live unmonetized pod cells) -> M07
-    const dgRes = await this.pool.query(
-      `SELECT spatial_cell_id, centroid_lat, centroid_lng, active_pods_count, nearby_partner_venues,
-              unmonetized_impressions, suggested_cpa_bid_cents
-       FROM governance.demand_gap_points
-       ORDER BY unmonetized_impressions DESC`,
-    );
-    const livePodCellsRes = await this.pool.query(
-      `SELECT p.spatial_cell_id,
-              COUNT(*)::int AS active_pods,
-              (SELECT COUNT(*)::int FROM core.partner_venues v WHERE v.spatial_cell_id = p.spatial_cell_id AND v.is_active = TRUE) AS partner_cnt
-       FROM core.active_pod_rooms p
-       WHERE p.expires_at > NOW()
-       GROUP BY p.spatial_cell_id`,
-    );
     const mergedPoints = dgRes.rows.map((r) => ({
       spatialCellId: String(r.spatial_cell_id),
       centroidLat: Number(r.centroid_lat),
@@ -145,67 +227,51 @@ export class OverwatchPostgresPersistence {
         });
       }
     }
-    b.demandRadar.setDemandPoints(mergedPoints);
 
-    // 5. Real FinOps Ledger Totals -> M08
-    const foRes = await this.pool.query(
-      `SELECT COALESCE(SUM(hourly_revenue_cents), 0)::int AS rev,
-              COALESCE(SUM(hourly_compute_cost_cents), 0)::int AS comp,
-              COALESCE(SUM(hourly_livekit_cost_cents), 0)::int AS lk,
-              COALESCE(SUM(hourly_ai_cost_cents), 0)::int AS ai
-       FROM governance.finops_live_ledger`,
-    );
     const fo = foRes.rows[0];
-    b.finops.setMetricsFromDb({
-      metroCode: b.shell.getActiveMetro(),
-      hourlyRevenueCents: Number(fo?.rev ?? 0),
-      hourlyComputeCostCents: Number(fo?.comp ?? 0),
-      hourlyLivekitCostCents: Number(fo?.lk ?? 0),
-      hourlyAiCostCents: Number(fo?.ai ?? 0),
-    });
+    const merkleChain: MerkleAuditRecord[] = mkRes.rows.map((r) => ({
+      sequence: Number(r.sequence),
+      timestampUnixMs: Number(r.timestamp_unix_ms),
+      actorStaffId: String(r.actor_staff_id),
+      staffRole: String(r.staff_role),
+      actionCode: String(r.action_code),
+      targetScope: String(r.target_scope),
+      cosignerStaffId: String(r.cosigner_staff_id ?? 'SYSTEM'),
+      payloadSha256: String(r.payload_sha256),
+      prevHash: String(r.prev_hash),
+      entryHash: String(r.entry_hash),
+    }));
 
-    // 6. Real Dunbar Orbit Graph Metrics -> M09
-    const totalUsers = Number(usersRes.rows[0]?.cnt ?? 0);
-    const innerEdgesRes = await this.pool.query(
-      `SELECT COUNT(*)::int AS cnt FROM core.orbit_connections WHERE orbit_tier = 1`,
-    );
-    const outerEdgesRes = await this.pool.query(
-      `SELECT COUNT(*)::int AS cnt FROM core.orbit_connections WHERE orbit_tier = 2`,
-    );
-    const innerEdges = Number(innerEdgesRes.rows[0]?.cnt ?? 0);
-    const outerEdges = Number(outerEdgesRes.rows[0]?.cnt ?? 0);
-    b.dunbar.setMetrics({
-      totalUsersAnalyzed: totalUsers,
-      avgInnerOrbitSize: totalUsers > 0 ? Math.round(((innerEdges * 2) / totalUsers) * 100) / 100 : 0,
-      avgOuterOrbitSize: totalUsers > 0 ? Math.round(((outerEdges * 2) / totalUsers) * 100) / 100 : 0,
-      innerCapViolations: 0,
-      outerCapViolations: 0,
-      mutualResonanceRate: totalUsers > 1 ? Math.min(1, Math.round(((innerEdges + outerEdges) / totalUsers) * 100) / 100) : 0,
-    });
+    const snap: CachedOverwatchHydration = {
+      totalUsers: Number(usersRes.rows[0]?.cnt ?? 0),
+      quorumCount: Number(qRes.rows[0]?.cnt ?? 0),
+      showdown: sh
+        ? {
+            metroCode: String(sh.metro_code),
+            promptText: String(sh.prompt_text),
+            choiceALabel: String(sh.choice_a_label),
+            choiceBLabel: String(sh.choice_b_label),
+            votesA: Number(sh.votes_a),
+            votesB: Number(sh.votes_b),
+            goldenSplit: Number(sh.golden_split_balance),
+            isActive: Boolean(sh.is_active),
+          }
+        : null,
+      mergedPoints,
+      finops: {
+        hourlyRevenueCents: Number(fo?.rev ?? 0),
+        hourlyComputeCostCents: Number(fo?.comp ?? 0),
+        hourlyLivekitCostCents: Number(fo?.lk ?? 0),
+        hourlyAiCostCents: Number(fo?.ai ?? 0),
+      },
+      innerEdges: Number(innerEdgesRes.rows[0]?.cnt ?? 0),
+      outerEdges: Number(outerEdgesRes.rows[0]?.cnt ?? 0),
+      merkleChain,
+    };
 
-    // 7. Existing Merkle Chain in DB (if any operator actions were recorded) -> M13
-    const mkRes = await this.pool.query(
-      `SELECT sequence, timestamp_unix_ms, actor_staff_id, staff_role, action_code,
-              target_scope, cosigner_staff_id, payload_sha256, prev_hash, entry_hash
-       FROM governance.merkle_audit_ledger
-       ORDER BY sequence ASC`,
-    );
-    if ((mkRes.rowCount ?? 0) > 0) {
-      const dbChain: MerkleAuditRecord[] = mkRes.rows.map((r) => ({
-        sequence: Number(r.sequence),
-        timestampUnixMs: Number(r.timestamp_unix_ms),
-        actorStaffId: String(r.actor_staff_id),
-        staffRole: String(r.staff_role),
-        actionCode: String(r.action_code),
-        targetScope: String(r.target_scope),
-        cosignerStaffId: String(r.cosigner_staff_id ?? 'SYSTEM'),
-        payloadSha256: String(r.payload_sha256),
-        prevHash: String(r.prev_hash),
-        entryHash: String(r.entry_hash),
-      }));
-      b.merkle.setChainFromDatabase(dbChain);
-    }
-
+    this.l1Hydration = { data: snap, expiresAt: Date.now() + 10_000 };
+    void this.valkey.setJson(l2Key, snap, 30);
+    this.applyHydrationToBundle(b, snap);
     return true;
   }
 
@@ -270,6 +336,7 @@ export class OverwatchPostgresPersistence {
     if (!this.isReady() || !this.pool) return;
     if (input.status === 'CLOSED') {
       await this.pool.query(`UPDATE core.city_showdown_sessions SET is_active = FALSE WHERE is_active = TRUE`);
+      this.invalidateOverwatchCaches();
       return;
     }
     if (input.promptText.trim().length > 0) {
@@ -287,6 +354,7 @@ export class OverwatchPostgresPersistence {
           input.status === 'VOTING_OPEN',
         ],
       );
+      this.invalidateOverwatchCaches();
     }
   }
 
@@ -320,6 +388,7 @@ export class OverwatchPostgresPersistence {
         point.suggestedCpaBidCents,
       ],
     );
+    this.invalidateOverwatchCaches();
   }
 
   public async updateFinOpsLedger(fo: {
@@ -348,6 +417,7 @@ export class OverwatchPostgresPersistence {
         fo.hourlyAiCostCents,
       ],
     );
+    this.invalidateOverwatchCaches();
   }
 
   public async updateKillSwitch(
@@ -367,6 +437,7 @@ export class OverwatchPostgresPersistence {
          triggered_at = EXCLUDED.triggered_at`,
       [id, targetType, targetKey, isTriggered, staffId ?? null],
     );
+    this.invalidateOverwatchCaches();
   }
 
   public async updateRemoteOta(cfg: {
@@ -388,6 +459,7 @@ export class OverwatchPostgresPersistence {
          updated_at = NOW()`,
       [cfg.configVersion, cfg.defaultTheme, cfg.minClientVersion, cfg.forcedOtaUpdate, cfg.dynamicBanners[0] ?? ''],
     );
+    this.invalidateOverwatchCaches();
   }
 
   public async executeLegalCryptoShredInDb(targetIdentifier: string): Promise<void> {
@@ -423,6 +495,7 @@ export class OverwatchPostgresPersistence {
          WHERE user_id = $1`,
         [userId],
       );
+      this.invalidateOverwatchCaches();
     }
   }
 
@@ -448,5 +521,6 @@ export class OverwatchPostgresPersistence {
         ],
       );
     }
+    this.invalidateOverwatchCaches();
   }
 }

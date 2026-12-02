@@ -24,6 +24,7 @@ type GatewayConfig struct {
 	LivekitAPIKey              string
 	LivekitAPISecret           string
 	ValkeyAddr                 string
+	ValkeyURL                  string
 	NatsURL                    string
 	MaxWebSocketConnections    int
 	WsSendBufferSize           int
@@ -56,6 +57,7 @@ func LoadFromEnv() GatewayConfig {
 		LivekitAPIKey:             envOrDefault("LIVEKIT_API_KEY", "devkey_flare_local"),
 		LivekitAPISecret:          envOrDefault("LIVEKIT_API_SECRET", "secret_flare_local_livekit_min_32_chars_long"),
 		ValkeyAddr:                envOrDefault("VALKEY_ADDR", "localhost:6379"),
+		ValkeyURL:                 envOrDefault("FLARE_VALKEY_URL", envOrDefault("VALKEY_URL", "")),
 		NatsURL:                   envOrDefault("NATS_URL", "nats://localhost:4222"),
 		MaxWebSocketConnections:   envIntOrDefault("MAX_WS_CONNECTIONS", 100000),
 		WsSendBufferSize:          envIntOrDefault("WS_SEND_BUFFER_SIZE", 128),

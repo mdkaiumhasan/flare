@@ -4075,6 +4075,13 @@ export function createFlareWebServer(
         return;
       }
 
+      if (req.method === 'GET' && url === '/api/cache/health') {
+        const cacheInfo = usePg
+          ? await db.getCacheHealth()
+          : { l1: { mode: 'memory-only' }, l2Valkey: { enabled: false, connected: false } };
+        return sendJson(res, 200, { ok: true, postgresEnabled: usePg, ...cacheInfo });
+      }
+
       if (req.method === 'GET' && url === '/api/feed') {
         const limit = Math.max(1, Math.min(30, Number(searchParams.get('limit') ?? 10)));
         const offset = Math.max(0, Number(searchParams.get('offset') ?? 0));

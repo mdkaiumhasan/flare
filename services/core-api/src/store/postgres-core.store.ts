@@ -12,6 +12,7 @@ import {
   type MerkleAuditRecord,
   type SafeHavenVenueRecord,
 } from '@flare/shared';
+import { type FlareValkeyClient, getSharedValkeyClient } from '@flare/shared/valkey';
 import type {
   AuthSessionEntity,
   CampusMembershipEntity,
@@ -47,7 +48,15 @@ import type {
 } from './core-store.interface.js';
 
 export class PostgresCoreStore implements CoreControlStore {
-  constructor(private readonly pool: Pool) {}
+  private readonly valkey: FlareValkeyClient;
+
+  constructor(private readonly pool: Pool) {
+    this.valkey = getSharedValkeyClient();
+  }
+
+  private invalidateL2(): void {
+    void this.valkey.bumpEpochAndPublish();
+  }
 
   async createUser(user: UserEntity): Promise<UserEntity> {
     await this.pool.query(
@@ -75,6 +84,11 @@ export class PostgresCoreStore implements CoreControlStore {
   }
 
   async getUserById(userId: string): Promise<UserEntity | null> {
+    const epoch = await this.valkey.getEpoch();
+    const l2Key = `flare:core:user:v${epoch}:${userId}`;
+    const cached = await this.valkey.getJson<UserEntity>(l2Key);
+    if (cached && cached.userId) return cached;
+
     const res = await this.pool.query(
       `SELECT user_id, display_name, home_metro_cell_r5, is_verified_adult, age_assurance_receipt_hash,
               campus_domain, trust_aura, resonate_pods_seen, resonate_cast_count,
@@ -86,7 +100,7 @@ export class PostgresCoreStore implements CoreControlStore {
     );
     const row = res.rows[0];
     if (!row) return null;
-    return {
+    const entity: UserEntity = {
       userId: String(row.user_id),
       displayName: String(row.display_name),
       homeMetroCellR5: String(row.home_metro_cell_r5),
@@ -101,6 +115,8 @@ export class PostgresCoreStore implements CoreControlStore {
       createdAtUnixMs: Math.round(Number(row.created_ms)),
       shreddedAtUnixMs: row.shredded_ms ? Math.round(Number(row.shredded_ms)) : null,
     };
+    void this.valkey.setJson(l2Key, entity, 120);
+    return entity;
   }
 
   async markUserVerifiedAdult(userId: string, receiptHash: string): Promise<UserEntity> {
@@ -111,6 +127,7 @@ export class PostgresCoreStore implements CoreControlStore {
       [userId, receiptHash],
     );
     if (res.rowCount === 0) throw new Error('USER_NOT_FOUND_OR_SHREDDED');
+    this.invalidateL2();
     const updated = await this.getUserById(userId);
     if (!updated) throw new Error('USER_NOT_FOUND_OR_SHREDDED');
     return updated;
@@ -146,6 +163,7 @@ export class PostgresCoreStore implements CoreControlStore {
         ],
       );
       await client.query('COMMIT');
+      this.invalidateL2();
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -296,6 +314,11 @@ export class PostgresCoreStore implements CoreControlStore {
   }
 
   async getDeviceAttestation(deviceEnclaveId: string): Promise<DeviceAttestationEntity | null> {
+    const epoch = await this.valkey.getEpoch();
+    const l2Key = `flare:core:enclave:v${epoch}:${deviceEnclaveId}`;
+    const cached = await this.valkey.getJson<DeviceAttestationEntity>(l2Key);
+    if (cached && cached.deviceEnclaveId) return cached;
+
     const res = await this.pool.query(
       `SELECT device_enclave_id, user_id, platform, enclave_public_key_pem, assertion_counter,
               is_hardware_banned, ban_reason, EXTRACT(EPOCH FROM verified_at)*1000 AS verified_ms
@@ -304,7 +327,7 @@ export class PostgresCoreStore implements CoreControlStore {
     );
     const r = res.rows[0];
     if (!r) return null;
-    return {
+    const entity: DeviceAttestationEntity = {
       deviceEnclaveId: String(r.device_enclave_id),
       userId: r.user_id ? String(r.user_id) : null,
       platform: r.platform as DeviceAttestationEntity['platform'],
@@ -314,6 +337,8 @@ export class PostgresCoreStore implements CoreControlStore {
       banReason: r.ban_reason ? String(r.ban_reason) : null,
       verifiedAtUnixMs: Math.round(Number(r.verified_ms)),
     };
+    void this.valkey.setJson(l2Key, entity, 120);
+    return entity;
   }
 
   async banHardwareEnclave(deviceEnclaveId: string, reason: string): Promise<void> {
@@ -336,6 +361,7 @@ export class PostgresCoreStore implements CoreControlStore {
         [deviceEnclaveId, boundUserId],
       );
       await client.query('COMMIT');
+      this.invalidateL2();
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -364,6 +390,11 @@ export class PostgresCoreStore implements CoreControlStore {
   }
 
   async getSessionById(sessionId: string): Promise<AuthSessionEntity | null> {
+    const epoch = await this.valkey.getEpoch();
+    const l2Key = `flare:core:sess:v${epoch}:${sessionId}`;
+    const cached = await this.valkey.getJson<AuthSessionEntity>(l2Key);
+    if (cached && cached.sessionId) return cached;
+
     const res = await this.pool.query(
       `SELECT session_id, family_id, user_id, device_enclave_id, refresh_token_sha256,
               is_rotated, is_revoked,
@@ -374,7 +405,7 @@ export class PostgresCoreStore implements CoreControlStore {
     );
     const r = res.rows[0];
     if (!r) return null;
-    return {
+    const entity: AuthSessionEntity = {
       sessionId: String(r.session_id),
       familyId: String(r.family_id),
       userId: String(r.user_id),
@@ -385,6 +416,8 @@ export class PostgresCoreStore implements CoreControlStore {
       expiresAtUnixMs: Math.round(Number(r.exp_ms)),
       createdAtUnixMs: Math.round(Number(r.crt_ms)),
     };
+    void this.valkey.setJson(l2Key, entity, 120);
+    return entity;
   }
 
   async getSessionByRefreshHash(refreshTokenSha256: string): Promise<AuthSessionEntity | null> {
@@ -419,6 +452,7 @@ export class PostgresCoreStore implements CoreControlStore {
        RETURNING session_id`,
       [sessionId],
     );
+    if ((res.rowCount ?? 0) > 0) this.invalidateL2();
     return (res.rowCount ?? 0) > 0;
   }
 
@@ -427,6 +461,7 @@ export class PostgresCoreStore implements CoreControlStore {
       `UPDATE core.auth_sessions SET is_revoked = TRUE WHERE family_id = $1 RETURNING session_id`,
       [familyId],
     );
+    this.invalidateL2();
     return res.rows.map((r) => String(r.session_id));
   }
 
@@ -435,6 +470,7 @@ export class PostgresCoreStore implements CoreControlStore {
       `UPDATE core.auth_sessions SET is_revoked = TRUE WHERE user_id = $1 RETURNING session_id`,
       [userId],
     );
+    this.invalidateL2();
     return res.rows.map((r) => String(r.session_id));
   }
 
@@ -564,6 +600,7 @@ export class PostgresCoreStore implements CoreControlStore {
         ],
       );
       await client.query('COMMIT');
+      this.invalidateL2();
       return receipt;
     } catch (err) {
       await client.query('ROLLBACK');

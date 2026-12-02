@@ -64,6 +64,11 @@ func NewRealtimeGateway(cfg config.GatewayConfig) (*RealtimeGateway, error) {
 	metrics := telemetry.NewMetricsRegistry()
 	l1 := cache.NewShardedL1Cache(2048)
 	l2 := cache.NewValkeyL2Store(4096)
+	if cfg.ValkeyURL != "" {
+		l2.AttachRemoteValkey(cfg.ValkeyURL)
+	} else if cfg.Env == "production" {
+		l2.AttachRemoteValkey(cache.DefaultFlareValkeyURL)
+	}
 	nats := cache.NewNatsMeshBridge()
 
 	verifier, err := auth.NewPerimeterVerifier(cfg.JwtAccessSecretHex, l1)
