@@ -753,7 +753,7 @@ export class WebPostgresPersistence {
       [token, userId],
     );
 
-    const session = await this.getSession(token);
+    const session = await this.resolveSession(token);
     if (!session) throw new Error('Failed to create Flare session.');
     return { token, session };
   }
