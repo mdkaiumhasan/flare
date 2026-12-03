@@ -654,33 +654,50 @@ export function renderMobileProfileScreen(
                           },
                         },
                         View(
-                          { style: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 } },
-                          postAvatar
-                            ? Image({
-                                source: { uri: postAvatar },
-                                resizeMode: 'cover',
-                                style: { width: 36, height: 36, borderRadius: 18 },
-                              })
-                            : View(
-                                {
-                                  style: {
-                                    width: 36,
-                                    height: 36,
-                                    borderRadius: 18,
-                                    backgroundColor: '#EC297B',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                  },
-                                },
-                                Text(
-                                  { style: { color: '#FFF', fontSize: 13, fontWeight: '700' } },
-                                  postAuthor[0] ?? 'U'
-                                )
-                              ),
+                          { style: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 } },
                           View(
-                            {},
-                            Text({ style: { fontSize: 14, fontWeight: '700', color: txtColor } }, postAuthor),
-                            Text({ style: { fontSize: 11.5, color: subColor } }, `@${postHandle}`)
+                            { style: { flexDirection: 'row', alignItems: 'center', gap: 10 } },
+                            postAvatar
+                              ? Image({
+                                  source: { uri: postAvatar },
+                                  resizeMode: 'cover',
+                                  style: { width: 36, height: 36, borderRadius: 18 },
+                                })
+                              : View(
+                                  {
+                                    style: {
+                                      width: 36,
+                                      height: 36,
+                                      borderRadius: 18,
+                                      backgroundColor: '#EC297B',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                    },
+                                  },
+                                  Text(
+                                    { style: { color: '#FFF', fontSize: 13, fontWeight: '700' } },
+                                    postAuthor[0] ?? 'U'
+                                  )
+                                ),
+                            View(
+                              {},
+                              Text({ style: { fontSize: 14, fontWeight: '700', color: txtColor } }, postAuthor),
+                              Text({ style: { fontSize: 11.5, color: subColor } }, `@${postHandle}`)
+                            )
+                          ),
+                          TouchableOpacity(
+                            {
+                              testId: `profile_post_more_${postId}`,
+                              onPress: () => actions.togglePostMenu?.(postId),
+                              style: {
+                                width: 30,
+                                height: 30,
+                                borderRadius: 15,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              },
+                            },
+                            Icon({ name: IC.MORE, size: 18, color: subColor })
                           )
                         ),
                         postText

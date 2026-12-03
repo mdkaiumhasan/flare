@@ -45,6 +45,8 @@ export const IC = {
   FLAG: 'flag-outline',
   SWAP: 'swap-horizontal-outline',
   MORE: 'ellipsis-horizontal',
+  LINK: 'link-outline',
+  BOOKMARK: 'bookmark-outline',
 
   // ---- Media & Playback ----
   PLAY: 'play',

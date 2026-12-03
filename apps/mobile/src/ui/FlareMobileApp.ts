@@ -9,6 +9,7 @@ import { renderMobileTopBar } from './components/TopBar.js';
 import { renderMobileBottomTabBar } from './components/BottomTabBar.js';
 import { renderMobileToastCard } from './components/ToastCard.js';
 import { renderMobileLogoutModal } from './components/LogoutModal.js';
+import { renderMobilePostActionSheet } from './components/PostActionSheet.js';
 import { renderMobileSearchOverlay } from './components/SearchOverlay.js';
 import { renderMobileAuthScreen, type MobileAuthScreenLocalState } from './screens/AuthScreen.js';
 import { renderMobileHomeScreen } from './screens/HomeScreen.js';
@@ -876,10 +877,21 @@ export class FlareMobileAppController {
       View({ style: { flex: 1 } }, screenContent),
       // Bottom 5-Tab Navigation Bar
       renderMobileBottomTabBar(this.state, actions),
-      // Overlays: Search Sheet, Toast Card, Logout Modal
+      // Overlays: Search Sheet, Toast Card, Logout Modal, Signature Flare Post Action Sheet
       renderMobileSearchOverlay(this.state, actions),
       renderMobileToastCard(this.state, actions),
-      renderMobileLogoutModal(this.state, actions)
+      renderMobileLogoutModal(this.state, actions),
+      renderMobilePostActionSheet(
+        this.state,
+        actions,
+        this.state.openPostMenuId
+          ? (
+              process.env['NODE_ENV'] === 'test'
+                ? this.localEngine.getFeedCapsules()
+                : this.remoteFeedCapsules
+            ).find((c) => c.capsuleId === this.state.openPostMenuId) ?? null
+          : null
+      )
     );
   }
 }
