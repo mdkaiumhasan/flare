@@ -273,12 +273,21 @@ export class FlareMobileLiveApiClient {
   }
 
   public async logout(): Promise<void> {
-    try {
-      if (this.authToken) {
-        await this.request('POST', '/api/auth/logout', {});
+    const tokenToRevoke = this.authToken;
+    await this.setAuthToken(null);
+    if (tokenToRevoke) {
+      try {
+        await fetch(`${this.baseUrl}/api/auth/logout`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tokenToRevoke}`,
+          },
+          body: '{}',
+        });
+      } catch {
+        // Ignore network errors during logout; local session is already cleared
       }
-    } finally {
-      await this.setAuthToken(null);
     }
   }
 

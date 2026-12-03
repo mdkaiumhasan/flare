@@ -15,6 +15,7 @@ import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js'
 
 export interface MobileAuthScreenLocalState {
   mode: 'signin' | 'register';
+  registerStep?: 1 | 2 | 3;
   displayName: string;
   handle: string;
   password: string;
@@ -41,6 +42,27 @@ export function renderMobileAuthScreen(
   const subColor = isNight ? '#94A3B8' : '#64748B';
 
   const isRegister = authLocal.mode === 'register';
+  const step: 1 | 2 | 3 = authLocal.registerStep ?? 1;
+
+  const inputStyle = {
+    height: 44,
+    backgroundColor: inputBg,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: bdrColor,
+    paddingHorizontal: 14,
+    fontSize: 14,
+    color: txtColor,
+    marginBottom: 12,
+  };
+
+  const labelStyle = {
+    fontSize: 12,
+    fontWeight: '700' as const,
+    color: subColor,
+    marginBottom: 6,
+    marginLeft: 2,
+  };
 
   return ScrollView(
     {
@@ -135,7 +157,7 @@ export function renderMobileAuthScreen(
         TouchableOpacity(
           {
             testId: 'auth_tab_signin',
-            onPress: () => setAuthLocal({ mode: 'signin', errorMessage: null }),
+            onPress: () => setAuthLocal({ mode: 'signin', registerStep: 1, errorMessage: null }),
             style: {
               flex: 1,
               height: 36,
@@ -159,7 +181,7 @@ export function renderMobileAuthScreen(
         TouchableOpacity(
           {
             testId: 'auth_tab_register',
-            onPress: () => setAuthLocal({ mode: 'register', errorMessage: null }),
+            onPress: () => setAuthLocal({ mode: 'register', registerStep: 1, errorMessage: null }),
             style: {
               flex: 1,
               height: 36,
@@ -181,6 +203,61 @@ export function renderMobileAuthScreen(
           )
         )
       ),
+      // Step-by-step progress header for Create Account
+      isRegister
+        ? View(
+            { testId: 'auth_register_stepper', style: { marginBottom: 16 } },
+            View(
+              {
+                style: {
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 8,
+                },
+              },
+              Text(
+                { style: { fontSize: 15, fontWeight: '800', color: txtColor } },
+                step === 1
+                  ? 'Your Identity'
+                  : step === 2
+                    ? 'Account Security'
+                    : 'Confirm & Join'
+              ),
+              Text(
+                { style: { fontSize: 12, fontWeight: '700', color: '#EC297B' } },
+                `Step ${step} of 3`
+              )
+            ),
+            View(
+              { style: { flexDirection: 'row', gap: 6 } },
+              View({
+                style: {
+                  flex: 1,
+                  height: 4,
+                  borderRadius: 999,
+                  backgroundColor: '#EC297B',
+                },
+              }),
+              View({
+                style: {
+                  flex: 1,
+                  height: 4,
+                  borderRadius: 999,
+                  backgroundColor: step >= 2 ? '#EC297B' : bdrColor,
+                },
+              }),
+              View({
+                style: {
+                  flex: 1,
+                  height: 4,
+                  borderRadius: 999,
+                  backgroundColor: step >= 3 ? '#EC297B' : bdrColor,
+                },
+              })
+            )
+          )
+        : null,
       // Error Alert if any
       authLocal.errorMessage
         ? View(
@@ -204,195 +281,292 @@ export function renderMobileAuthScreen(
             )
           )
         : null,
-      // Form Fields
-      isRegister
-        ? TextInput({
-            testId: 'auth_display_name_input',
-            value: authLocal.displayName,
-            onChangeText: (v: string) => setAuthLocal({ displayName: v }),
-            placeholder: 'Full Name (e.g. Maya Lin)',
-            placeholderTextColor: subColor,
-            style: {
-              height: 42,
-              backgroundColor: inputBg,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: bdrColor,
-              paddingHorizontal: 14,
-              fontSize: 14,
-              color: txtColor,
-              marginBottom: 10,
-            },
-          })
-        : null,
-      TextInput({
-        testId: 'auth_handle_input',
-        value: authLocal.handle,
-        onChangeText: (v: string) => setAuthLocal({ handle: v }),
-        placeholder: 'Username',
-        placeholderTextColor: subColor,
-        autoCapitalize: 'none',
-        style: {
-          height: 42,
-          backgroundColor: inputBg,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: bdrColor,
-          paddingHorizontal: 14,
-          fontSize: 14,
-          color: txtColor,
-          marginBottom: 10,
-        },
-      }),
-      TextInput({
-        testId: 'auth_password_input',
-        value: authLocal.password,
-        onChangeText: (v: string) => setAuthLocal({ password: v }),
-        placeholder: 'Password',
-        placeholderTextColor: subColor,
-        secureTextEntry: true,
-        style: {
-          height: 42,
-          backgroundColor: inputBg,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: bdrColor,
-          paddingHorizontal: 14,
-          fontSize: 14,
-          color: txtColor,
-          marginBottom: 10,
-        },
-      }),
-      isRegister
-        ? TextInput({
-            testId: 'auth_city_input',
-            value: authLocal.city,
-            onChangeText: (v: string) => setAuthLocal({ city: v }),
-            placeholder: 'City (e.g. Dhaka)',
-            placeholderTextColor: subColor,
-            style: {
-              height: 42,
-              backgroundColor: inputBg,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: bdrColor,
-              paddingHorizontal: 14,
-              fontSize: 14,
-              color: txtColor,
-              marginBottom: 10,
-            },
-          })
-        : null,
-      isRegister
-        ? TextInput({
-            testId: 'auth_campus_input',
-            value: authLocal.campusEmail,
-            onChangeText: (v: string) => setAuthLocal({ campusEmail: v }),
-            placeholder: 'Campus Email (.edu optional)',
-            placeholderTextColor: subColor,
-            autoCapitalize: 'none',
-            keyboardType: 'email-address',
-            style: {
-              height: 42,
-              backgroundColor: inputBg,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: bdrColor,
-              paddingHorizontal: 14,
-              fontSize: 14,
-              color: txtColor,
-              marginBottom: 10,
-            },
-          })
-        : null,
-      // 18+ Checkbox for Registration
-      isRegister
-        ? TouchableOpacity(
-            {
-              testId: 'auth_over18_checkbox',
-              onPress: () => setAuthLocal({ over18Confirmed: !authLocal.over18Confirmed }),
-              style: {
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 10,
-                marginVertical: 6,
-              },
-            },
-            View(
+      // Form Fields (Sign In vs Step-by-Step Create Account)
+      !isRegister
+        ? View(
+            { testId: 'auth_signin_fields' },
+            Text({ style: labelStyle }, 'Username'),
+            TextInput({
+              testId: 'auth_handle_input',
+              value: authLocal.handle,
+              onChangeText: (v: string) => setAuthLocal({ handle: v }),
+              placeholder: 'Username',
+              placeholderTextColor: subColor,
+              autoCapitalize: 'none',
+              style: inputStyle,
+            }),
+            Text({ style: labelStyle }, 'Password'),
+            TextInput({
+              testId: 'auth_password_input',
+              value: authLocal.password,
+              onChangeText: (v: string) => setAuthLocal({ password: v }),
+              placeholder: 'Password',
+              placeholderTextColor: subColor,
+              secureTextEntry: true,
+              style: inputStyle,
+            })
+          )
+        : step === 1
+          ? View(
+              { testId: 'auth_register_step_1' },
+              Text({ style: labelStyle }, 'Full name'),
+              TextInput({
+                testId: 'auth_display_name_input',
+                value: authLocal.displayName,
+                onChangeText: (v: string) => setAuthLocal({ displayName: v }),
+                placeholder: 'Full name',
+                placeholderTextColor: subColor,
+                style: inputStyle,
+              }),
+              Text({ style: labelStyle }, 'Username'),
+              TextInput({
+                testId: 'auth_handle_input',
+                value: authLocal.handle,
+                onChangeText: (v: string) => setAuthLocal({ handle: v }),
+                placeholder: 'Username',
+                placeholderTextColor: subColor,
+                autoCapitalize: 'none',
+                style: inputStyle,
+              }),
+              Text({ style: labelStyle }, 'City'),
+              TextInput({
+                testId: 'auth_city_input',
+                value: authLocal.city,
+                onChangeText: (v: string) => setAuthLocal({ city: v }),
+                placeholder: 'City',
+                placeholderTextColor: subColor,
+                style: inputStyle,
+              })
+            )
+          : step === 2
+            ? View(
+                { testId: 'auth_register_step_2' },
+                Text({ style: labelStyle }, 'Password'),
+                TextInput({
+                  testId: 'auth_password_input',
+                  value: authLocal.password,
+                  onChangeText: (v: string) => setAuthLocal({ password: v }),
+                  placeholder: 'Password',
+                  placeholderTextColor: subColor,
+                  secureTextEntry: true,
+                  style: inputStyle,
+                }),
+                Text({ style: labelStyle }, 'Email'),
+                TextInput({
+                  testId: 'auth_campus_input',
+                  value: authLocal.campusEmail,
+                  onChangeText: (v: string) => setAuthLocal({ campusEmail: v }),
+                  placeholder: 'Email',
+                  placeholderTextColor: subColor,
+                  autoCapitalize: 'none',
+                  keyboardType: 'email-address',
+                  style: inputStyle,
+                }),
+                Text({ style: labelStyle }, 'Short bio'),
+                TextInput({
+                  testId: 'auth_bio_input',
+                  value: authLocal.bio,
+                  onChangeText: (v: string) => setAuthLocal({ bio: v }),
+                  placeholder: 'Short bio',
+                  placeholderTextColor: subColor,
+                  style: inputStyle,
+                })
+              )
+            : View(
+                { testId: 'auth_register_step_3' },
+                View(
+                  {
+                    style: {
+                      backgroundColor: isNight ? '#171C2A' : '#F8FAFC',
+                      borderRadius: 14,
+                      borderWidth: 1,
+                      borderColor: bdrColor,
+                      padding: 14,
+                      marginBottom: 14,
+                    },
+                  },
+                  Text(
+                    { style: { fontSize: 15, fontWeight: '800', color: txtColor } },
+                    authLocal.displayName.trim() || 'New Member'
+                  ),
+                  Text(
+                    { style: { fontSize: 13, fontWeight: '600', color: '#EC297B', marginTop: 2 } },
+                    `@${authLocal.handle.trim().replace(/^@/, '')}`
+                  ),
+                  Text(
+                    { style: { fontSize: 12.5, color: subColor, marginTop: 4 } },
+                    authLocal.city.trim() || 'City not set'
+                  )
+                ),
+                TouchableOpacity(
+                  {
+                    testId: 'auth_over18_checkbox',
+                    onPress: () => setAuthLocal({ over18Confirmed: !authLocal.over18Confirmed }),
+                    style: {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      marginVertical: 6,
+                    },
+                  },
+                  View(
+                    {
+                      style: {
+                        width: 20,
+                        height: 20,
+                        borderRadius: 6,
+                        borderWidth: 1.5,
+                        borderColor: authLocal.over18Confirmed ? '#EC297B' : bdrColor,
+                        backgroundColor: authLocal.over18Confirmed ? '#EC297B' : 'transparent',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      },
+                    },
+                    authLocal.over18Confirmed
+                      ? Icon({ name: IC.CHECK, size: 14, color: '#FFFFFF' })
+                      : null
+                  ),
+                  Text(
+                    {
+                      testId: 'auth_over18_label',
+                      style: { fontSize: 13, color: txtColor, fontWeight: '500' },
+                    },
+                    'I confirm I am 18 years or older'
+                  )
+                )
+              ),
+      // Navigation & Submit Buttons
+      isRegister && step < 3
+        ? View(
+            { style: { flexDirection: 'row', gap: 10, marginTop: 10 } },
+            step > 1
+              ? TouchableOpacity(
+                  {
+                    testId: 'auth_step_back_btn',
+                    onPress: () =>
+                      setAuthLocal({
+                        registerStep: (step - 1) as 1 | 2,
+                        errorMessage: null,
+                      }),
+                    style: {
+                      flex: 1,
+                      height: 44,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: bdrColor,
+                      backgroundColor: inputBg,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    },
+                  },
+                  Text({ style: { color: txtColor, fontSize: 14, fontWeight: '700' } }, 'Back')
+                )
+              : null,
+            TouchableOpacity(
               {
+                testId: 'auth_step_next_btn',
+                onPress: () => {
+                  if (step === 1) {
+                    if (!authLocal.displayName.trim()) {
+                      setAuthLocal({ errorMessage: 'Please enter your full name.' });
+                      return;
+                    }
+                    const cleanHandle = authLocal.handle.trim();
+                    if (!cleanHandle || cleanHandle.includes('@')) {
+                      setAuthLocal({ errorMessage: 'Please enter a valid username without @.' });
+                      return;
+                    }
+                    setAuthLocal({ registerStep: 2, errorMessage: null });
+                  } else if (step === 2) {
+                    if (authLocal.password.length < 6) {
+                      setAuthLocal({ errorMessage: 'Password must be at least 6 characters.' });
+                      return;
+                    }
+                    setAuthLocal({ registerStep: 3, errorMessage: null });
+                  }
+                },
                 style: {
-                  width: 20,
-                  height: 20,
-                  borderRadius: 6,
-                  borderWidth: 1.5,
-                  borderColor: authLocal.over18Confirmed ? '#EC297B' : bdrColor,
-                  backgroundColor: authLocal.over18Confirmed ? '#EC297B' : 'transparent',
+                  flex: 2,
+                  height: 44,
+                  borderRadius: 999,
+                  backgroundColor: '#EC297B',
                   alignItems: 'center',
                   justifyContent: 'center',
                 },
               },
-              authLocal.over18Confirmed
-                ? Icon({ name: IC.CHECK, size: 14, color: '#FFFFFF' })
-                : null
-            ),
-            Text(
-              {
-                testId: 'auth_over18_label',
-                style: { fontSize: 13, color: txtColor, fontWeight: '500' },
-              },
-              'I confirm I am 18 years or older'
+              Text({ style: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' } }, 'Next')
             )
           )
-        : null,
-      // Submit Button
-      TouchableOpacity(
-        {
-          testId: 'auth_submit_btn',
-          onPress: async () => {
-            if (authLocal.isSubmitting) return;
-            setAuthLocal({ isSubmitting: true, errorMessage: null });
-            try {
-              if (isRegister) {
-                await actions.register({
-                  displayName: authLocal.displayName,
-                  handle: authLocal.handle,
-                  password: authLocal.password,
-                  city: authLocal.city,
-                  campusEmail: authLocal.campusEmail,
-                  bio: authLocal.bio,
-                  over18Confirmed: authLocal.over18Confirmed,
-                });
-              } else {
-                await actions.login(authLocal.handle, authLocal.password);
-              }
-            } catch (err: unknown) {
-              const msg = err instanceof Error ? err.message : String(err);
-              setAuthLocal({ errorMessage: msg });
-            } finally {
-              setAuthLocal({ isSubmitting: false });
-            }
-          },
-          style: {
-            height: 44,
-            borderRadius: 999,
-            backgroundColor: '#EC297B',
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginTop: 14,
-          },
-        },
-        Text(
-          {
-            testId: 'auth_submit_btn_text',
-            style: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-          },
-          authLocal.isSubmitting
-            ? 'Please wait...'
-            : isRegister
-              ? 'Join Flare'
-              : 'Sign In'
-        )
-      ),
+        : View(
+            { style: { flexDirection: 'row', gap: 10, marginTop: 10 } },
+            isRegister && step === 3
+              ? TouchableOpacity(
+                  {
+                    testId: 'auth_step_back_btn',
+                    onPress: () => setAuthLocal({ registerStep: 2, errorMessage: null }),
+                    style: {
+                      flex: 1,
+                      height: 44,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: bdrColor,
+                      backgroundColor: inputBg,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    },
+                  },
+                  Text({ style: { color: txtColor, fontSize: 14, fontWeight: '700' } }, 'Back')
+                )
+              : null,
+            TouchableOpacity(
+              {
+                testId: 'auth_submit_btn',
+                onPress: async () => {
+                  if (authLocal.isSubmitting) return;
+                  setAuthLocal({ isSubmitting: true, errorMessage: null });
+                  try {
+                    if (isRegister) {
+                      await actions.register({
+                        displayName: authLocal.displayName,
+                        handle: authLocal.handle,
+                        password: authLocal.password,
+                        city: authLocal.city,
+                        campusEmail: authLocal.campusEmail,
+                        bio: authLocal.bio,
+                        over18Confirmed: authLocal.over18Confirmed,
+                      });
+                    } else {
+                      await actions.login(authLocal.handle, authLocal.password);
+                    }
+                  } catch (err: unknown) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    setAuthLocal({ errorMessage: msg });
+                  } finally {
+                    setAuthLocal({ isSubmitting: false });
+                  }
+                },
+                style: {
+                  flex: 2,
+                  height: 44,
+                  borderRadius: 999,
+                  backgroundColor: '#EC297B',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                },
+              },
+              Text(
+                {
+                  testId: 'auth_submit_btn_text',
+                  style: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+                },
+                authLocal.isSubmitting
+                  ? 'Please wait...'
+                  : isRegister
+                    ? 'Create Account'
+                    : 'Sign In'
+              )
+            )
+          ),
       View(
         {
           style: {

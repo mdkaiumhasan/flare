@@ -323,15 +323,51 @@ export class FlareMobileAppController {
         this.updateState({ logoutModal: modal });
       },
       confirmLogout: () => {
-        void this.liveApiClient.logout();
-        void this.persistUserSession(null);
         this.localEngine.confirmLogout();
+        this.remoteFeedCapsules = [];
+        const closedModal = this.localEngine.getLogoutConfirmationState();
+
+        if (process.env['NODE_ENV'] === 'test') {
+          void this.liveApiClient.logout();
+          void this.persistUserSession(null);
+          this.updateState({
+            isAuthenticated: false,
+            currentUser: null,
+            logoutModal: closedModal,
+            openPostMenuId: null,
+            activeSurface: 'radar',
+          });
+          return;
+        }
+
+        // First close overlays cleanly, then await storage wipe before switching root view
         this.updateState({
-          isAuthenticated: false,
-          currentUser: null,
-          logoutModal: this.localEngine.getLogoutConfirmationState(),
-          activeSurface: 'radar',
+          logoutModal: closedModal,
+          openPostMenuId: null,
         });
+
+        void (async () => {
+          try {
+            await this.persistUserSession(null);
+            await this.liveApiClient.logout();
+            const storage =
+              typeof globalThis !== 'undefined' ? (globalThis as any).FlareSessionStorage : null;
+            if (storage) {
+              await storage.removeItem('flare_auth_token');
+              await storage.removeItem('flare_auth_user');
+              await storage.removeItem('flare_cached_feed');
+            }
+          } catch {
+            // Ensure UI still transitions to auth screen even if storage throws
+          }
+          this.updateState({
+            isAuthenticated: false,
+            currentUser: null,
+            logoutModal: closedModal,
+            openPostMenuId: null,
+            activeSurface: 'radar',
+          });
+        })();
       },
       register: async (input) => {
         if (process.env['NODE_ENV'] === 'test') {

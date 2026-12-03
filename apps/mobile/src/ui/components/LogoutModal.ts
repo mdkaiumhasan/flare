@@ -7,7 +7,7 @@
  * - Safe "Cancel" and destructive "Log Out" action buttons
  */
 
-import { View, Text, TouchableOpacity, Modal, Icon } from '../elements.js';
+import { View, Text, TouchableOpacity, Icon } from '../elements.js';
 import { IC } from '../icons.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
@@ -21,12 +21,18 @@ export function renderMobileLogoutModal(state: MobileAppState, actions: MobileAp
   const txtColor = isNight ? '#F8FAFC' : '#0F172A';
   const subColor = isNight ? '#94A3B8' : '#64748B';
 
-  return Modal(
+  return View(
     {
       testId: 'logout_modal',
-      transparent: true,
-      animationType: 'fade',
-      visible: true,
+      style: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 9999,
+        elevation: 24,
+      },
     },
     View(
       {
