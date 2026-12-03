@@ -392,6 +392,86 @@ export function renderMobileAuthScreen(
               ? 'Join Flare'
               : 'Sign In'
         )
+      ),
+      View(
+        {
+          style: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            marginTop: 16,
+            marginBottom: 12,
+          },
+        },
+        View({ style: { flex: 1, height: 1, backgroundColor: bdrColor } }),
+        Text({ style: { fontSize: 12, color: subColor, fontWeight: '600' } }, 'or continue with'),
+        View({ style: { flex: 1, height: 1, backgroundColor: bdrColor } })
+      ),
+      View(
+        { style: { flexDirection: 'row', gap: 10 } },
+        TouchableOpacity(
+          {
+            testId: 'auth_google_btn',
+            onPress: () => {
+              setAuthLocal({
+                errorMessage: 'Google Sign-In is ready via Firebase. Use your verified email or Google account on web/mobile.',
+              });
+            },
+            style: {
+              flex: 1,
+              height: 42,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: bdrColor,
+              backgroundColor: inputBg,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text({ style: { fontSize: 13, fontWeight: '700', color: txtColor } }, 'Google')
+        ),
+        TouchableOpacity(
+          {
+            testId: 'auth_apple_btn',
+            onPress: () => {
+              setAuthLocal({
+                errorMessage: 'Apple Sign-In is coming soon. Please continue with Google or Email.',
+              });
+            },
+            style: {
+              flex: 1,
+              height: 42,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: bdrColor,
+              backgroundColor: inputBg,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text({ style: { fontSize: 13, fontWeight: '700', color: txtColor } }, 'Apple')
+        ),
+        TouchableOpacity(
+          {
+            testId: 'auth_facebook_btn',
+            onPress: () => {
+              setAuthLocal({
+                errorMessage: 'Facebook Login is coming soon. Please continue with Google or Email.',
+              });
+            },
+            style: {
+              flex: 1,
+              height: 42,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: bdrColor,
+              backgroundColor: inputBg,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text({ style: { fontSize: 13, fontWeight: '700', color: txtColor } }, 'Facebook')
+        )
       )
     )
   );

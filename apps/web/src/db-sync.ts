@@ -16,6 +16,7 @@ import {
 } from 'node:crypto';
 import { Pool } from 'pg';
 import { sendFcmPushToToken } from './fcm-push.js';
+import { isDisposableEmail, verifyFirebaseIdToken } from './firebase-auth.js';
 import {
   latLngToHexCell,
   hexKRing,
@@ -687,6 +688,74 @@ export class WebPostgresPersistence {
 
   public isReady(): boolean {
     return this.isConnected && this.pool !== null;
+  }
+
+  public async authenticateWithFirebase(idToken: string): Promise<{
+    token: string;
+    session: AuthenticatedSessionRecord;
+  }> {
+    if (!this.pool) throw new Error('Database not connected.');
+    const verified = await verifyFirebaseIdToken(idToken);
+    if (!verified.ok) {
+      throw new Error(verified.error);
+    }
+    const fbUser = verified.user;
+    if (isDisposableEmail(fbUser.email)) {
+      throw new Error('Temporary or disposable email addresses are not allowed.');
+    }
+    if (!fbUser.emailVerified) {
+      throw new Error('Please verify your email address before signing in. Check your inbox for the verification link.');
+    }
+
+    const emailHash = createHash('sha256').update(fbUser.email).digest('hex');
+    const existing = await this.pool.query<{ user_id: string }>(
+      `SELECT u.user_id FROM core.users u
+       LEFT JOIN core.web_accounts wa ON wa.user_id = u.user_id
+       WHERE u.email_hash = $1 OR LOWER(wa.handle) = $2
+       LIMIT 1`,
+      [emailHash, fbUser.email.split('@')[0]?.replace(/[^a-z0-9_]/g, '') ?? ''],
+    );
+
+    let userId = existing.rows[0]?.user_id;
+    if (!userId) {
+      userId = randomUUID();
+      const baseHandle = (fbUser.email.split('@')[0] ?? 'flare')
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '')
+        .slice(0, 18) || 'flare';
+      const uniqueHandle = `${baseHandle}_${randomBytes(2).toString('hex')}`;
+      const salt = randomBytes(16).toString('hex');
+      const pwHash = scryptSync(randomBytes(24).toString('hex'), salt, 64).toString('hex');
+      const ageHash = createHash('sha256').update(`${userId}:adult`).digest('hex');
+
+      await this.pool.query(
+        `INSERT INTO core.users (user_id, email_hash, age_attestation_hash, is_verified_adult, trust_aura)
+         VALUES ($1, $2, $3, TRUE, 85)`,
+        [userId, emailHash, ageHash],
+      );
+      await this.pool.query(
+        `INSERT INTO core.web_accounts (user_id, handle, display_name, password_hash, password_salt, city_label)
+         VALUES ($1, $2, $3, $4, $5, 'Dhaka')`,
+        [userId, uniqueHandle, fbUser.displayName.slice(0, 40), pwHash, salt],
+      );
+      await this.pool.query(
+        `INSERT INTO core.user_profiles (user_id, avatar_data_url, bio_status)
+         VALUES ($1, $2, 'Available nearby')
+         ON CONFLICT (user_id) DO NOTHING`,
+        [userId, fbUser.photoUrl],
+      );
+    }
+
+    const token = `flr_${randomBytes(20).toString('hex')}`;
+    await this.pool.query(
+      `INSERT INTO core.web_sessions (token, user_id, theme, active_surface, expires_at)
+       VALUES ($1, $2, 'light', 'radar', NOW() + INTERVAL '30 days')`,
+      [token, userId],
+    );
+
+    const session = await this.getSession(token);
+    if (!session) throw new Error('Failed to create Flare session.');
+    return { token, session };
   }
 
   public async registerPushToken(

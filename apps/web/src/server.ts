@@ -4030,6 +4030,17 @@ export function createFlareWebServer(
         return sendJson(res, 200, { token, user: { userId: u.userId, handle: u.handle, displayName: u.displayName, avatarDataUrl: u.profile.avatarDataUrl, bioStatus: u.bioStatus, cityLabel: u.cityLabel, isVerifiedAdult: true, campusDomain: u.campusDomain, trustAura: 85, token, tier: 'FREE' } });
       }
 
+      if (req.method === 'POST' && url === '/api/auth/firebase') {
+        const body = await readJsonBody(req);
+        if (!usePg) return sendJson(res, 503, { error: 'PostgreSQL required for Firebase Auth.' });
+        try {
+          const out = await db.authenticateWithFirebase(String(body['idToken'] ?? ''));
+          return sendJson(res, 200, { token: out.token, user: out.session.user });
+        } catch (err) {
+          return sendJson(res, 400, { error: err instanceof Error ? err.message : 'Firebase authentication failed.' });
+        }
+      }
+
       if (req.method === 'POST' && url === '/api/auth/logout') {
         if (rawToken) { if (usePg) await db.logoutSession(rawToken); else mem.sessions.delete(rawToken); }
         return sendJson(res, 200, { loggedOut: true });
