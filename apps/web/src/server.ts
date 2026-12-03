@@ -4186,6 +4186,17 @@ export function createFlareWebServer(
             await db.editFlarePost(sess, String(body['capsuleId'] ?? ''), String(body['topicText'] ?? body['text'] ?? '')),
           );
         }
+        if (url === '/api/push/register') {
+          return sendJson(
+            res,
+            200,
+            await db.registerPushToken(
+              { userId: sess.user.userId },
+              String(body['token'] ?? ''),
+              String(body['platform'] ?? 'android'),
+            ),
+          );
+        }
         if (url === '/api/flare/delete') {
           return sendJson(res, 200, await db.deleteFlarePost(sess, String(body['capsuleId'] ?? '')));
         }

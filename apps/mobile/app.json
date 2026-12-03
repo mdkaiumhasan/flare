@@ -30,6 +30,13 @@
         {
           "microphonePermission": "Flare uses your microphone to record 15-second voice notes and join live audio pods."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/logo.png",
+          "color": "#EC297B"
+        }
       ]
     ],
     "ios": {
@@ -64,6 +71,7 @@
     },
     "android": {
       "package": "app.flare.sovereign",
+      "googleServicesFile": "./google-services.json",
       "versionCode": 1,
       "edgeToEdgeEnabled": true,
       "softwareKeyboardLayoutMode": "resize",

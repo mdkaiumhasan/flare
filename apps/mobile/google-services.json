@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "912832573753",
+    "project_id": "flareanalyticss",
+    "storage_bucket": "flareanalyticss.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:912832573753:android:c675b288a220c38b6338e8",
+        "android_client_info": {
+          "package_name": "app.flare.sovereign"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB6_5i6xneGZ-tTOHIdYV1WThrkvm_TAI4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

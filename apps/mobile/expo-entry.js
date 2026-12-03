@@ -652,11 +652,70 @@ class FlareErrorBoundary extends Component {
 function FlareAppContent() {
   const [, setTick] = useState(0);
   const controller = getSharedFlareAppController();
+  const registeredPushUserRef = React.useRef(null);
 
   useEffect(() => {
     void controller.restoreSession();
+    try {
+      const Notifications = require('expo-notifications');
+      Notifications.setNotificationHandler({
+        handleNotification: async () => ({
+          shouldShowAlert: true,
+          shouldPlaySound: true,
+          shouldSetBadge: true,
+        }),
+      });
+    } catch {
+      // expo-notifications unavailable in test/web context
+    }
     return controller.subscribe(() => {
       setTick((t) => t + 1);
+      try {
+        const st = controller.getState?.();
+        const authToken = st?.session?.token || st?.authToken || null;
+        const userId = st?.session?.userId || st?.currentUser?.userId || null;
+        if (authToken && userId && registeredPushUserRef.current !== userId) {
+          registeredPushUserRef.current = userId;
+          void (async () => {
+            try {
+              const Notifications = require('expo-notifications');
+              if (ReactNative.Platform.OS === 'android') {
+                await Notifications.setNotificationChannelAsync('default', {
+                  name: 'Flare Alerts',
+                  importance: Notifications.AndroidImportance.MAX,
+                  vibrationPattern: [0, 250, 250, 250],
+                  lightColor: '#EC297B',
+                });
+              }
+              const { status: existingStatus } = await Notifications.getPermissionsAsync();
+              let finalStatus = existingStatus;
+              if (existingStatus !== 'granted') {
+                const { status } = await Notifications.requestPermissionsAsync();
+                finalStatus = status;
+              }
+              if (finalStatus !== 'granted') return;
+              const deviceToken = await Notifications.getDevicePushTokenAsync();
+              if (!deviceToken?.data) return;
+              const apiBase = st?.apiBaseUrl || 'https://kaium2005-aveline-backend.hf.space';
+              await fetch(`${apiBase}/api/push/register`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${authToken}`,
+                },
+                body: JSON.stringify({
+                  token: String(deviceToken.data),
+                  platform: ReactNative.Platform.OS,
+                }),
+              });
+            } catch {
+              // Non-blocking push registration
+            }
+          })();
+        }
+      } catch {
+        // ignore
+      }
     });
   }, [controller]);
 

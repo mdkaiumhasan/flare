@@ -15,6 +15,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { Pool } from 'pg';
+import { sendFcmPushToToken } from './fcm-push.js';
 import {
   latLngToHexCell,
   hexKRing,
@@ -667,6 +668,14 @@ export class WebPostgresPersistence {
         );
         CREATE INDEX IF NOT EXISTS idx_content_reports_reporter
           ON core.content_reports (reporter_user_id, created_at DESC);
+        CREATE TABLE IF NOT EXISTS core.user_push_tokens (
+          token      TEXT PRIMARY KEY,
+          user_id    UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          platform   TEXT NOT NULL DEFAULT 'android',
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_push_tokens_user
+          ON core.user_push_tokens (user_id);
       `);
       this.isConnected = true;
       return true;
@@ -678,6 +687,44 @@ export class WebPostgresPersistence {
 
   public isReady(): boolean {
     return this.isConnected && this.pool !== null;
+  }
+
+  public async registerPushToken(
+    session: { userId: string },
+    token: string,
+    platform: string = 'android',
+  ): Promise<{ ok: boolean }> {
+    if (!this.pool) return { ok: false };
+    const cleanToken = token.trim();
+    if (!cleanToken) return { ok: false };
+    await this.pool.query(
+      `INSERT INTO core.user_push_tokens (token, user_id, platform, updated_at)
+       VALUES ($1, $2, $3, NOW())
+       ON CONFLICT (token) DO UPDATE SET user_id = $2, platform = $3, updated_at = NOW()`,
+      [cleanToken, session.userId, platform.slice(0, 24)],
+    );
+    return { ok: true };
+  }
+
+  public async sendPushToUser(
+    userId: string,
+    payload: { title: string; body: string; data?: Record<string, string> },
+  ): Promise<void> {
+    if (!this.pool) return;
+    try {
+      const res = await this.pool.query<{ token: string }>(
+        `SELECT token FROM core.user_push_tokens WHERE user_id = $1`,
+        [userId],
+      );
+      for (const row of res.rows) {
+        const result = await sendFcmPushToToken(row.token, payload);
+        if (result.invalidToken) {
+          await this.pool.query(`DELETE FROM core.user_push_tokens WHERE token = $1`, [row.token]);
+        }
+      }
+    } catch {
+      // Non-blocking push delivery
+    }
   }
 
   public async close(): Promise<void> {
@@ -3028,6 +3075,15 @@ export class WebPostgresPersistence {
         input.auraDelta ?? null,
       ],
     );
+    void this.sendPushToUser(input.recipientUserId, {
+      title: input.title,
+      body: input.body,
+      data: {
+        surface: input.targetSurface,
+        capsuleId: input.targetCapsuleId ?? '',
+        podId: input.targetPodId ?? '',
+      },
+    });
     this.invalidateCaches();
   }
 
