@@ -616,7 +616,7 @@ export function renderWebDashboardHtml(
       setInterval(verifyIntegrity, 5000);
 
       let state = window.__FLARE_INITIAL_STATE__;
-      let authTab = 'register', regStep = 1, regFbToken = '', regEmailVerified = false, regVerifying = false, regSending = false, regInfoMsg = '', showPw = false, authToken = '';
+      let authTab = 'login', regStep = 1, regFbToken = '', regEmailVerified = false, regVerifying = false, regSending = false, regInfoMsg = '', showPw = false, authToken = '';
       const FB_KEY = 'AIzaSyB6_5i6xneGZ-tTOHIdYV1WThrkvm_TAI4';
       const FB_BASE = 'https://identitytoolkit.googleapis.com/v1';
       const BAD_DOMAINS = new Set(['10minutemail.com','10minutemail.net','dispostable.com','fakeinbox.com','getnada.com','guerrillamail.com','maildrop.cc','mailinator.com','mintemail.com','mohmal.com','sharklasers.com','temp-mail.org','tempail.com','tempmail.com','tempmail.net','throwawaymail.com','trashmail.com','yopmail.com']);
