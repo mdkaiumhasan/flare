@@ -22,6 +22,12 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
   const subColor = isNight ? '#94A3B8' : '#64748B';
   const user = state.currentUser;
 
+  const vw =
+    typeof globalThis !== 'undefined' && typeof (globalThis as any).FlareViewportWidth === 'number'
+      ? Number((globalThis as any).FlareViewportWidth)
+      : 412;
+  const isSlimPhone = vw < 400;
+
   const modes = [
     { id: 'LIVE_KEYSTROKE' as const, label: 'Text', icon: IC.TEXT },
     { id: 'VOICE_WAVEFORM' as const, label: 'Voice', icon: IC.MIC },
@@ -114,11 +120,11 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
           gap: 6,
         },
       },
-      // Modality Buttons
+      // Modality Buttons (Responsive: Icon + Text on normal/wide phones, clean Icon pills on slim phones)
       View(
         {
           testId: 'composer_mode_pills',
-          style: { flexDirection: 'row', gap: 4 },
+          style: { flexDirection: 'row', gap: isSlimPhone ? 6 : 5, flexShrink: 1 },
         },
         ...modes.map((m) => {
           const isActive = state.composerModality === m.id;
@@ -144,8 +150,9 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
                 }
               },
               style: {
-                height: 28,
-                paddingHorizontal: 10,
+                height: 30,
+                minWidth: isSlimPhone ? 36 : undefined,
+                paddingHorizontal: isSlimPhone ? 9 : 10,
                 borderRadius: 999,
                 backgroundColor: isActive ? '#EC297B' : (isNight ? '#1B2132' : '#F4F5FA'),
                 borderWidth: 1,
@@ -153,29 +160,31 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
                 alignItems: 'center',
                 justifyContent: 'center',
                 flexDirection: 'row',
-                gap: 4,
+                gap: isSlimPhone ? 0 : 4,
               },
             },
             Icon({
               name: m.icon,
-              size: 14,
+              size: isSlimPhone ? 16 : 14,
               color: isActive ? '#FFFFFF' : subColor,
             }),
-            Text(
-              {
-                testId: `composer_mode_${m.label.toLowerCase()}_text`,
-                style: {
-                  fontSize: 11.5,
-                  fontWeight: isActive ? '700' : '600',
-                  color: isActive ? '#FFFFFF' : subColor,
-                },
-              },
-              m.label
-            )
+            !isSlimPhone
+              ? Text(
+                  {
+                    testId: `composer_mode_${m.label.toLowerCase()}_text`,
+                    style: {
+                      fontSize: 11.5,
+                      fontWeight: isActive ? '700' : '600',
+                      color: isActive ? '#FFFFFF' : subColor,
+                    },
+                  },
+                  m.label
+                )
+              : null
           );
         })
       ),
-      // Submit Post Button
+      // Submit Post Button (Never overflows or crops)
       TouchableOpacity(
         {
           testId: 'composer_post_btn',
@@ -186,8 +195,9 @@ export function renderMobileComposer(state: MobileAppState, actions: MobileAppAc
           },
           disabled: !hasContent || state.isSubmittingPost,
           style: {
-            height: 28,
+            height: 30,
             paddingHorizontal: 14,
+            flexShrink: 0,
             borderRadius: 999,
             backgroundColor: hasContent ? '#EC297B' : (isNight ? '#262F44' : '#CBD5E1'),
             alignItems: 'center',

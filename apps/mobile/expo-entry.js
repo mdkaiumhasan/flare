@@ -406,6 +406,16 @@ function FlareWaveDots({ color = '#FFFFFF', size = 5, style }) {
 }
 globalThis.FlareWaveDots = FlareWaveDots;
 
+// Responsive viewport width tracker for slim vs normal/wide phones
+globalThis.FlareViewportWidth = ReactNative.Dimensions.get('window').width || 390;
+try {
+  ReactNative.Dimensions.addEventListener('change', ({ window }) => {
+    if (window && typeof window.width === 'number') {
+      globalThis.FlareViewportWidth = window.width;
+    }
+  });
+} catch {}
+
 // Persistent session storage using Expo FileSystem (survives app kill/restart)
 globalThis.FlareSessionStorage = {
   _cache: {},

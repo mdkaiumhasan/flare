@@ -575,7 +575,11 @@ export function renderWebDashboardHtml(
       .talks-composer-bar { gap: 5px; }
       .talks-icon-btn { width: 35px; height: 35px; }
     }
-  </style>
+    @media (max-width: 440px) {
+    .composer-modes .btn span { display: none; }
+    .composer-modes .btn { padding: 0 10px; min-width: 36px; }
+  }
+</style>
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"><div class="blob-tl"></div><div class="blob-br"></div></div>
@@ -4162,6 +4166,10 @@ export function createFlareWebServer(
   .btn { display:inline-flex; align-items:center; justify-content:center; gap:10px; width:100%; height:48px; border-radius:14px; border:none; background:#FFFFFF; color:#0F172A; font-size:15px; font-weight:700; cursor:pointer; text-decoration:none; }
   .btn-pink { background:#EC297B; color:#FFFFFF; }
   .err { display:none; margin-top:16px; padding:12px 14px; border-radius:12px; background:rgba(225,29,72,0.14); border:1px solid rgba(244,63,94,0.35); border-left:4px solid #E11D48; color:#FDA4AF; font-size:12.5px; text-align:left; line-height:1.45; }
+  @media (max-width: 440px) {
+    .composer-modes .btn span { display: none; }
+    .composer-modes .btn { padding: 0 10px; min-width: 36px; }
+  }
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
