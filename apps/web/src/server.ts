@@ -4122,7 +4122,12 @@ export function createFlareWebServer(
         const body = await readJsonBody(req);
         if (!usePg) return sendJson(res, 503, { error: 'PostgreSQL required for Firebase Auth.' });
         try {
-          const out = await db.authenticateWithFirebase(String(body['idToken'] ?? ''));
+          const out = await db.authenticateWithFirebase(String(body['idToken'] ?? ''), {
+            displayName: typeof body['displayName'] === 'string' ? body['displayName'] : undefined,
+            handle: typeof body['handle'] === 'string' ? body['handle'] : undefined,
+            city: typeof body['city'] === 'string' ? body['city'] : undefined,
+            bio: typeof body['bio'] === 'string' ? body['bio'] : undefined,
+          });
           return sendJson(res, 200, { token: out.token, user: out.session.user });
         } catch (err) {
           return sendJson(res, 400, { error: err instanceof Error ? err.message : 'Firebase authentication failed.' });

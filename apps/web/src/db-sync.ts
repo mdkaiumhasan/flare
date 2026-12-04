@@ -677,6 +677,7 @@ export class WebPostgresPersistence {
         );
         CREATE INDEX IF NOT EXISTS idx_user_push_tokens_user
           ON core.user_push_tokens (user_id);
+        ALTER TABLE core.web_accounts ADD COLUMN IF NOT EXISTS email TEXT;
       `);
       this.isConnected = true;
       return true;
@@ -690,7 +691,10 @@ export class WebPostgresPersistence {
     return this.isConnected && this.pool !== null;
   }
 
-  public async authenticateWithFirebase(idToken: string): Promise<{
+  public async authenticateWithFirebase(
+    idToken: string,
+    profileHint?: { displayName?: string; handle?: string; city?: string; bio?: string },
+  ): Promise<{
     token: string;
     session: AuthenticatedSessionRecord;
   }> {
@@ -707,50 +711,64 @@ export class WebPostgresPersistence {
       throw new Error('Please verify your email address before signing in. Check your inbox for the verification link.');
     }
 
-    const emailHash = createHash('sha256').update(fbUser.email).digest('hex');
+    const cleanEmail = fbUser.email.trim().toLowerCase();
+    const preferredHandle = (profileHint?.handle ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/^@/, '')
+      .replace(/[^a-z0-9_]/g, '')
+      .slice(0, 22);
     const existing = await this.pool.query<{ user_id: string }>(
-      `SELECT u.user_id FROM core.users u
-       LEFT JOIN core.web_accounts wa ON wa.user_id = u.user_id
-       WHERE u.email_hash = $1 OR LOWER(wa.handle) = $2
+      `SELECT wa.user_id FROM core.web_accounts wa
+       WHERE LOWER(wa.email) = $1
        LIMIT 1`,
-      [emailHash, fbUser.email.split('@')[0]?.replace(/[^a-z0-9_]/g, '') ?? ''],
+      [cleanEmail],
     );
 
     let userId = existing.rows[0]?.user_id;
     if (!userId) {
       userId = randomUUID();
-      const baseHandle = (fbUser.email.split('@')[0] ?? 'flare')
-        .toLowerCase()
-        .replace(/[^a-z0-9_]/g, '')
-        .slice(0, 18) || 'flare';
-      const uniqueHandle = `${baseHandle}_${randomBytes(2).toString('hex')}`;
+      const baseHandle = preferredHandle
+        || (cleanEmail.split('@')[0] ?? 'flare').replace(/[^a-z0-9_]/g, '').slice(0, 18)
+        || 'flare';
+      const handleTaken = await this.pool.query<{ handle: string }>(
+        `SELECT handle FROM core.web_accounts WHERE LOWER(handle) = $1 LIMIT 1`,
+        [baseHandle],
+      );
+      const uniqueHandle = handleTaken.rows.length > 0
+        ? `${baseHandle.slice(0, 16)}_${randomBytes(2).toString('hex')}`
+        : baseHandle;
+      const displayName = (profileHint?.displayName?.trim() || fbUser.displayName || uniqueHandle).slice(0, 48);
+      const cityLabel = (profileHint?.city?.trim() || 'Dhaka').slice(0, 64);
+      const bioStatus = (profileHint?.bio?.trim() || 'Available nearby').slice(0, 160);
       const salt = randomBytes(16).toString('hex');
       const pwHash = scryptSync(randomBytes(24).toString('hex'), salt, 64).toString('hex');
       const ageHash = createHash('sha256').update(`${userId}:adult`).digest('hex');
 
       await this.pool.query(
-        `INSERT INTO core.users (user_id, email_hash, age_attestation_hash, is_verified_adult, trust_aura)
-         VALUES ($1, $2, $3, TRUE, 85)`,
-        [userId, emailHash, ageHash],
+        `INSERT INTO core.users (user_id, display_name, is_verified_adult, age_assurance_receipt_hash, trust_aura)
+         VALUES ($1, $2, TRUE, $3, 85.00)`,
+        [userId, displayName, ageHash],
       );
       await this.pool.query(
-        `INSERT INTO core.web_accounts (user_id, handle, display_name, password_hash, password_salt, city_label)
-         VALUES ($1, $2, $3, $4, $5, 'Dhaka')`,
-        [userId, uniqueHandle, fbUser.displayName.slice(0, 40), pwHash, salt],
+        `INSERT INTO core.web_accounts (handle, user_id, password_salt, password_hash, bio_status, city_label, email)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [uniqueHandle, userId, salt, pwHash, bioStatus, cityLabel, cleanEmail],
       );
       await this.pool.query(
-        `INSERT INTO core.user_profiles (user_id, avatar_data_url, bio_status)
-         VALUES ($1, $2, 'Available nearby')
+        `INSERT INTO core.user_profiles (user_id, avatar_data_url, bio)
+         VALUES ($1, $2, $3)
          ON CONFLICT (user_id) DO NOTHING`,
-        [userId, fbUser.photoUrl],
+        [userId, fbUser.photoUrl, bioStatus],
       );
     }
 
     const token = `flr_${randomBytes(20).toString('hex')}`;
+    const tokenSha = createHash('sha256').update(token).digest('hex');
     await this.pool.query(
-      `INSERT INTO core.web_sessions (token, user_id, theme, active_surface, expires_at)
-       VALUES ($1, $2, 'light', 'radar', NOW() + INTERVAL '30 days')`,
-      [token, userId],
+      `INSERT INTO core.web_sessions (token_sha256, user_id, active_surface, theme_mode)
+       VALUES ($1, $2, 'radar', 'light')`,
+      [tokenSha, userId],
     );
 
     const session = await this.resolveSession(token);

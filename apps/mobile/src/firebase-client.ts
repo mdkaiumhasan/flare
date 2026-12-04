@@ -117,6 +117,19 @@ export async function firebaseSignUpAndSendVerification(input: {
   return { idToken: signUpData.idToken, email };
 }
 
+export async function firebaseCheckEmailVerified(idToken: string): Promise<boolean> {
+  const res = await fetch(`${IDENTITY_BASE}/accounts:lookup?key=${FIREBASE_API_KEY}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken }),
+  });
+  if (!res.ok) return false;
+  const data = (await res.json()) as {
+    users?: Array<{ emailVerified?: boolean }>;
+  };
+  return Boolean(data.users?.[0]?.emailVerified);
+}
+
 export async function firebaseResendVerification(idToken: string): Promise<void> {
   const res = await fetch(`${IDENTITY_BASE}/accounts:sendOobCode?key=${FIREBASE_API_KEY}`, {
     method: 'POST',

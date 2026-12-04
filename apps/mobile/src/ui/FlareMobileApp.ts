@@ -437,8 +437,8 @@ export class FlareMobileAppController {
         });
         void this.refreshRemoteState();
       },
-      loginWithFirebase: async (idToken: string) => {
-        const res = await this.liveApiClient.loginWithFirebase(idToken);
+      loginWithFirebase: async (idToken: string, profileHint?) => {
+        const res = await this.liveApiClient.loginWithFirebase(idToken, profileHint);
         const user = normalizeRemoteUser(res.user as Record<string, unknown>);
         await this.persistUserSession(user);
         this.updateState({
