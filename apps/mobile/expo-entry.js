@@ -429,12 +429,29 @@ globalThis.FlareMediaBridge = {
       }
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions ? ImagePicker.MediaTypeOptions.Images : ['images'],
-        allowsEditing: false,
-        quality: options.quality || 0.75,
+        allowsEditing: true,
+        aspect: Array.isArray(options.aspect) ? options.aspect : [1, 1],
+        quality: typeof options.quality === 'number' ? Math.min(options.quality, 0.6) : 0.55,
         base64: true,
+        exif: false,
       });
       if (!result.canceled && result.assets && result.assets[0]) {
-        return 'data:image/jpeg;base64,' + result.assets[0].base64;
+        const asset = result.assets[0];
+        let b64 = asset.base64;
+        if (!b64 && asset.uri) {
+          try {
+            const FS = require('expo-file-system');
+            b64 = await FS.readAsStringAsync(asset.uri, { encoding: FS.EncodingType.Base64 });
+          } catch {}
+        }
+        if (!b64 || typeof b64 !== 'string') {
+          ReactNative.Alert.alert('Photo Error', 'Could not read the selected photo. Please try another image.');
+          return null;
+        }
+        const mime = asset.mimeType && asset.mimeType.startsWith('image/') && !asset.mimeType.includes('heic')
+          ? asset.mimeType
+          : 'image/jpeg';
+        return 'data:' + mime + ';base64,' + b64;
       }
       return null;
     } catch (e) {
@@ -672,12 +689,19 @@ function FlareAppContent() {
       setTick((t) => t + 1);
       try {
         const st = controller.getState?.();
-        const authToken = st?.session?.token || st?.authToken || null;
-        const userId = st?.session?.userId || st?.currentUser?.userId || null;
-        if (authToken && userId && registeredPushUserRef.current !== userId) {
+        const userId = st?.currentUser?.userId || null;
+        if (st?.isAuthenticated && userId && registeredPushUserRef.current !== userId) {
           registeredPushUserRef.current = userId;
           void (async () => {
             try {
+              const storage = globalThis.FlareSessionStorage;
+              const authToken = storage && typeof storage.getItem === 'function'
+                ? await storage.getItem('flare_auth_token')
+                : null;
+              if (!authToken) {
+                registeredPushUserRef.current = null;
+                return;
+              }
               const Notifications = require('expo-notifications');
               if (ReactNative.Platform.OS === 'android') {
                 await Notifications.setNotificationChannelAsync('default', {
@@ -696,7 +720,7 @@ function FlareAppContent() {
               if (finalStatus !== 'granted') return;
               const deviceToken = await Notifications.getDevicePushTokenAsync();
               if (!deviceToken?.data) return;
-              const apiBase = st?.apiBaseUrl || 'https://kaium2005-aveline-backend.hf.space';
+              const apiBase = 'https://kaium2005-aveline-backend.hf.space';
               await fetch(`${apiBase}/api/push/register`, {
                 method: 'POST',
                 headers: {
@@ -712,6 +736,8 @@ function FlareAppContent() {
               // Non-blocking push registration
             }
           })();
+        } else if (!st?.isAuthenticated) {
+          registeredPushUserRef.current = null;
         }
       } catch {
         // ignore

@@ -75,6 +75,7 @@ export function renderMobileProfileScreen(
         user?.profile?.coverPhotoDataUrl
           ? Image({
               source: { uri: user.profile.coverPhotoDataUrl },
+              resizeMode: 'cover',
               style: { width: '100%', height: '100%' },
             })
           : null,
@@ -141,6 +142,7 @@ export function renderMobileProfileScreen(
             user?.profile?.avatarDataUrl
               ? Image({
                   source: { uri: user.profile.avatarDataUrl },
+                  resizeMode: 'cover',
                   style: { width: '100%', height: '100%' },
                 })
               : Text(

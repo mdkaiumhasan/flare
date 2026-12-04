@@ -28,7 +28,7 @@
       [
         "expo-av",
         {
-          "microphonePermission": "Flare uses your microphone to record 15-second voice notes and join live audio pods."
+          "microphonePermission": "Flare uses your microphone to record 30-second voice notes and join live audio pods."
         }
       ],
       [
@@ -57,7 +57,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSSupportsLiveActivities": true,
         "NSCameraUsageDescription": "Flare uses your camera to capture live moments and update your profile photo.",
-        "NSMicrophoneUsageDescription": "Flare uses your microphone to record 15-second voice notes and join live audio pods.",
+        "NSMicrophoneUsageDescription": "Flare uses your microphone to record 30-second voice notes and join live audio pods.",
         "NSPhotoLibraryUsageDescription": "Flare accesses your chosen photo when sharing an image in Talks or updating your profile.",
         "NSLocationWhenInUseUsageDescription": "Flare uses coarse neighborhood cells to show live pods and safe partner venues nearby.",
         "NSFaceIDUsageDescription": "Flare uses Face ID to unlock your encrypted Constellation Memories.",

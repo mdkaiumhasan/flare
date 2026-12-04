@@ -1052,7 +1052,7 @@ export function renderWebDashboardHtml(
         if (composerMode === 'VOICE_WAVEFORM') {
           media = '<div class="soft-box" style="margin-top:10px;">' +
             '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-              '<div>' + (isRec ? '<span class="rec-dot"></span> <strong style="font-size:13px;color:var(--danger);">Recording ' + fmtTime(recSec) + ' / 0:15</strong>' : recAudioUrl ? '<span class="badge live">Voice ready (' + fmtTime(recAudioDur) + ')</span>' : '<span style="font-size:12.5px;color:var(--txt-sub);">15s microphone note</span>') + '</div>' +
+              '<div>' + (isRec ? '<span class="rec-dot"></span> <strong style="font-size:13px;color:var(--danger);">Recording ' + fmtTime(recSec) + ' / 0:30</strong>' : recAudioUrl ? '<span class="badge live">Voice ready (' + fmtTime(recAudioDur) + ')</span>' : '<span style="font-size:12.5px;color:var(--txt-sub);">30s microphone note</span>') + '</div>' +
               '<div style="display:flex;gap:6px;">' +
                 (!isRec ? '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.startVoice()">' + IC.mic + '<span>' + (recAudioUrl ? 'Redo' : 'Record') + '</span></button>' : '<button type="button" class="btn btn-danger btn-sm" onclick="window.flareApp.stopVoice()">Stop</button>') +
                 (recAudioUrl && !isRec ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.clearVoice()">Clear</button>' : '') +
@@ -1402,7 +1402,7 @@ export function renderWebDashboardHtml(
                   : '') +
                 (talkVoiceOpen
                   ? '<div class="soft-box" style="padding:8px 11px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-                      '<div>' + (talkIsRec ? '<span class="rec-dot"></span> <strong style="font-size:12.5px;color:var(--danger);">Recording ' + fmtTime(talkRecSec) + ' / 0:15</strong>' : talkRecUrl ? '<span class="badge live">Voice ready (' + fmtTime(talkRecDur) + ')</span>' : '<span style="font-size:12.5px;color:var(--txt-sub);">Record up to 15s voice note</span>') + '</div>' +
+                      '<div>' + (talkIsRec ? '<span class="rec-dot"></span> <strong style="font-size:12.5px;color:var(--danger);">Recording ' + fmtTime(talkRecSec) + ' / 0:30</strong>' : talkRecUrl ? '<span class="badge live">Voice ready (' + fmtTime(talkRecDur) + ')</span>' : '<span style="font-size:12.5px;color:var(--txt-sub);">Record up to 30s voice note</span>') + '</div>' +
                       '<div style="display:flex;gap:5px;">' +
                         (!talkIsRec ? '<button type="button" class="btn btn-primary btn-sm" style="height:29px;" onclick="window.flareApp.startTalkVoice()">' + IC.mic + '<span>' + (talkRecUrl ? 'Redo' : 'Record') + '</span></button>' : '<button type="button" class="btn btn-danger btn-sm" style="height:29px;" onclick="window.flareApp.stopTalkVoice()">Stop</button>') +
                         (talkRecUrl && !talkIsRec ? '<button type="button" class="btn btn-primary btn-sm" style="height:29px;" onclick="window.flareApp.sendTalkVoice()">' + IC.send + '<span>Send Voice</span></button>' : '') +
@@ -1761,26 +1761,26 @@ export function renderWebDashboardHtml(
                   '<div><label class="form-label">Full Name</label><input id="epDisplayName" class="input" value="' + esc(d.displayName) + '" required maxlength="48" /></div>' +
                   '<div><label class="form-label">Pronouns</label><input id="epPronouns" class="input" placeholder="he/him, she/her" value="' + esc(d.pronouns) + '" maxlength="32" /></div>' +
                 '</div>' +
-                '<div><label class="form-label">Headline</label><input id="epHeadline" class="input" placeholder="e.g. Software Architect | Coffee & Systems" value="' + esc(d.headline) + '" maxlength="120" /></div>' +
+                '<div><label class="form-label">Headline</label><input id="epHeadline" class="input" placeholder="Headline" value="' + esc(d.headline) + '" maxlength="120" /></div>' +
                 '<div><label class="form-label">Vibe Status</label><input id="epBioStatus" class="input" placeholder="Short status on nearby radar" value="' + esc(d.bioStatus) + '" maxlength="100" /></div>' +
                 '<div><label class="form-label">Bio</label><textarea id="epBio" class="textarea" placeholder="Write a short bio about yourself..." maxlength="600">' + esc(d.bio) + '</textarea></div>';
             } else if (profEditSec === 'work') {
               paneTitle = 'Work & Education';
               paneFields =
                 '<div class="form-grid-2">' +
-                  '<div><label class="form-label">Job Title</label><input id="epJobTitle" class="input" placeholder="e.g. Lead Engineer" value="' + esc(d.jobTitle) + '" maxlength="100" /></div>' +
-                  '<div><label class="form-label">Workplace</label><input id="epWorkplace" class="input" placeholder="e.g. Flare Labs" value="' + esc(d.workplace) + '" maxlength="100" /></div>' +
+                  '<div><label class="form-label">Job Title</label><input id="epJobTitle" class="input" placeholder="Job title" value="' + esc(d.jobTitle) + '" maxlength="100" /></div>' +
+                  '<div><label class="form-label">Workplace</label><input id="epWorkplace" class="input" placeholder="Workplace" value="' + esc(d.workplace) + '" maxlength="100" /></div>' +
                 '</div>' +
                 '<div class="form-grid-2">' +
-                  '<div><label class="form-label">University / College</label><input id="epEducation" class="input" placeholder="e.g. BUET — CSE" value="' + esc(d.education) + '" maxlength="120" /></div>' +
-                  '<div><label class="form-label">High School</label><input id="epHighSchool" class="input" placeholder="e.g. Notre Dame College" value="' + esc(d.highSchool) + '" maxlength="120" /></div>' +
+                  '<div><label class="form-label">University / College</label><input id="epEducation" class="input" placeholder="University or college" value="' + esc(d.education) + '" maxlength="120" /></div>' +
+                  '<div><label class="form-label">High School</label><input id="epHighSchool" class="input" placeholder="High school" value="' + esc(d.highSchool) + '" maxlength="120" /></div>' +
                 '</div>';
             } else if (profEditSec === 'personal') {
               paneTitle = 'Personal Info';
               paneFields =
                 '<div class="form-grid-2">' +
-                  '<div><label class="form-label">Current City</label><input id="epCity" class="input" placeholder="e.g. Dhaka" value="' + esc(d.cityLabel) + '" maxlength="64" /></div>' +
-                  '<div><label class="form-label">Hometown</label><input id="epHometown" class="input" placeholder="e.g. Sylhet" value="' + esc(d.hometown) + '" maxlength="80" /></div>' +
+                  '<div><label class="form-label">Current City</label><input id="epCity" class="input" placeholder="Current city" value="' + esc(d.cityLabel) + '" maxlength="64" /></div>' +
+                  '<div><label class="form-label">Hometown</label><input id="epHometown" class="input" placeholder="Hometown" value="' + esc(d.hometown) + '" maxlength="80" /></div>' +
                 '</div>' +
                 '<div class="form-grid-2">' +
                   '<div><label class="form-label">Gender</label><select id="epGender" class="select">' + gOpts + '</select></div>' +
@@ -1788,7 +1788,7 @@ export function renderWebDashboardHtml(
                 '</div>' +
                 '<div class="form-grid-2">' +
                   '<div><label class="form-label">Birthday</label><input id="epBirthday" type="date" class="input" value="' + esc(d.birthday) + '" /></div>' +
-                  '<div><label class="form-label">Languages</label><input id="epLanguages" class="input" placeholder="e.g. Bangla, English" value="' + esc(d.languages) + '" maxlength="140" /></div>' +
+                  '<div><label class="form-label">Languages</label><input id="epLanguages" class="input" placeholder="Languages" value="' + esc(d.languages) + '" maxlength="140" /></div>' +
                 '</div>' +
                 '<div><label class="form-label">Hobbies &amp; Interests</label><input id="epInterests" class="input" placeholder="Systems, Coffee, Music, Photography" value="' + esc(d.interests) + '" maxlength="240" /></div>';
             } else if (profEditSec === 'settings') {
@@ -2223,7 +2223,7 @@ export function renderWebDashboardHtml(
             fr.readAsDataURL(new Blob(chunks, { type: mediaRecorder.mimeType || 'audio/webm' }));
           };
           mediaRecorder.start(250); render();
-          recTimer = setInterval(() => { recSec += 1; if (recSec >= 15) window.flareApp.stopVoice(); else render(); }, 1000);
+          recTimer = setInterval(() => { recSec += 1; if (recSec >= 30) window.flareApp.stopVoice(); else render(); }, 1000);
         }),
         stopVoice: () => { if (recTimer) { clearInterval(recTimer); recTimer = null; } if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); },
         clearVoice: () => { recAudioUrl = null; recAudioDur = 0; render(); },
@@ -2643,7 +2643,7 @@ export function renderWebDashboardHtml(
             fr.readAsDataURL(new Blob(chunks, { type: mediaRecorder.mimeType || 'audio/webm' }));
           };
           mediaRecorder.start(250); render();
-          talkRecTimer = setInterval(() => { talkRecSec += 1; if (talkRecSec >= 15) window.flareApp.stopTalkVoice(); else render(); }, 1000);
+          talkRecTimer = setInterval(() => { talkRecSec += 1; if (talkRecSec >= 30) window.flareApp.stopTalkVoice(); else render(); }, 1000);
         }),
         stopTalkVoice: () => {
           if (talkRecTimer) { clearInterval(talkRecTimer); talkRecTimer = null; }
@@ -2931,7 +2931,7 @@ class ZeroMockMemoryBackend {
   public dmMessagesById = new Map<string, { threadId: string; seq: number }>();
 }
 
-function readJsonBody(req: IncomingMessage, maxBytes = 6 * 1024 * 1024): Promise<Record<string, unknown>> {
+function readJsonBody(req: IncomingMessage, maxBytes = 16 * 1024 * 1024): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;

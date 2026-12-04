@@ -414,6 +414,17 @@ export class FlareMobileAppController {
           return;
         }
         this.updateState({ isUpdatingProfile: true });
+        const prevUser = this.state.currentUser;
+        if (prevUser && (patch['avatarDataUrl'] || patch['coverPhotoDataUrl'])) {
+          const optimistic = normalizeRemoteUser({
+            ...(prevUser as unknown as Record<string, unknown>),
+            profile: {
+              ...(prevUser.profile as unknown as Record<string, unknown> | undefined),
+              ...patch,
+            },
+          });
+          this.updateState({ currentUser: optimistic });
+        }
         try {
           const res = (await this.liveApiClient.updateProfile(patch)) as unknown as Record<string, unknown>;
           const cur = this.state.currentUser;
@@ -456,6 +467,13 @@ export class FlareMobileAppController {
           this.updateState({ currentUser: updated });
           void this.refreshRemoteState();
           this.localEngine.showToast('Profile updated successfully.');
+          this.updateState({ activeToast: this.localEngine.getActiveToast() });
+        } catch (err) {
+          if (prevUser) {
+            this.updateState({ currentUser: prevUser });
+          }
+          const msg = err instanceof Error ? err.message : 'Failed to update profile photo.';
+          this.localEngine.showToast(msg, true);
           this.updateState({ activeToast: this.localEngine.getActiveToast() });
         } finally {
           this.updateState({ isUpdatingProfile: false });
