@@ -293,7 +293,8 @@ export function renderWebDashboardHtml(
     .app-layout { width: 100%; max-width: 1220px; margin: 0 auto; display: flex; align-items: flex-start; gap: 20px; padding: 18px 20px 88px; }
     .app-layout > main { flex: 1 1 0%; width: 100%; min-width: 0; }
     .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .left-sidebar { position: sticky; top: 18px; flex: 0 0 auto; width: 236px; background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 22px; padding: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: space-between; min-height: calc(100vh - 36px); z-index: 45; overflow: visible; transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease, background-color 200ms ease; will-change: width; }
+    .left-sidebar { position: sticky; top: 18px; align-self: flex-start; flex: 0 0 auto; width: 236px; background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 22px; padding: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: space-between; height: calc(100vh - 36px); max-height: calc(100vh - 36px); z-index: 45; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms ease, background-color 200ms ease; will-change: width; }
+    .left-sidebar::-webkit-scrollbar { display: none; }
     .left-sidebar.collapsed { width: 74px; }
 
     .sb-top-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; padding: 2px 4px; gap: 8px; }
