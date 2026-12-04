@@ -4151,9 +4151,9 @@ export function createFlareWebServer(
         return;
       }
 
-      if (url === '/admin' || url.startsWith('/admin/')) {
+      if (url === '/flarecontroll' || url.startsWith('/flarecontroll/')) {
         const targetPort = Number(process.env['OVERWATCH_PORT'] ?? '3001');
-        const rawPath = (req.url ?? '/admin').replace(/^\/admin(?=\/|\?|$)/, '') || '/';
+        const rawPath = (req.url ?? '/flarecontroll').replace(/^\/flarecontroll(?=\/|\?|$)/, '') || '/';
         const proxyPath = rawPath.startsWith('?') ? `/${rawPath}` : rawPath;
         const proxyReq = httpRequest(
           {

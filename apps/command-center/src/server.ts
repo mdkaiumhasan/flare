@@ -820,7 +820,7 @@ export function renderOverwatchConsoleHtml(
         if (el) el.className = 'toast';
       }
 
-      const ADMIN_BASE = location.pathname.startsWith('/admin') ? '/admin' : '';
+      const ADMIN_BASE = location.pathname.startsWith('/flarecontroll') ? '/flarecontroll' : '';
 
       async function apiPost(path, body) {
         const res = await fetch(ADMIN_BASE + path, {
