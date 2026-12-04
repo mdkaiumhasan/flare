@@ -5,7 +5,7 @@
 
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateSignedCloudinaryUpload, uploadMediaSmartCompressed, type FlareMediaKind } from './cloudinary-media.js';
@@ -4148,6 +4148,33 @@ export function createFlareWebServer(
 
         res.writeHead(200);
         res.end(cachedDashboardHtml);
+        return;
+      }
+
+      if (url === '/admin' || url.startsWith('/admin/')) {
+        const targetPort = Number(process.env['OVERWATCH_PORT'] ?? '3001');
+        const rawPath = (req.url ?? '/admin').replace(/^\/admin(?=\/|\?|$)/, '') || '/';
+        const proxyPath = rawPath.startsWith('?') ? `/${rawPath}` : rawPath;
+        const proxyReq = httpRequest(
+          {
+            hostname: '127.0.0.1',
+            port: targetPort,
+            path: proxyPath,
+            method: req.method ?? 'GET',
+            headers: {
+              ...req.headers,
+              host: `127.0.0.1:${targetPort}`,
+            },
+          },
+          (proxyRes) => {
+            res.writeHead(proxyRes.statusCode ?? 200, proxyRes.headers);
+            proxyRes.pipe(res);
+          },
+        );
+        proxyReq.on('error', () => {
+          sendJson(res, 503, { error: 'Command Center is starting up. Please refresh in a few seconds.' });
+        });
+        req.pipe(proxyReq);
         return;
       }
 

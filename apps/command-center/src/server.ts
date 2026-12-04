@@ -820,8 +820,10 @@ export function renderOverwatchConsoleHtml(
         if (el) el.className = 'toast';
       }
 
+      const ADMIN_BASE = location.pathname.startsWith('/admin') ? '/admin' : '';
+
       async function apiPost(path, body) {
-        const res = await fetch(path, {
+        const res = await fetch(ADMIN_BASE + path, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body || {}),
@@ -832,7 +834,7 @@ export function renderOverwatchConsoleHtml(
       }
 
       async function refreshState(toastMsg) {
-        const res = await fetch('/api/state');
+        const res = await fetch(ADMIN_BASE + '/api/state');
         state = await res.json();
         renderAll();
         if (toastMsg) showToast(toastMsg, false);
