@@ -1589,7 +1589,11 @@ export function createOverwatchServer(
       }
 
       if (req.method === 'GET' && url === '/api/state') {
-        await db.hydrateFromDatabase(bundle);
+        try {
+          await db.hydrateFromDatabase(bundle);
+        } catch {
+          // Keep Overwatch console operational even if optional governance tables are absent
+        }
         sendJson(res, 200, {
           ...buildSnapshot(bundle),
           databaseConnected: db.isReady(),
@@ -1907,7 +1911,11 @@ export function createOverwatchServer(
       }
 
       if (req.method === 'GET' && url === '/') {
-        await db.hydrateFromDatabase(bundle);
+        try {
+          await db.hydrateFromDatabase(bundle);
+        } catch {
+          // Keep Overwatch console operational even if optional governance tables are absent
+        }
         const curTheme = shell.getTheme();
         const html = renderOverwatchConsoleHtml(shell, bundle);
         const etag = `"${createHash('sha256').update(html).digest('base64url').slice(0, 24)}"`;
