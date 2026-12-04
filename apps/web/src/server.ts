@@ -92,7 +92,7 @@ for (const p of candidateLogoPaths) {
       OFFICIAL_LOGO_BUFFER = readFileSync(p);
       break;
     }
-  } catch (_e) {}
+  } catch (_e) { }
 }
 
 let OFFICIAL_CHAT_ICON_BUFFER: Buffer | null = null;
@@ -109,7 +109,7 @@ for (const p of candidateChatIconPaths) {
       OFFICIAL_CHAT_ICON_BUFFER = readFileSync(p);
       break;
     }
-  } catch (_e) {}
+  } catch (_e) { }
 }
 
 function renderSvgIcon(name: FlareIconName, active = false, size: OpticalIconSize = 18): string {
@@ -1025,19 +1025,25 @@ export function renderWebDashboardHtml(
                       '<div class="field-wrap" style="flex:1;"><span class="field-icon-l">' + IC.globe + '</span><select id="regCity" class="select has-l">' + cities + '</select><span class="field-icon-r" style="pointer-events:none;">' + IC.chev + '</span></div>' +
                       '<button type="button" class="btn" style="height:41px;" onclick="window.flareApp.detectGps()">' + IC.pin + '<span id="gpsBtnText">' + (geo ? 'GPS Set' : 'Use GPS') + '</span></button>' +
                     '</div>' +
-                    field(IC.mail, 'regCampusEmail', 'Email (optional)', 'type="email" oninput="window.flareApp.clearAuthErr()"', authDraft.campusEmail) +
-                    field(IC.pulse, 'regBio', 'Current vibe (optional)', 'oninput="window.flareApp.clearAuthErr()"', authDraft.bio) +
-                    '<label class="check-row"><input id="regAgeCheck" type="checkbox" ' + (authDraft.over18 ? 'checked' : '') + ' onchange="window.flareApp.clearAuthErr()" /><span class="check-box">' + IC.check + '</span><span>I am 18 or older</span></label>' +
-                    '<div id="authAlert" class="form-alert" role="alert"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
+                    field(IC.mail, 'regCampusEmail', 'Email', 'type="email" oninput="window.flareApp.clearAuthErr()"', authDraft.campusEmail) +
+                    field(IC.pulse, 'regBio', 'Short bio', 'oninput="window.flareApp.clearAuthErr()"', authDraft.bio) +
+                    '<label class="check-row"><input id="regAgeCheck" type="checkbox" ' + (authDraft.over18 ? 'checked' : '') + ' onchange="window.flareApp.clearAuthErr()" /><span class="check-box">' + IC.check + '</span><span>I confirm I am 18 years or older</span></label>' +
+                    '<div id="authAlert" class="form-alert" role="alert" style="border-left:4px solid #E11D48;border-radius:12px;"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
                     '<button type="submit" class="btn btn-primary" style="width:100%;height:43px;font-size:14px;margin-top:3px;">' + IC.userPlus + '<span>Create Account</span>' + IC.arrow + '</button>' +
                   '</form>'
                 : '<form onsubmit="event.preventDefault();window.flareApp.login();" style="display:flex;flex-direction:column;gap:10px;">' +
-                    field(IC.handle, 'loginHandle', 'Username', 'required oninput="window.flareApp.guardHandle(this)"', authDraft.loginHandle) +
+                    field(IC.handle, 'loginHandle', 'Email or Username', 'required oninput="window.flareApp.clearAuthErr()"', authDraft.loginHandle) +
                     pwField('loginPassword', authDraft.loginPassword) +
-                    '<div id="authAlert" class="form-alert" role="alert"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
+                    '<div id="authAlert" class="form-alert" role="alert" style="border-left:4px solid #E11D48;border-radius:12px;"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
                     '<button type="submit" class="btn btn-primary" style="width:100%;height:43px;font-size:14px;margin-top:3px;">' + IC.login + '<span>Sign In</span>' + IC.arrow + '</button>' +
                   '</form>'
               ) +
+              '<div style="display:flex;align-items:center;gap:10px;margin:16px 0 12px;font-size:12px;color:var(--txt-sub);"><div style="flex:1;height:1px;background:var(--bdr-input);"></div><span>or continue with</span><div style="flex:1;height:1px;background:var(--bdr-input);"></div></div>' +
+              '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">' +
+                '<a href="/auth/google-mobile" class="btn" style="height:42px;border-radius:12px;justify-content:center;gap:6px;text-decoration:none;"><svg width="16" height="16" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z"/></svg><span>Google</span></a>' +
+                '<button type="button" class="btn" style="height:42px;border-radius:12px;justify-content:center;gap:6px;" onclick="window.flareApp.showAuthInfo(\\'Apple Sign-In is coming soon. Please continue with Google or Email.\\')"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg><span>Apple</span></button>' +
+                '<button type="button" class="btn" style="height:42px;border-radius:12px;justify-content:center;gap:6px;" onclick="window.flareApp.showAuthInfo(\\'Facebook Login is coming soon. Please continue with Google or Email.\\')"><svg width="16" height="16" viewBox="0 0 24 24" fill="#1877F2"><path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.41c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.236 2.686.236v2.97h-1.513c-1.491 0-1.956.93-1.956 1.886v2.268h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"/></svg><span>Facebook</span></button>' +
+              '</div>' +
               '<div style="border-top:1px solid var(--bdr-input);margin-top:16px;padding-top:12px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:var(--txt-sub);">' +
                 IC.shield + '<span>Private by design. Never shared.</span>' +
               '</div>' +
@@ -2109,6 +2115,7 @@ export function renderWebDashboardHtml(
           });
         },
         clearAuthErr: () => setAuthErr(''),
+        showAuthInfo: (msg) => setAuthErr(msg),
         guardHandle: (el) => {
           if (el.value.includes('@')) {
             el.value = el.value.replace(/@+/g, '');
@@ -3506,14 +3513,14 @@ export function createFlareWebServer(
         const opened = isUnsent
           ? { text: '', verified: true }
           : openTalkTextEnvelope(
-              WEB_KMS_MASTER_KEY,
-              activeThreadId,
-              m.seq,
-              m.cipherPayloadB64,
-              m.cipherIvHex,
-              m.cipherTagHex,
-              '',
-            );
+            WEB_KMS_MASTER_KEY,
+            activeThreadId,
+            m.seq,
+            m.cipherPayloadB64,
+            m.cipherIvHex,
+            m.cipherTagHex,
+            '',
+          );
 
         const counts = new Map<DmReactionCode, { count: number; reactedByMe: boolean }>();
         for (const [uid, code] of m.reactions.entries()) {
@@ -3543,12 +3550,12 @@ export function createFlareWebServer(
           replySenderName: m.replySenderName,
           deliveryState: isMine
             ? resolveOutgoingDeliveryState(
-                m.seq,
-                m.deliveredAtMs,
-                m.readAtMs,
-                activeSummary.peerLastDeliveredSeq,
-                activeSummary.peerLastReadSeq,
-              )
+              m.seq,
+              m.deliveredAtMs,
+              m.readAtMs,
+              activeSummary.peerLastDeliveredSeq,
+              activeSummary.peerLastReadSeq,
+            )
             : 'READ',
           createdAtUnixMs: m.createdAtMs,
           timeLabel: formatTalkMessageClock(m.createdAtMs),
@@ -3659,31 +3666,31 @@ export function createFlareWebServer(
     const recentPosts: RadarCapsuleNode[] = isRestrictedByPrivacy
       ? []
       : allTargetPosts
-          .filter((c) => isOwnProfile || !c['campusOnly'] || Boolean(viewer.campusDomain))
-          .slice(0, 20)
-          .map((c) => ({
-            capsuleId: String(c['capsuleId']),
-            podId: String(c['podId']),
-            cellId: String(c['cellId']),
-            kind: (c['kind'] as 'pod' | 'vortex' | 'music' | 'campus') ?? 'pod',
-            title: String(c['title']),
-            authorUserId: String(c['authorUserId']),
-            authorDisplayName: target.displayName,
-            authorHandle: target.handle,
-            authorAvatarDataUrl: pr.avatarDataUrl,
-            authorLocationLabel: target.cityLabel,
-            maskedPreview: String(c['maskedPreview'] ?? 'Hidden'),
-            unlockedTopic: isUnlocked ? String(c['unlockedTopic'] ?? '') : '',
-            isUnlockedForViewer: isUnlocked,
-            participantCount: Number(c['participantCount'] ?? 1),
-            distanceMiles: Number(c['distanceMiles'] ?? 0.1),
-            campusOnly: Boolean(c['campusOnly']),
-            modality: (c['modality'] as 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_KEYSTROKE') ?? 'LIVE_KEYSTROKE',
-            audioDataUrl: isUnlocked ? ((c['audioDataUrl'] as string | null) ?? null) : null,
-            audioDurationSec: Number(c['audioDurationSec'] ?? 0),
-            mediaDataUrl: isUnlocked ? ((c['mediaDataUrl'] as string | null) ?? null) : null,
-            createdAtUnixMs: Number(c['createdAtUnixMs'] ?? Date.now()),
-          }));
+        .filter((c) => isOwnProfile || !c['campusOnly'] || Boolean(viewer.campusDomain))
+        .slice(0, 20)
+        .map((c) => ({
+          capsuleId: String(c['capsuleId']),
+          podId: String(c['podId']),
+          cellId: String(c['cellId']),
+          kind: (c['kind'] as 'pod' | 'vortex' | 'music' | 'campus') ?? 'pod',
+          title: String(c['title']),
+          authorUserId: String(c['authorUserId']),
+          authorDisplayName: target.displayName,
+          authorHandle: target.handle,
+          authorAvatarDataUrl: pr.avatarDataUrl,
+          authorLocationLabel: target.cityLabel,
+          maskedPreview: String(c['maskedPreview'] ?? 'Hidden'),
+          unlockedTopic: isUnlocked ? String(c['unlockedTopic'] ?? '') : '',
+          isUnlockedForViewer: isUnlocked,
+          participantCount: Number(c['participantCount'] ?? 1),
+          distanceMiles: Number(c['distanceMiles'] ?? 0.1),
+          campusOnly: Boolean(c['campusOnly']),
+          modality: (c['modality'] as 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_KEYSTROKE') ?? 'LIVE_KEYSTROKE',
+          audioDataUrl: isUnlocked ? ((c['audioDataUrl'] as string | null) ?? null) : null,
+          audioDurationSec: Number(c['audioDurationSec'] ?? 0),
+          mediaDataUrl: isUnlocked ? ((c['mediaDataUrl'] as string | null) ?? null) : null,
+          createdAtUnixMs: Number(c['createdAtUnixMs'] ?? Date.now()),
+        }));
 
     const joinedAtLabel = new Date(target.createdAtMs).toLocaleDateString('en-US', {
       month: 'short',
@@ -4130,9 +4137,29 @@ export function createFlareWebServer(
         return sendJson(res, 200, { token, user: { userId: u.userId, handle: u.handle, displayName: u.displayName, avatarDataUrl: u.profile.avatarDataUrl, bioStatus: u.bioStatus, cityLabel: u.cityLabel, isVerifiedAdult: true, campusDomain: u.campusDomain, trustAura: 85, token, tier: 'FREE' } });
       }
 
+function sanitizeClientError(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  if (!raw) return fallback;
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes('relation ') ||
+    lower.includes('column ') ||
+    lower.includes('violates ') ||
+    lower.includes('constraint') ||
+    lower.includes('syntax error') ||
+    lower.includes('econnrefused') ||
+    lower.includes('postgres') ||
+    lower.includes('sql') ||
+    lower.includes('null value in')
+  ) {
+    return fallback;
+  }
+  return raw;
+}
+
       if (req.method === 'POST' && url === '/api/auth/firebase') {
         const body = await readJsonBody(req);
-        if (!usePg) return sendJson(res, 503, { error: 'PostgreSQL required for Firebase Auth.' });
+        if (!usePg) return sendJson(res, 503, { error: 'Service temporarily unavailable. Please try again.' });
         try {
           const out = await db.authenticateWithFirebase(String(body['idToken'] ?? ''), {
             displayName: typeof body['displayName'] === 'string' ? body['displayName'] : undefined,
@@ -4142,7 +4169,9 @@ export function createFlareWebServer(
           });
           return sendJson(res, 200, { token: out.token, user: out.session.user });
         } catch (err) {
-          return sendJson(res, 400, { error: err instanceof Error ? err.message : 'Firebase authentication failed.' });
+          return sendJson(res, 400, {
+            error: sanitizeClientError(err, 'Could not complete sign-in. Please try again.'),
+          });
         }
       }
 

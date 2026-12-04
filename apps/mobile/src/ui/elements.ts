@@ -104,6 +104,14 @@ export function findFirstUiNodeByTestId(root: FlareUiNode, testId: string): Flar
   return all.length > 0 ? (all[0] ?? null) : null;
 }
 
+export function WaveDots(props: {
+  color?: string;
+  size?: number;
+  style?: Record<string, unknown>;
+} = {}): FlareUiNode {
+  return { type: 'WaveDots', props, children: [] };
+}
+
 /**
  * Extracts all plain text content from a FlareUiNode tree
  */
@@ -197,6 +205,18 @@ export function renderNativeNode(node: FlareUiNode, ReactRef?: Record<string, un
       });
     }
     return node;
+  }
+
+  if (node.type === 'WaveDots') {
+    const WaveComp = typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>)['FlareWaveDots'] : undefined;
+    if (typeof WaveComp === 'function') {
+      return createElement(WaveComp as any, {
+        color: nativeProps['color'] ?? '#FFFFFF',
+        size: nativeProps['size'] ?? 5,
+        style: nativeProps['style'],
+      });
+    }
+    return reactNative && reactNative.View ? createElement(reactNative.View, { style: { width: 20, height: 8 } }) : node;
   }
 
   // Resolve Loader nodes to animated Spin Swirl FlareLoaderComponent

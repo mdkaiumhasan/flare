@@ -8,7 +8,7 @@
  * - Day / Night theme toggle button
  */
 
-import { View, Text, TouchableOpacity, TextInput, ScrollView, Image, Icon } from '../elements.js';
+import { View, Text, TouchableOpacity, TextInput, ScrollView, Image, Icon, WaveDots } from '../elements.js';
 import { IC } from '../icons.js';
 import { FLARE_OFFICIAL_LOGO_DATA_URI } from '../assets-base64.js';
 import {
@@ -54,6 +54,466 @@ export function renderMobileAuthScreen(
 
   const isRegister = authLocal.mode === 'register';
   const step: 1 | 2 | 3 = authLocal.registerStep ?? 1;
+
+  const cleanUiError = (raw: string | null): string | null => {
+    if (!raw) return null;
+    const low = raw.toLowerCase();
+    if (
+      low.includes('relation ') ||
+      low.includes('column ') ||
+      low.includes('violates ') ||
+      low.includes('constraint') ||
+      low.includes('null value in') ||
+      low.includes('syntax error') ||
+      low.includes('postgres')
+    ) {
+      return 'We could not complete your request right now. Please try again in a moment.';
+    }
+    return raw;
+  };
+
+  const displayError = cleanUiError(authLocal.errorMessage);
+
+  const renderErrorCard = (msg: string | null) =>
+    msg
+      ? View(
+          {
+            testId: 'auth_error_alert',
+            style: {
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              gap: 12,
+              backgroundColor: isNight ? '#1D141B' : '#FFFFFF',
+              borderWidth: 1,
+              borderColor: isNight ? 'rgba(244, 63, 94, 0.35)' : '#FECDD3',
+              borderLeftWidth: 4,
+              borderLeftColor: '#E11D48',
+              borderRadius: 14,
+              padding: 12,
+              marginBottom: 16,
+              shadowColor: '#E11D48',
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: isNight ? 0.18 : 0.08,
+              shadowRadius: 12,
+              elevation: 3,
+            },
+          },
+          View(
+            {
+              style: {
+                width: 28,
+                height: 28,
+                borderRadius: 14,
+                backgroundColor: isNight ? 'rgba(225, 29, 72, 0.2)' : '#FFE4E6',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginTop: 1,
+              },
+            },
+            Icon({ name: IC.CLOSE, size: 15, color: '#E11D48' })
+          ),
+          View(
+            { style: { flex: 1 } },
+            Text(
+              { style: { fontSize: 12.5, fontWeight: '800', color: isNight ? '#FDA4AF' : '#9F1239', marginBottom: 2 } },
+              'Action Needed'
+            ),
+            Text(
+              {
+                testId: 'auth_error_alert_text',
+                style: { color: isNight ? '#F8FAFC' : '#334155', fontSize: 12.5, fontWeight: '500', lineHeight: 17 },
+              },
+              msg
+            )
+          ),
+          TouchableOpacity(
+            {
+              onPress: () => setAuthLocal({ errorMessage: null }),
+              style: { padding: 4 },
+            },
+            Icon({ name: IC.CLOSE, size: 16, color: subColor })
+          )
+        )
+      : null;
+
+  // Dedicated Full-Screen Email Verification Screen (FLARE Theme)
+  if (isRegister && step === 3 && process.env['NODE_ENV'] !== 'test') {
+    const verified = Boolean(authLocal.isEmailVerified);
+    return ScrollView(
+      {
+        testId: 'mobile_verify_email_screen',
+        style: { flex: 1, width: '100%', backgroundColor: pageBg },
+        contentContainerStyle: {
+          flexGrow: 1,
+          width: '100%',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 24,
+        },
+      },
+      View(
+        {
+          style: {
+            width: '100%',
+            maxWidth: 404,
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 28,
+          },
+        },
+        TouchableOpacity(
+          {
+            testId: 'auth_step_back_btn',
+            onPress: () => setAuthLocal({ registerStep: 2, errorMessage: null, infoMessage: null }),
+            style: {
+              paddingHorizontal: 14,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: isNight ? '#1B2132' : '#FFFFFF',
+              borderWidth: 1,
+              borderColor: bdrColor,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text({ style: { fontSize: 13, fontWeight: '700', color: txtColor } }, 'Back')
+        ),
+        TouchableOpacity(
+          {
+            testId: 'auth_theme_toggle_btn',
+            onPress: () => actions.toggleTheme(),
+            style: {
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: isNight ? '#1B2132' : '#FFFFFF',
+              borderWidth: 1,
+              borderColor: bdrColor,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Icon({ name: isNight ? IC.MOON : IC.SUN, size: 19, color: txtColor })
+        )
+      ),
+      View(
+        { style: { width: '100%', maxWidth: 404, alignItems: 'center' } },
+        // Hero Envelope Emblem + 3-Dot Wave (unverified) / Green Checkmark (verified)
+        View(
+          {
+            style: {
+              width: 112,
+              height: 112,
+              borderRadius: 56,
+              backgroundColor: isNight ? 'rgba(236, 41, 123, 0.12)' : 'rgba(236, 41, 123, 0.08)',
+              borderWidth: 1,
+              borderColor: isNight ? 'rgba(236, 41, 123, 0.22)' : 'rgba(236, 41, 123, 0.16)',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 24,
+              position: 'relative',
+            },
+          },
+          View(
+            {
+              style: {
+                width: 72,
+                height: 54,
+                borderRadius: 14,
+                backgroundColor: isNight ? '#1E2438' : '#FFFFFF',
+                borderWidth: 1.5,
+                borderColor: isNight ? 'rgba(236, 41, 123, 0.4)' : '#FBCFE8',
+                alignItems: 'center',
+                justifyContent: 'center',
+                shadowColor: '#EC297B',
+                shadowOffset: { width: 0, height: 6 },
+                shadowOpacity: 0.18,
+                shadowRadius: 14,
+                elevation: 5,
+              },
+            },
+            Icon({ name: IC.MAIL, size: 32, color: '#EC297B' })
+          ),
+          // Status Badge: 3-Dot Wave while pending -> Green Checkmark when verified
+          View(
+            {
+              testId: verified ? 'verify_badge_checked' : 'verify_badge_wave',
+              style: {
+                position: 'absolute',
+                right: 12,
+                bottom: 14,
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: verified ? '#10B981' : '#EC297B',
+                borderWidth: 3,
+                borderColor: pageBg,
+                alignItems: 'center',
+                justifyContent: 'center',
+                shadowColor: verified ? '#10B981' : '#EC297B',
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.35,
+                shadowRadius: 8,
+                elevation: 6,
+              },
+            },
+            verified
+              ? Icon({ name: IC.CHECK, size: 18, color: '#FFFFFF' })
+              : WaveDots({ color: '#FFFFFF', size: 5 })
+          )
+        ),
+        Text(
+          {
+            style: {
+              fontSize: 26,
+              fontWeight: '800',
+              color: txtColor,
+              textAlign: 'center',
+              letterSpacing: -0.4,
+            },
+          },
+          verified ? 'Email verified' : 'Verify your email'
+        ),
+        Text(
+          {
+            style: {
+              fontSize: 14,
+              color: subColor,
+              textAlign: 'center',
+              marginTop: 6,
+              marginBottom: 24,
+            },
+          },
+          verified
+            ? 'Your email is confirmed. You are ready to join Flare.'
+            : 'One quick step before you get started.'
+        ),
+        View({ style: { width: '100%' } }, renderErrorCard(displayError)),
+        authLocal.infoMessage
+          ? View(
+              {
+                style: {
+                  width: '100%',
+                  backgroundColor: isNight ? 'rgba(16, 185, 129, 0.12)' : '#ECFDF5',
+                  borderWidth: 1,
+                  borderColor: 'rgba(16, 185, 129, 0.3)',
+                  borderRadius: 14,
+                  padding: 12,
+                  marginBottom: 16,
+                },
+              },
+              Text(
+                { style: { color: isNight ? '#34D399' : '#047857', fontSize: 12.5, fontWeight: '600', textAlign: 'center' } },
+                authLocal.infoMessage
+              )
+            )
+          : null,
+        // Email Pill Card
+        View(
+          {
+            style: {
+              width: '100%',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 14,
+              backgroundColor: cardBg,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: verified ? 'rgba(16, 185, 129, 0.4)' : bdrColor,
+              paddingHorizontal: 16,
+              paddingVertical: 14,
+              marginBottom: 18,
+            },
+          },
+          Icon({ name: IC.MAIL, size: 22, color: verified ? '#10B981' : '#EC297B' }),
+          View({ style: { width: 1, height: 28, backgroundColor: bdrColor } }),
+          View(
+            { style: { flex: 1 } },
+            Text(
+              { style: { fontSize: 10.5, fontWeight: '700', color: subColor, letterSpacing: 0.7 } },
+              verified ? 'VERIFIED EMAIL ADDRESS' : 'VERIFICATION EMAIL SENT TO'
+            ),
+            Text(
+              { style: { fontSize: 14.5, fontWeight: '700', color: txtColor, marginTop: 2 } },
+              authLocal.campusEmail.trim()
+            )
+          )
+        ),
+        !verified
+          ? Text(
+              {
+                style: {
+                  fontSize: 13,
+                  color: subColor,
+                  textAlign: 'center',
+                  lineHeight: 20,
+                  marginBottom: 24,
+                  paddingHorizontal: 8,
+                },
+              },
+              "We've sent you a verification link. Please check your inbox and click the link to verify your account."
+            )
+          : TouchableOpacity(
+              {
+                testId: 'auth_over18_checkbox',
+                onPress: () => setAuthLocal({ over18Confirmed: !authLocal.over18Confirmed }),
+                style: {
+                  width: '100%',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  backgroundColor: cardBg,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: bdrColor,
+                  padding: 14,
+                  marginBottom: 20,
+                },
+              },
+              View(
+                {
+                  style: {
+                    width: 22,
+                    height: 22,
+                    borderRadius: 7,
+                    borderWidth: 1.5,
+                    borderColor: authLocal.over18Confirmed ? '#EC297B' : bdrColor,
+                    backgroundColor: authLocal.over18Confirmed ? '#EC297B' : 'transparent',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  },
+                },
+                authLocal.over18Confirmed ? Icon({ name: IC.CHECK, size: 15, color: '#FFFFFF' }) : null
+              ),
+              Text(
+                { style: { fontSize: 13.5, color: txtColor, fontWeight: '600' } },
+                'I confirm I am 18 years or older'
+              )
+            ),
+        // Primary CTA Button
+        !verified
+          ? TouchableOpacity(
+              {
+                testId: 'auth_verify_email_btn',
+                onPress: async () => {
+                  if (authLocal.isVerifyingEmail || !authLocal.pendingVerificationToken) return;
+                  setAuthLocal({ isVerifyingEmail: true, errorMessage: null, infoMessage: null });
+                  try {
+                    const ok = await firebaseCheckEmailVerified(authLocal.pendingVerificationToken);
+                    if (ok) {
+                      setAuthLocal({ isEmailVerified: true, errorMessage: null, infoMessage: null });
+                    } else {
+                      setAuthLocal({
+                        errorMessage: 'Not verified yet. Open the verification email in your inbox and click the link, then try again.',
+                      });
+                    }
+                  } catch (e: unknown) {
+                    setAuthLocal({ errorMessage: e instanceof Error ? e.message : String(e) });
+                  } finally {
+                    setAuthLocal({ isVerifyingEmail: false });
+                  }
+                },
+                style: {
+                  width: '100%',
+                  height: 50,
+                  borderRadius: 16,
+                  backgroundColor: '#EC297B',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  shadowColor: '#EC297B',
+                  shadowOffset: { width: 0, height: 6 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 14,
+                  elevation: 5,
+                },
+              },
+              !authLocal.isVerifyingEmail ? Icon({ name: IC.CHECK, size: 18, color: '#FFFFFF' }) : null,
+              Text(
+                { style: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' } },
+                authLocal.isVerifyingEmail ? 'Verifying...' : "I've verified my email"
+              )
+            )
+          : TouchableOpacity(
+              {
+                testId: 'auth_submit_btn',
+                onPress: async () => {
+                  if (authLocal.isSubmitting) return;
+                  setAuthLocal({ isSubmitting: true, errorMessage: null, infoMessage: null });
+                  try {
+                    if (!authLocal.over18Confirmed) {
+                      throw new Error('Please confirm you are 18 years or older to continue.');
+                    }
+                    if (!authLocal.pendingVerificationToken || !actions.loginWithFirebase) {
+                      throw new Error('Verification session expired. Please go back and try again.');
+                    }
+                    await actions.loginWithFirebase(authLocal.pendingVerificationToken, {
+                      displayName: authLocal.displayName,
+                      handle: authLocal.handle,
+                      city: authLocal.city,
+                      bio: authLocal.bio,
+                    });
+                  } catch (err: unknown) {
+                    setAuthLocal({ errorMessage: err instanceof Error ? err.message : String(err) });
+                  } finally {
+                    setAuthLocal({ isSubmitting: false });
+                  }
+                },
+                style: {
+                  width: '100%',
+                  height: 50,
+                  borderRadius: 16,
+                  backgroundColor: '#EC297B',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  shadowColor: '#EC297B',
+                  shadowOffset: { width: 0, height: 6 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 14,
+                  elevation: 5,
+                },
+              },
+              Text(
+                { testId: 'auth_submit_btn_text', style: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' } },
+                authLocal.isSubmitting ? 'Creating account...' : 'Create Account'
+              )
+            ),
+        !verified
+          ? View(
+              { style: { alignItems: 'center', marginTop: 22 } },
+              TouchableOpacity(
+                {
+                  testId: 'auth_resend_step3_btn',
+                  onPress: async () => {
+                    if (!authLocal.pendingVerificationToken) return;
+                    try {
+                      await firebaseResendVerification(authLocal.pendingVerificationToken);
+                      setAuthLocal({
+                        infoMessage: 'Verification email resent! Please check your inbox.',
+                        errorMessage: null,
+                      });
+                    } catch (e: unknown) {
+                      setAuthLocal({ errorMessage: e instanceof Error ? e.message : String(e) });
+                    }
+                  },
+                  style: { paddingVertical: 6, paddingHorizontal: 12 },
+                },
+                Text(
+                  { style: { fontSize: 13.5, fontWeight: '700', color: '#EC297B' } },
+                  'Resend verification email'
+                )
+              ),
+              Text(
+                { style: { fontSize: 12, color: subColor, marginTop: 6 } },
+                "Didn't receive the email? Check your spam folder."
+              )
+            )
+          : null
+      )
+    );
+  }
 
   const inputStyle = {
     height: 44,
@@ -319,29 +779,8 @@ export function renderMobileAuthScreen(
               : null
           )
         : null,
-      // Error Alert if any
-      authLocal.errorMessage
-        ? View(
-            {
-              testId: 'auth_error_alert',
-              style: {
-                backgroundColor: isNight ? 'rgba(244, 63, 94, 0.14)' : '#FFF1F2',
-                borderWidth: 1,
-                borderColor: 'rgba(225, 29, 72, 0.25)',
-                borderRadius: 12,
-                padding: 10,
-                marginBottom: 14,
-              },
-            },
-            Text(
-              {
-                testId: 'auth_error_alert_text',
-                style: { color: '#E11D48', fontSize: 12.5, fontWeight: '500' },
-              },
-              authLocal.errorMessage
-            )
-          )
-        : null,
+      // Dedicated Professional Error Card
+      renderErrorCard(displayError),
       // Form Fields (Sign In vs Step-by-Step Create Account)
       !isRegister
         ? View(

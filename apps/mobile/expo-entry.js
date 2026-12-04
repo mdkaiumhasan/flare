@@ -364,6 +364,48 @@ function FlareWaveformAudioPlayer({ uri, durationSec = 0, theme = 'day', testID 
 }
 globalThis.FlareAudioPlayer = FlareWaveformAudioPlayer;
 
+// Smooth 3-Dot Wave Animation for Email Verification Badge
+function FlareWaveDots({ color = '#FFFFFF', size = 5, style }) {
+  const dots = React.useRef([
+    new ReactNative.Animated.Value(0),
+    new ReactNative.Animated.Value(0),
+    new ReactNative.Animated.Value(0),
+  ]).current;
+
+  useEffect(() => {
+    const anims = dots.map((val, idx) =>
+      ReactNative.Animated.loop(
+        ReactNative.Animated.sequence([
+          ReactNative.Animated.delay(idx * 140),
+          ReactNative.Animated.timing(val, { toValue: -4, duration: 280, useNativeDriver: true }),
+          ReactNative.Animated.timing(val, { toValue: 0, duration: 280, useNativeDriver: true }),
+          ReactNative.Animated.delay((2 - idx) * 140 + 180),
+        ])
+      )
+    );
+    anims.forEach((a) => a.start());
+    return () => anims.forEach((a) => a.stop());
+  }, [dots]);
+
+  return React.createElement(
+    ReactNative.View,
+    { style: [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 }, style] },
+    dots.map((val, idx) =>
+      React.createElement(ReactNative.Animated.View, {
+        key: idx,
+        style: {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: color,
+          transform: [{ translateY: val }],
+        },
+      })
+    )
+  );
+}
+globalThis.FlareWaveDots = FlareWaveDots;
+
 // Persistent session storage using Expo FileSystem (survives app kill/restart)
 globalThis.FlareSessionStorage = {
   _cache: {},

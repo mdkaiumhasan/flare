@@ -766,8 +766,8 @@ export class WebPostgresPersistence {
     const token = `flr_${randomBytes(20).toString('hex')}`;
     const tokenSha = createHash('sha256').update(token).digest('hex');
     await this.pool.query(
-      `INSERT INTO core.web_sessions (token_sha256, user_id, active_surface, theme_mode)
-       VALUES ($1, $2, 'radar', 'light')`,
+      `INSERT INTO core.web_sessions (token_sha256, user_id, active_surface, theme_mode, expires_at)
+       VALUES ($1, $2, 'radar', 'light', NOW() + INTERVAL '30 days')`,
       [tokenSha, userId],
     );
 
