@@ -961,15 +961,15 @@ export class WebPostgresPersistence {
       throw new Error('Service is temporarily unavailable. Try again in a moment.');
     }
     const rawHandle = input.handle.trim();
-    if (rawHandle.includes('@')) {
-      throw new Error('Enter your username without @.');
+    const handle = rawHandle.replace(/^@+/, '').toLowerCase();
+    if (!handle || handle.includes('@')) {
+      throw new Error('Incorrect username or password.');
     }
-    const handle = rawHandle.toLowerCase();
     const res = await this.pool.query(
-      `SELECT a.user_id, a.password_salt, a.password_hash, u.is_crypto_shredded
+      `SELECT a.user_id, a.password_salt, a.password_hash, a.email, u.is_crypto_shredded
        FROM core.web_accounts a
        JOIN core.users u ON u.user_id = a.user_id
-       WHERE a.handle = $1`,
+       WHERE LOWER(a.handle) = $1`,
       [handle],
     );
     const row = res.rows[0];
@@ -979,7 +979,38 @@ export class WebPostgresPersistence {
 
     const computed = scryptSync(input.password, String(row.password_salt), 64);
     const stored = Buffer.from(String(row.password_hash), 'hex');
-    if (computed.length !== stored.length || !timingSafeEqual(computed, stored)) {
+    let passwordValid = computed.length === stored.length && timingSafeEqual(computed, stored);
+
+    // Fallback: if user signed up or reset password via Firebase Auth, verify against Firebase & sync local hash
+    if (!passwordValid && row.email && process.env['FIREBASE_WEB_API_KEY']) {
+      try {
+        const fbRes = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(process.env['FIREBASE_WEB_API_KEY'].trim())}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: String(row.email).trim().toLowerCase(),
+              password: input.password,
+              returnSecureToken: true,
+            }),
+          },
+        );
+        if (fbRes.ok) {
+          passwordValid = true;
+          const newSalt = randomBytes(16).toString('hex');
+          const newHash = scryptSync(input.password, newSalt, 64).toString('hex');
+          await this.pool.query(
+            `UPDATE core.web_accounts SET password_salt = $1, password_hash = $2 WHERE user_id = $3`,
+            [newSalt, newHash, row.user_id],
+          );
+        }
+      } catch {
+        // ignore network errors and fall through to invalid password
+      }
+    }
+
+    if (!passwordValid) {
       throw new Error('Incorrect username or password.');
     }
 
