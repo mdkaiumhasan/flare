@@ -4152,6 +4152,135 @@ export function createFlareWebServer(
       }
 
       if (url === '/flarecontroll' || url.startsWith('/flarecontroll/')) {
+        const adminUser = (process.env['FLARE_ADMIN_USER'] ?? 'rifat_admin').trim();
+        const adminPass = (process.env['FLARE_ADMIN_PASS'] ?? '').trim();
+        const adminSecret = createHash('sha256')
+          .update(`${adminUser}:${adminPass}:flare-overwatch-gate`)
+          .digest('hex');
+
+        const parseAdminCookie = (): boolean => {
+          if (!adminPass) return false;
+          const cookieHdr = String(req.headers.cookie ?? '');
+          const m = /(?:^|;\s*)flare_admin_session=([^;]+)/.exec(cookieHdr);
+          if (!m || !m[1]) return false;
+          const parts = decodeURIComponent(m[1]).split('.');
+          if (parts.length !== 2) return false;
+          const [expStr, sig] = parts;
+          const exp = Number(expStr);
+          if (!Number.isFinite(exp) || exp < Date.now()) return false;
+          const expected = createHash('sha256').update(`${expStr}:${adminSecret}`).digest('hex');
+          const a = Buffer.from(sig ?? '', 'utf8');
+          const b = Buffer.from(expected, 'utf8');
+          return a.length === b.length && timingSafeEqual(a, b);
+        };
+
+        if (req.method === 'POST' && url === '/flarecontroll/__login') {
+          const body = await readJsonBody(req);
+          const u = String(body['username'] ?? '').trim();
+          const p = String(body['password'] ?? '');
+          if (!adminPass) {
+            return sendJson(res, 503, { error: 'Admin passcode is not configured on the server.' });
+          }
+          const uOk =
+            u.length === adminUser.length &&
+            timingSafeEqual(Buffer.from(u, 'utf8'), Buffer.from(adminUser, 'utf8'));
+          const pOk =
+            p.length === adminPass.length &&
+            timingSafeEqual(Buffer.from(p, 'utf8'), Buffer.from(adminPass, 'utf8'));
+          if (!uOk || !pOk) {
+            return sendJson(res, 401, { error: 'Invalid administrator credentials.' });
+          }
+          const exp = String(Date.now() + 12 * 60 * 60 * 1000);
+          const sig = createHash('sha256').update(`${exp}:${adminSecret}`).digest('hex');
+          res.setHeader(
+            'set-cookie',
+            `flare_admin_session=${encodeURIComponent(`${exp}.${sig}`)}; Path=/flarecontroll; HttpOnly; SameSite=Strict; Max-Age=43200`,
+          );
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (req.method === 'POST' && url === '/flarecontroll/__logout') {
+          res.setHeader(
+            'set-cookie',
+            'flare_admin_session=; Path=/flarecontroll; HttpOnly; SameSite=Strict; Max-Age=0',
+          );
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (!parseAdminCookie()) {
+          if (url.startsWith('/flarecontroll/api/')) {
+            return sendJson(res, 401, { error: 'Administrator authentication required.' });
+          }
+          const loginHtml = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Flare Sovereign Control — Admin Sign In</title>
+<style>
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif; background:#0A0D14; color:#F8FAFC; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; }
+  .card { max-width:390px; width:100%; background:#121621; border:1px solid rgba(255,255,255,0.1); border-radius:24px; padding:30px; box-shadow:0 24px 60px rgba(0,0,0,0.5); }
+  .badge { display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:700; letter-spacing:0.8px; text-transform:uppercase; color:#EC297B; background:rgba(236,41,123,0.12); border:1px solid rgba(236,41,123,0.28); padding:4px 10px; border-radius:999px; margin-bottom:14px; }
+  h1 { font-size:22px; margin:0 0 6px; letter-spacing:-0.3px; }
+  p { font-size:13px; color:#94A3B8; margin:0 0 22px; line-height:1.5; }
+  label { display:block; font-size:12px; font-weight:700; color:#94A3B8; margin-bottom:6px; }
+  input { width:100%; box-sizing:border-box; height:44px; border-radius:12px; border:1px solid rgba(255,255,255,0.12); background:#171C2A; color:#F8FAFC; padding:0 14px; font-size:14px; margin-bottom:14px; outline:none; }
+  input:focus { border-color:#EC297B; }
+  button { width:100%; height:46px; border-radius:14px; border:none; background:linear-gradient(135deg,#FF5E3A,#EC297B); color:#fff; font-size:14.5px; font-weight:700; cursor:pointer; margin-top:4px; }
+  .err { display:none; margin-bottom:14px; padding:11px 13px; border-radius:12px; background:rgba(225,29,72,0.14); border:1px solid rgba(244,63,94,0.35); border-left:4px solid #E11D48; color:#FDA4AF; font-size:12.5px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="badge">Sovereign Overwatch</div>
+  <h1>Admin Sign In</h1>
+  <p>Restricted access. Authorized Flare administrators only.</p>
+  <div id="err" class="err"></div>
+  <form id="f">
+    <label for="u">Admin Username</label>
+    <input id="u" autocomplete="username" placeholder="Admin username" required />
+    <label for="p">Passcode</label>
+    <input id="p" type="password" autocomplete="current-password" placeholder="Passcode" required />
+    <button type="submit" id="btn">Unlock Command Center</button>
+  </form>
+</div>
+<script>
+  document.getElementById('f').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = document.getElementById('err');
+    const btn = document.getElementById('btn');
+    err.style.display = 'none';
+    btn.disabled = true;
+    btn.textContent = 'Verifying...';
+    try {
+      const r = await fetch('/flarecontroll/__login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: document.getElementById('u').value.trim(),
+          password: document.getElementById('p').value
+        })
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Access denied.');
+      window.location.href = '/flarecontroll';
+    } catch (ex) {
+      err.textContent = ex.message || 'Access denied.';
+      err.style.display = 'block';
+      btn.disabled = false;
+      btn.textContent = 'Unlock Command Center';
+    }
+  });
+</script>
+</body>
+</html>`;
+          res.setHeader('content-type', 'text/html; charset=utf-8');
+          res.setHeader('cache-control', 'no-store');
+          res.writeHead(200);
+          res.end(loginHtml);
+          return;
+        }
+
         const targetPort = Number(process.env['OVERWATCH_PORT'] ?? '3001');
         const rawPath = (req.url ?? '/flarecontroll').replace(/^\/flarecontroll(?=\/|\?|$)/, '') || '/';
         const proxyPath = rawPath.startsWith('?') ? `/${rawPath}` : rawPath;
