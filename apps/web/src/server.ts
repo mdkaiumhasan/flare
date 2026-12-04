@@ -616,7 +616,11 @@ export function renderWebDashboardHtml(
       setInterval(verifyIntegrity, 5000);
 
       let state = window.__FLARE_INITIAL_STATE__;
-      let authTab = 'register', showPw = false, authToken = '';
+      let authTab = 'register', regStep = 1, regFbToken = '', regEmailVerified = false, regVerifying = false, regSending = false, regInfoMsg = '', showPw = false, authToken = '';
+      const FB_KEY = 'AIzaSyB6_5i6xneGZ-tTOHIdYV1WThrkvm_TAI4';
+      const FB_BASE = 'https://identitytoolkit.googleapis.com/v1';
+      const BAD_DOMAINS = new Set(['10minutemail.com','10minutemail.net','dispostable.com','fakeinbox.com','getnada.com','guerrillamail.com','maildrop.cc','mailinator.com','mintemail.com','mohmal.com','sharklasers.com','temp-mail.org','tempail.com','tempmail.com','tempmail.net','throwawaymail.com','trashmail.com','yopmail.com']);
+      function isBadEmail(e) { const p = String(e||'').trim().toLowerCase().split('@'); return p.length !== 2 || !p[1].includes('.') || BAD_DOMAINS.has(p[1]); }
       try {
         const savedTheme = localStorage.getItem('flare_theme');
         if (savedTheme === 'day' || savedTheme === 'night') {
@@ -999,6 +1003,49 @@ export function renderWebDashboardHtml(
         const cities = ['Dhaka', 'Chittagong', 'Sylhet', 'Rajshahi', 'Austin', 'New York', 'Toronto', 'London']
           .map((c) => '<option value="' + c + '"' + (c === authDraft.city ? ' selected' : '') + '>' + c + '</option>').join('');
 
+        // Dedicated Full-Screen Email Verification View (Exact Parity with Mobile)
+        if (authTab === 'register' && regStep === 3) {
+          const badgeInner = regEmailVerified
+            ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+            : '<span style="display:inline-flex;gap:3px;align-items:center;"><span class="wdot"></span><span class="wdot" style="animation-delay:.15s"></span><span class="wdot" style="animation-delay:.3s"></span></span>';
+          return '<style>@keyframes wdot{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-4px)}}.wdot{width:5px;height:5px;border-radius:50%;background:#fff;display:inline-block;animation:wdot 1.1s infinite ease-in-out;}</style>' +
+            '<div class="auth-page">' +
+              '<header class="auth-topbar">' +
+                '<button type="button" class="btn btn-pill btn-sm" onclick="window.flareApp.regBack()">Back</button>' +
+                '<button type="button" class="btn btn-pill btn-sm theme-toggle-btn" onclick="window.flareApp.toggleTheme()">' +
+                  (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>') +
+                '</button>' +
+              '</header>' +
+              '<div class="auth-center">' +
+                '<div style="width:100%;max-width:404px;text-align:center;padding:12px;">' +
+                  '<div style="width:112px;height:112px;border-radius:56px;margin:0 auto 22px;background:rgba(236,41,123,0.1);border:1px solid rgba(236,41,123,0.22);display:flex;align-items:center;justify-content:center;position:relative;">' +
+                    '<div style="width:72px;height:54px;border-radius:14px;background:var(--bg-card);border:1.5px solid rgba(236,41,123,0.35);display:flex;align-items:center;justify-content:center;color:#EC297B;box-shadow:0 8px 24px rgba(236,41,123,0.16);">' +
+                      '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#EC297B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m22 7-10 7L2 7"/></svg>' +
+                    '</div>' +
+                    '<div style="position:absolute;right:10px;bottom:12px;width:34px;height:34px;border-radius:17px;background:' + (regEmailVerified ? '#10B981' : '#EC297B') + ';border:3px solid var(--bg-page);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.2);">' + badgeInner + '</div>' +
+                  '</div>' +
+                  '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:26px;font-weight:800;letter-spacing:-0.025em;">' + (regEmailVerified ? 'Email verified' : 'Verify your email') + '</h1>' +
+                  '<p style="margin:0 0 22px;font-size:14px;color:var(--txt-sub);">' + (regEmailVerified ? 'Your email is confirmed. You are ready to join Flare.' : 'One quick step before you get started.') + '</p>' +
+                  '<div id="authAlert" class="form-alert" role="alert" style="border-left:4px solid #E11D48;border-radius:12px;margin-bottom:14px;text-align:left;"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
+                  (regInfoMsg ? '<div style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);color:#047857;border-radius:12px;padding:10px 14px;font-size:12.5px;font-weight:600;margin-bottom:14px;">' + esc(regInfoMsg) + '</div>' : '') +
+                  '<div style="display:flex;align-items:center;gap:14px;background:var(--bg-card);border:1px solid ' + (regEmailVerified ? 'rgba(16,185,129,0.45)' : 'var(--bdr-input)') + ';border-radius:16px;padding:14px 16px;margin-bottom:18px;text-align:left;">' +
+                    '<span style="color:' + (regEmailVerified ? '#10B981' : '#EC297B') + ';display:inline-flex;">' + IC.mail + '</span>' +
+                    '<div style="width:1px;height:28px;background:var(--bdr-input);"></div>' +
+                    '<div style="flex:1;min-width:0;"><div style="font-size:10.5px;font-weight:700;color:var(--txt-sub);letter-spacing:0.6px;">' + (regEmailVerified ? 'VERIFIED EMAIL ADDRESS' : 'VERIFICATION EMAIL SENT TO') + '</div><div style="font-size:14.5px;font-weight:700;margin-top:2px;overflow:hidden;text-overflow:ellipsis;">' + esc(authDraft.campusEmail) + '</div></div>' +
+                  '</div>' +
+                  (!regEmailVerified
+                    ? '<p style="font-size:13px;color:var(--txt-sub);line-height:1.55;margin:0 0 22px;">We&#39;ve sent you a verification link. Please check your inbox and click the link to verify your account.</p>' +
+                      '<button type="button" class="btn btn-primary" style="width:100%;height:48px;border-radius:16px;font-size:15px;" onclick="window.flareApp.verifyEmailStep()">' + (regVerifying ? 'Verifying...' : IC.check + '<span>I&#39;ve verified my email</span>') + '</button>' +
+                      '<div style="margin-top:20px;"><button type="button" style="background:none;border:none;color:#EC297B;font-size:13.5px;font-weight:700;cursor:pointer;" onclick="window.flareApp.resendVerifyEmail()">Resend verification email</button><div style="font-size:12px;color:var(--txt-sub);margin-top:6px;">Didn&#39;t receive the email? Check your spam folder.</div></div>'
+                    : '<label class="check-row" style="background:var(--bg-card);border:1px solid var(--bdr-input);border-radius:14px;padding:12px 14px;margin-bottom:18px;text-align:left;"><input id="regAgeCheck" type="checkbox" ' + (authDraft.over18 ? 'checked' : '') + ' onchange="authDraft.over18=this.checked;window.flareApp.clearAuthErr()" /><span class="check-box">' + IC.check + '</span><span>I confirm I am 18 years or older</span></label>' +
+                      '<button type="button" class="btn btn-primary" style="width:100%;height:48px;border-radius:16px;font-size:15px;" onclick="window.flareApp.completeFirebaseRegister()">Create Account</button>'
+                  ) +
+                '</div>' +
+              '</div>' +
+            '</div>';
+        }
+
+        const stepTitle = regStep === 1 ? 'Your Identity' : 'Account Security';
         return '<div class="auth-page">' +
           '<header class="auth-topbar">' +
             '<div class="brand"><div class="brand-logo">' + IC.mark + '</div><span class="brand-title">Flare</span></div>' +
@@ -1012,24 +1059,30 @@ export function renderWebDashboardHtml(
                 '<h1 style="margin:0 0 4px;font-family:var(--font-display);font-size:22px;font-weight:800;letter-spacing:-0.025em;">Meet real people nearby</h1>' +
                 '<p style="margin:0;font-size:13px;color:var(--txt-sub);">Live voice, real pods, zero bots.</p>' +
               '</div>' +
-              '<div class="seg-track" style="margin-bottom:15px;">' +
-                '<button type="button" class="seg-btn ' + (authTab === 'register' ? 'active' : '') + '" onclick="window.flareApp.setTab(\\'register\\')">' + IC.userFill + '<span>Create Account</span></button>' +
+              '<div class="seg-track" style="margin-bottom:16px;">' +
                 '<button type="button" class="seg-btn ' + (authTab === 'login' ? 'active' : '') + '" onclick="window.flareApp.setTab(\\'login\\')">' + IC.login + '<span>Sign In</span></button>' +
+                '<button type="button" class="seg-btn ' + (authTab === 'register' ? 'active' : '') + '" onclick="window.flareApp.setTab(\\'register\\')">' + IC.userFill + '<span>Create Account</span></button>' +
               '</div>' +
               (authTab === 'register'
-                ? '<form onsubmit="event.preventDefault();window.flareApp.register();" style="display:flex;flex-direction:column;gap:9px;">' +
-                    field(IC.user, 'regDisplayName', 'Full name', 'required oninput="window.flareApp.clearAuthErr()"', authDraft.displayName) +
-                    field(IC.handle, 'regHandle', 'Username', 'required oninput="window.flareApp.guardHandle(this)"', authDraft.handle) +
-                    pwField('regPassword', authDraft.password) +
-                    '<div style="display:flex;gap:8px;">' +
-                      '<div class="field-wrap" style="flex:1;"><span class="field-icon-l">' + IC.globe + '</span><select id="regCity" class="select has-l">' + cities + '</select><span class="field-icon-r" style="pointer-events:none;">' + IC.chev + '</span></div>' +
-                      '<button type="button" class="btn" style="height:41px;" onclick="window.flareApp.detectGps()">' + IC.pin + '<span id="gpsBtnText">' + (geo ? 'GPS Set' : 'Use GPS') + '</span></button>' +
-                    '</div>' +
-                    field(IC.mail, 'regCampusEmail', 'Email', 'type="email" oninput="window.flareApp.clearAuthErr()"', authDraft.campusEmail) +
-                    field(IC.pulse, 'regBio', 'Short bio', 'oninput="window.flareApp.clearAuthErr()"', authDraft.bio) +
-                    '<label class="check-row"><input id="regAgeCheck" type="checkbox" ' + (authDraft.over18 ? 'checked' : '') + ' onchange="window.flareApp.clearAuthErr()" /><span class="check-box">' + IC.check + '</span><span>I confirm I am 18 years or older</span></label>' +
+                ? '<div style="margin-bottom:14px;">' +
+                    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong style="font-size:14.5px;">' + stepTitle + '</strong><span style="font-size:12px;font-weight:700;color:#EC297B;">Step ' + regStep + ' of 3</span></div>' +
+                    '<div style="display:flex;gap:6px;"><div style="flex:1;height:4px;border-radius:99px;background:#EC297B;"></div><div style="flex:1;height:4px;border-radius:99px;background:' + (regStep >= 2 ? '#EC297B' : 'var(--bdr-input)') + ';"></div><div style="flex:1;height:4px;border-radius:99px;background:var(--bdr-input);"></div></div>' +
+                  '</div>' +
+                  '<form onsubmit="event.preventDefault();window.flareApp.regNext();" style="display:flex;flex-direction:column;gap:10px;">' +
+                    (regStep === 1
+                      ? field(IC.user, 'regDisplayName', 'Full name', 'required oninput="window.flareApp.clearAuthErr()"', authDraft.displayName) +
+                        field(IC.handle, 'regHandle', 'Username', 'required oninput="window.flareApp.guardHandle(this)"', authDraft.handle) +
+                        '<div style="display:flex;gap:8px;"><div class="field-wrap" style="flex:1;"><span class="field-icon-l">' + IC.globe + '</span><select id="regCity" class="select has-l">' + cities + '</select><span class="field-icon-r" style="pointer-events:none;">' + IC.chev + '</span></div>' +
+                        '<button type="button" class="btn" style="height:41px;" onclick="window.flareApp.detectGps()">' + IC.pin + '<span id="gpsBtnText">' + (geo ? 'GPS Set' : 'Use GPS') + '</span></button></div>'
+                      : pwField('regPassword', authDraft.password) +
+                        field(IC.mail, 'regCampusEmail', 'Email', 'type="email" required oninput="window.flareApp.clearAuthErr()"', authDraft.campusEmail) +
+                        field(IC.pulse, 'regBio', 'Short bio', 'oninput="window.flareApp.clearAuthErr()"', authDraft.bio)
+                    ) +
                     '<div id="authAlert" class="form-alert" role="alert" style="border-left:4px solid #E11D48;border-radius:12px;"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
-                    '<button type="submit" class="btn btn-primary" style="width:100%;height:43px;font-size:14px;margin-top:3px;">' + IC.userPlus + '<span>Create Account</span>' + IC.arrow + '</button>' +
+                    '<div style="display:flex;gap:10px;margin-top:4px;">' +
+                      (regStep === 2 ? '<button type="button" class="btn" style="flex:1;height:43px;border-radius:999px;justify-content:center;" onclick="window.flareApp.regBack()">Back</button>' : '') +
+                      '<button type="submit" class="btn btn-primary" style="flex:2;height:43px;border-radius:999px;font-size:14px;justify-content:center;">' + (regSending ? 'Sending link...' : 'Next') + '</button>' +
+                    '</div>' +
                   '</form>'
                 : '<form onsubmit="event.preventDefault();window.flareApp.login();" style="display:flex;flex-direction:column;gap:10px;">' +
                     field(IC.handle, 'loginHandle', 'Email or Username', 'required oninput="window.flareApp.clearAuthErr()"', authDraft.loginHandle) +
@@ -2101,7 +2154,76 @@ export function renderWebDashboardHtml(
           if (el) el.className = 'toast';
           if (toastT) { clearTimeout(toastT); toastT = null; }
         },
-        setTab: (t) => { collectAuthDraft(); authTab = t; render(); },
+        setTab: (t) => { collectAuthDraft(); authTab = t; regStep = 1; regInfoMsg = ''; render(); },
+        regBack: () => { collectAuthDraft(); regStep = Math.max(1, regStep - 1); regInfoMsg = ''; render(); },
+        regNext: async () => {
+          collectAuthDraft();
+          setAuthErr('');
+          if (regStep === 1) {
+            if (!authDraft.displayName.trim()) return setAuthErr('Please enter your full name.');
+            const h = authDraft.handle.trim();
+            if (!h || h.includes('@')) return setAuthErr('Enter a valid username without @.');
+            regStep = 2; render(); return;
+          }
+          if (regStep === 2) {
+            if (authDraft.password.length < 6) return setAuthErr('Password must be at least 6 characters.');
+            const em = authDraft.campusEmail.trim().toLowerCase();
+            if (!em || !em.includes('@') || isBadEmail(em)) return setAuthErr('Please enter a real email address. Temporary emails are not allowed.');
+            regSending = true; render();
+            try {
+              const sRes = await fetch(FB_BASE + '/accounts:signUp?key=' + FB_KEY, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ email: em, password: authDraft.password, returnSecureToken: true }) });
+              const sData = await sRes.json();
+              if (sRes.ok && sData.idToken) {
+                regFbToken = sData.idToken;
+                await fetch(FB_BASE + '/accounts:sendOobCode?key=' + FB_KEY, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ requestType: 'VERIFY_EMAIL', idToken: regFbToken }) });
+                regEmailVerified = false; regStep = 3;
+              } else if (sData && sData.error && sData.error.message === 'EMAIL_EXISTS') {
+                const lRes = await fetch(FB_BASE + '/accounts:signInWithPassword?key=' + FB_KEY, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ email: em, password: authDraft.password, returnSecureToken: true }) });
+                const lData = await lRes.json();
+                if (!lRes.ok || !lData.idToken) throw new Error('An account with this email already exists. Please sign in.');
+                regFbToken = lData.idToken;
+                const lk = await (await fetch(FB_BASE + '/accounts:lookup?key=' + FB_KEY, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ idToken: regFbToken }) })).json();
+                regEmailVerified = Boolean(lk.users && lk.users[0] && lk.users[0].emailVerified);
+                if (!regEmailVerified) await fetch(FB_BASE + '/accounts:sendOobCode?key=' + FB_KEY, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ requestType: 'VERIFY_EMAIL', idToken: regFbToken }) }).catch(() => {});
+                regStep = 3;
+              } else {
+                throw new Error((sData && sData.error && sData.error.message) ? sData.error.message.replace(/_/g, ' ') : 'Could not send verification email.');
+              }
+            } catch (e) { regSending = false; render(); setAuthErr(e.message || String(e)); return; }
+            regSending = false; render();
+          }
+        },
+        verifyEmailStep: async () => {
+          if (regVerifying || !regFbToken) return;
+          regVerifying = true; regInfoMsg = ''; render();
+          try {
+            const lk = await (await fetch(FB_BASE + '/accounts:lookup?key=' + FB_KEY, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ idToken: regFbToken }) })).json();
+            if (lk.users && lk.users[0] && lk.users[0].emailVerified) {
+              regEmailVerified = true;
+            } else {
+              regVerifying = false; render();
+              setAuthErr('Not verified yet. Open the verification email in your inbox and click the link, then try again.');
+              return;
+            }
+          } catch (e) { regVerifying = false; render(); setAuthErr(e.message || String(e)); return; }
+          regVerifying = false; render();
+        },
+        resendVerifyEmail: async () => {
+          if (!regFbToken) return;
+          try {
+            await fetch(FB_BASE + '/accounts:sendOobCode?key=' + FB_KEY, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ requestType: 'VERIFY_EMAIL', idToken: regFbToken }) });
+            regInfoMsg = 'Verification email resent! Please check your inbox.'; render();
+          } catch (e) { setAuthErr('Could not resend verification email right now.'); }
+        },
+        completeFirebaseRegister: async () => {
+          if (!authDraft.over18) return setAuthErr('Please confirm you are 18 years or older.');
+          try {
+            const r = await api('POST', '/api/auth/firebase', { idToken: regFbToken, displayName: authDraft.displayName, handle: authDraft.handle, city: authDraft.city, bio: authDraft.bio });
+            authToken = r.token;
+            try { sessionStorage.setItem('flare_auth_token', authToken); } catch (_e) {}
+            await sync('Welcome, ' + r.user.displayName + '!');
+          } catch (e) { setAuthErr(e.message || String(e)); }
+        },
         togglePw: () => {
           showPw = !showPw;
           ['regPassword', 'loginPassword'].forEach((id) => {
@@ -2161,8 +2283,18 @@ export function renderWebDashboardHtml(
           try {
             setAuthErr('');
             const handleRaw = val('loginHandle').trim();
-            if (handleRaw.includes('@')) return setAuthErr('Enter your username without @.');
-            const r = await api('POST', '/api/auth/login', { handle: handleRaw, password: val('loginPassword') });
+            const pw = val('loginPassword');
+            if (handleRaw.includes('@')) {
+              const lRes = await fetch(FB_BASE + '/accounts:signInWithPassword?key=' + FB_KEY, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ email: handleRaw.toLowerCase(), password: pw, returnSecureToken: true }) });
+              const lData = await lRes.json();
+              if (!lRes.ok || !lData.idToken) throw new Error('Incorrect email or password.');
+              const r = await api('POST', '/api/auth/firebase', { idToken: lData.idToken });
+              authToken = r.token;
+              try { sessionStorage.setItem('flare_auth_token', authToken); } catch (_e) {}
+              await sync('Signed in as @' + r.user.handle);
+              return;
+            }
+            const r = await api('POST', '/api/auth/login', { handle: handleRaw, password: pw });
             authToken = r.token;
             try { sessionStorage.setItem('flare_auth_token', authToken); } catch (_e) {}
             await sync('Signed in as @' + r.user.handle);
@@ -2959,7 +3091,7 @@ function readJsonBody(req: IncomingMessage, maxBytes = 16 * 1024 * 1024): Promis
 
 export const WEB_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'content-security-policy':
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://res.cloudinary.com data: blob:; media-src 'self' https://res.cloudinary.com data: blob:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://api.cloudinary.com ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'x-xss-protection': '1; mode=block',
