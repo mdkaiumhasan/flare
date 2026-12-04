@@ -207,6 +207,20 @@ export class FlareMobileAppController {
           void storage.setItem('flare_cached_feed', JSON.stringify(this.remoteFeedCapsules.slice(0, 10)));
         }
       }
+      // Also hydrate real nearbyUsers for the Home top story carousel
+      try {
+        const snap = (await this.liveApiClient.fetchState(this.state.activeTalkThreadId)) as unknown as Record<string, unknown> | null;
+        if (snap && Array.isArray(snap['nearbyUsers'])) {
+          const users = (snap['nearbyUsers'] as Array<Record<string, unknown>>).map((u) => ({
+            userId: String(u['userId'] ?? ''),
+            handle: String(u['handle'] ?? ''),
+            displayName: String(u['displayName'] ?? u['handle'] ?? 'Flare User'),
+            avatarDataUrl: (u['avatarDataUrl'] as string | null) ?? null,
+            cityLabel: String(u['cityLabel'] ?? 'Dhaka'),
+          }));
+          this.state = { ...this.state, nearbyUsers: users };
+        }
+      } catch {}
       this.notify();
     } catch {
       // Fallback to full /api/state if /api/feed is not yet deployed

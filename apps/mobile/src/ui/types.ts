@@ -68,6 +68,13 @@ export interface MobileAppState {
   readonly inspectedPost?: MobileCapsule | null;
   readonly isSubmittingPost: boolean;
   readonly isRefreshingFeed?: boolean;
+  readonly nearbyUsers?: ReadonlyArray<{
+    readonly userId: string;
+    readonly handle: string;
+    readonly displayName: string;
+    readonly avatarDataUrl?: string | null;
+    readonly cityLabel?: string;
+  }>;
   readonly isLoadingMoreFeed?: boolean;
   readonly hasMoreFeed?: boolean;
   readonly isUpdatingProfile?: boolean;

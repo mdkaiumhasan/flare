@@ -68,33 +68,39 @@ export function renderMobileHomeScreen(
           theme: state.theme,
         })
       : null,
-    // Stories Ring Carousel
-    View(
+    // Stories / Nearby Real Users Horizontal Carousel
+    ScrollView(
       {
         testId: 'home_stories_carousel',
+        horizontal: true,
+        showsHorizontalScrollIndicator: false,
         style: {
-          flexDirection: 'row',
-          gap: 12,
           backgroundColor: cardBg,
           borderRadius: 18,
           borderWidth: 1,
           borderColor: bdrColor,
-          padding: 12,
           marginBottom: 14,
+        },
+        contentContainerStyle: {
+          flexDirection: 'row',
+          gap: 14,
+          padding: 12,
+          alignItems: 'center',
         },
       },
       // Current User Story
       TouchableOpacity(
         {
           testId: 'story_item_self',
-          style: { alignItems: 'center', gap: 4 },
+          onPress: () => actions.navigate('profile'),
+          style: { alignItems: 'center', gap: 4, width: 60 },
         },
         View(
           {
             style: {
-              width: 52,
-              height: 52,
-              borderRadius: 26,
+              width: 54,
+              height: 54,
+              borderRadius: 27,
               borderWidth: 2,
               borderColor: '#EC297B',
               padding: 2,
@@ -105,14 +111,15 @@ export function renderMobileHomeScreen(
           user?.profile.avatarDataUrl
             ? Image({
                 source: { uri: user.profile.avatarDataUrl },
-                style: { width: 44, height: 44, borderRadius: 22 },
+                resizeMode: 'cover',
+                style: { width: 46, height: 46, borderRadius: 23 },
               })
             : View(
                 {
                   style: {
-                    width: 44,
-                    height: 44,
-                    borderRadius: 22,
+                    width: 46,
+                    height: 46,
+                    borderRadius: 23,
                     backgroundColor: '#EC297B',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -122,10 +129,59 @@ export function renderMobileHomeScreen(
               )
         ),
         Text(
-          { style: { fontSize: 11, fontWeight: '600', color: txtColor } },
+          { style: { fontSize: 11, fontWeight: '600', color: txtColor }, numberOfLines: 1 },
           'You'
         )
-      )
+      ),
+      ...(state.nearbyUsers ?? []).map((peer) => {
+        const firstName = (peer.displayName || peer.handle || 'User').split(' ')[0] ?? 'User';
+        const initial = firstName.slice(0, 1).toUpperCase();
+        return TouchableOpacity(
+          {
+            key: peer.userId || peer.handle,
+            testId: `story_item_${peer.handle}`,
+            onPress: () => actions.navigate('talks'),
+            style: { alignItems: 'center', gap: 4, width: 60 },
+          },
+          View(
+            {
+              style: {
+                width: 54,
+                height: 54,
+                borderRadius: 27,
+                borderWidth: 2,
+                borderColor: '#EC297B',
+                padding: 2,
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+            },
+            peer.avatarDataUrl
+              ? Image({
+                  source: { uri: peer.avatarDataUrl },
+                  resizeMode: 'cover',
+                  style: { width: 46, height: 46, borderRadius: 23 },
+                })
+              : View(
+                  {
+                    style: {
+                      width: 46,
+                      height: 46,
+                      borderRadius: 23,
+                      backgroundColor: isNight ? '#1E2438' : '#FDF2F8',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    },
+                  },
+                  Text({ style: { color: '#EC297B', fontSize: 16, fontWeight: '800' } }, initial)
+                )
+          ),
+          Text(
+            { style: { fontSize: 11, fontWeight: '600', color: txtColor }, numberOfLines: 1 },
+            firstName
+          )
+        );
+      })
     ),
     // Multimodal Moment Composer
     renderMobileComposer(state, actions),
