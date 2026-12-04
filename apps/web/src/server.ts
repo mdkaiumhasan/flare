@@ -4020,24 +4020,36 @@ export function createFlareWebServer(
     }
     auth.getRedirectResult().then(async (res) => {
       if (res && res.user) {
+        sessionStorage.removeItem('flare_g_started');
         await finishWithUser(res.user);
+      } else if (!sessionStorage.getItem('flare_g_started')) {
+        sessionStorage.setItem('flare_g_started', '1');
+        statusEl.textContent = 'Opening Google Accounts...';
+        auth.signInWithRedirect(provider);
       } else {
+        sessionStorage.removeItem('flare_g_started');
         statusEl.textContent = 'Tap below to continue with your Google account.';
         goBtn.style.display = 'inline-flex';
       }
     }).catch((e) => {
+      sessionStorage.removeItem('flare_g_started');
       errEl.textContent = e && e.message ? e.message : String(e);
       goBtn.style.display = 'inline-flex';
     });
     goBtn.addEventListener('click', () => {
       errEl.textContent = '';
-      statusEl.textContent = 'Redirecting to Google...';
+      sessionStorage.setItem('flare_g_started', '1');
+      statusEl.textContent = 'Opening Google Accounts...';
       auth.signInWithRedirect(provider);
     });
   }
 </script>
 </body>
 </html>`;
+        res.setHeader(
+          'content-security-policy',
+          "default-src 'self' https://flareanalyticss.firebaseapp.com https://*.google.com https://*.googleapis.com https://www.gstatic.com; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://flareanalyticss.firebaseapp.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.googleapis.com https://*.google.com https://flareanalyticss.firebaseapp.com; frame-src https://flareanalyticss.firebaseapp.com https://accounts.google.com;"
+        );
         res.setHeader('content-type', 'text/html; charset=utf-8');
         res.setHeader('cache-control', 'no-store');
         res.writeHead(200);
