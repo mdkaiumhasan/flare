@@ -144,6 +144,29 @@ export async function firebaseResendVerification(idToken: string): Promise<void>
   }
 }
 
+export async function firebaseSendPasswordReset(email: string): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@') || isDisposableEmailClient(cleanEmail)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  const res = await fetch(`${IDENTITY_BASE}/accounts:sendOobCode?key=${FIREBASE_API_KEY}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      requestType: 'PASSWORD_RESET',
+      email: cleanEmail,
+    }),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+    const code = data.error?.message ?? '';
+    if (code === 'EMAIL_NOT_FOUND') {
+      throw new Error('No account found with this email address.');
+    }
+    throw new Error('Could not send password reset email right now. Please try again.');
+  }
+}
+
 export async function firebaseSignInVerified(
   email: string,
   password: string

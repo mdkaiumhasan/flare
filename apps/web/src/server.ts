@@ -1003,6 +1003,30 @@ export function renderWebDashboardHtml(
         const cities = ['Dhaka', 'Chittagong', 'Sylhet', 'Rajshahi', 'Austin', 'New York', 'Toronto', 'London']
           .map((c) => '<option value="' + c + '"' + (c === authDraft.city ? ' selected' : '') + '>' + c + '</option>').join('');
 
+        // Dedicated Full-Screen Forgot Password View (Exact Parity with Mobile)
+        if (authTab === 'forgot') {
+          return '<div class="auth-page">' +
+            '<header class="auth-topbar">' +
+              '<button type="button" class="btn btn-pill btn-sm" onclick="window.flareApp.setTab(\\'login\\')">Back</button>' +
+              '<button type="button" class="btn btn-pill btn-sm theme-toggle-btn" onclick="window.flareApp.toggleTheme()">' +
+                (isDay ? IC.sun + '<span>Light</span>' : IC.moon + '<span>Dark</span>') +
+              '</button>' +
+            '</header>' +
+            '<div class="auth-center">' +
+              '<div class="auth-card">' +
+                '<h1 style="margin:0 0 6px;font-family:var(--font-display);font-size:22px;font-weight:800;">Reset password</h1>' +
+                '<p style="margin:0 0 18px;font-size:13.5px;color:var(--txt-sub);line-height:1.5;">Enter your registered email address and we will send you a password reset link.</p>' +
+                '<div id="authAlert" class="form-alert" role="alert" style="border-left:4px solid #E11D48;border-radius:12px;margin-bottom:12px;"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
+                (regInfoMsg ? '<div style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);color:#047857;border-radius:12px;padding:10px 14px;font-size:12.5px;font-weight:600;margin-bottom:14px;">' + esc(regInfoMsg) + '</div>' : '') +
+                '<form onsubmit="event.preventDefault();window.flareApp.sendPasswordReset();" style="display:flex;flex-direction:column;gap:12px;">' +
+                  field(IC.mail, 'forgotEmail', 'Email', 'type="email" required oninput="window.flareApp.clearAuthErr()"', authDraft.campusEmail) +
+                  '<button type="submit" class="btn btn-primary" style="width:100%;height:44px;border-radius:14px;font-size:14.5px;justify-content:center;">' + (regSending ? 'Sending...' : 'Send Reset Link') + '</button>' +
+                '</form>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+        }
+
         // Dedicated Full-Screen Email Verification View (Exact Parity with Mobile)
         if (authTab === 'register' && regStep === 3) {
           const badgeInner = regEmailVerified
@@ -1085,8 +1109,9 @@ export function renderWebDashboardHtml(
                     '</div>' +
                   '</form>'
                 : '<form onsubmit="event.preventDefault();window.flareApp.login();" style="display:flex;flex-direction:column;gap:10px;">' +
-                    field(IC.handle, 'loginHandle', 'Email or Username', 'required oninput="window.flareApp.clearAuthErr()"', authDraft.loginHandle) +
+                    field(IC.handle, 'loginHandle', '@username or Email', 'required oninput="window.flareApp.clearAuthErr()"', authDraft.loginHandle) +
                     pwField('loginPassword', authDraft.loginPassword) +
+                    '<div style="display:flex;justify-content:flex-end;margin-top:-4px;"><button type="button" style="background:none;border:none;color:#EC297B;font-size:12.5px;font-weight:700;cursor:pointer;padding:2px 0;" onclick="window.flareApp.openForgot()">Forgot password?</button></div>' +
                     '<div id="authAlert" class="form-alert" role="alert" style="border-left:4px solid #E11D48;border-radius:12px;"><span style="display:inline-flex;margin-top:1px;">' + IC.alert + '</span><span id="authAlertMsg"></span></div>' +
                     '<button type="submit" class="btn btn-primary" style="width:100%;height:43px;font-size:14px;margin-top:3px;">' + IC.login + '<span>Sign In</span>' + IC.arrow + '</button>' +
                   '</form>'
@@ -2155,6 +2180,29 @@ export function renderWebDashboardHtml(
           if (toastT) { clearTimeout(toastT); toastT = null; }
         },
         setTab: (t) => { collectAuthDraft(); authTab = t; regStep = 1; regInfoMsg = ''; render(); },
+        openForgot: () => {
+          collectAuthDraft();
+          const cur = (authDraft.loginHandle || '').trim();
+          if (cur.includes('@') && !cur.startsWith('@')) authDraft.campusEmail = cur;
+          authTab = 'forgot'; regInfoMsg = ''; render();
+        },
+        sendPasswordReset: async () => {
+          const em = val('forgotEmail').trim().toLowerCase();
+          authDraft.campusEmail = em;
+          setAuthErr(''); regInfoMsg = '';
+          if (!em || !em.includes('@') || isBadEmail(em)) return setAuthErr('Please enter a valid email address.');
+          regSending = true; render();
+          try {
+            const res = await fetch(FB_BASE + '/accounts:sendOobCode?key=' + FB_KEY, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ requestType: 'PASSWORD_RESET', email: em }) });
+            if (!res.ok) {
+              const d = await res.json().catch(() => ({}));
+              const code = d && d.error && d.error.message ? d.error.message : '';
+              throw new Error(code === 'EMAIL_NOT_FOUND' ? 'No account found with this email address.' : 'Could not send password reset email right now.');
+            }
+            regInfoMsg = 'Password reset link sent to ' + em + '. Check your inbox and spam folder, set a new password, then sign in.';
+          } catch (e) { regSending = false; render(); setAuthErr(e.message || String(e)); return; }
+          regSending = false; render();
+        },
         regBack: () => { collectAuthDraft(); regStep = Math.max(1, regStep - 1); regInfoMsg = ''; render(); },
         regNext: async () => {
           collectAuthDraft();
@@ -2284,7 +2332,8 @@ export function renderWebDashboardHtml(
             setAuthErr('');
             const handleRaw = val('loginHandle').trim();
             const pw = val('loginPassword');
-            if (handleRaw.includes('@')) {
+            const isEmail = handleRaw.includes('@') && !handleRaw.startsWith('@');
+            if (isEmail) {
               const lRes = await fetch(FB_BASE + '/accounts:signInWithPassword?key=' + FB_KEY, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ email: handleRaw.toLowerCase(), password: pw, returnSecureToken: true }) });
               const lData = await lRes.json();
               if (!lRes.ok || !lData.idToken) throw new Error('Incorrect email or password.');
@@ -2294,7 +2343,8 @@ export function renderWebDashboardHtml(
               await sync('Signed in as @' + r.user.handle);
               return;
             }
-            const r = await api('POST', '/api/auth/login', { handle: handleRaw, password: pw });
+            const cleanHandle = handleRaw.startsWith('@') ? handleRaw.slice(1) : handleRaw;
+            const r = await api('POST', '/api/auth/login', { handle: cleanHandle, password: pw });
             authToken = r.token;
             try { sessionStorage.setItem('flare_auth_token', authToken); } catch (_e) {}
             await sync('Signed in as @' + r.user.handle);

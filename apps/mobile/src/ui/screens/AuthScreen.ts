@@ -14,6 +14,7 @@ import { FLARE_OFFICIAL_LOGO_DATA_URI } from '../assets-base64.js';
 import {
   firebaseCheckEmailVerified,
   firebaseResendVerification,
+  firebaseSendPasswordReset,
   firebaseSignInVerified,
   firebaseSignUpAndSendVerification,
   isDisposableEmailClient,
@@ -21,7 +22,7 @@ import {
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
 export interface MobileAuthScreenLocalState {
-  mode: 'signin' | 'register';
+  mode: 'signin' | 'register' | 'forgot';
   registerStep?: 1 | 2 | 3;
   displayName: string;
   handle: string;
@@ -53,6 +54,7 @@ export function renderMobileAuthScreen(
   const subColor = isNight ? '#94A3B8' : '#64748B';
 
   const isRegister = authLocal.mode === 'register';
+  const isForgot = authLocal.mode === 'forgot';
   const step: 1 | 2 | 3 = authLocal.registerStep ?? 1;
 
   const cleanUiError = (raw: string | null): string | null => {
@@ -135,6 +137,160 @@ export function renderMobileAuthScreen(
           )
         )
       : null;
+
+  // Dedicated Full-Screen Forgot Password Screen
+  if (isForgot) {
+    return ScrollView(
+      {
+        testId: 'mobile_forgot_password_screen',
+        style: { flex: 1, width: '100%', backgroundColor: pageBg },
+        contentContainerStyle: {
+          flexGrow: 1,
+          width: '100%',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 24,
+        },
+      },
+      View(
+        {
+          style: {
+            width: '100%',
+            maxWidth: 404,
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 24,
+          },
+        },
+        TouchableOpacity(
+          {
+            testId: 'forgot_back_btn',
+            onPress: () => setAuthLocal({ mode: 'signin', errorMessage: null, infoMessage: null }),
+            style: {
+              paddingHorizontal: 14,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: isNight ? '#1B2132' : '#FFFFFF',
+              borderWidth: 1,
+              borderColor: bdrColor,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text({ style: { fontSize: 13, fontWeight: '700', color: txtColor } }, 'Back')
+        ),
+        TouchableOpacity(
+          {
+            testId: 'auth_theme_toggle_btn',
+            onPress: () => actions.toggleTheme(),
+            style: {
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: isNight ? '#1B2132' : '#FFFFFF',
+              borderWidth: 1,
+              borderColor: bdrColor,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Icon({ name: isNight ? IC.MOON : IC.SUN, size: 19, color: txtColor })
+        )
+      ),
+      View(
+        {
+          style: {
+            width: '100%',
+            maxWidth: 404,
+            backgroundColor: cardBg,
+            borderRadius: 24,
+            borderWidth: 1,
+            borderColor: bdrColor,
+            padding: 24,
+          },
+        },
+        Text(
+          { style: { fontSize: 22, fontWeight: '800', color: txtColor, marginBottom: 6 } },
+          'Reset password'
+        ),
+        Text(
+          { style: { fontSize: 13.5, color: subColor, lineHeight: 19, marginBottom: 18 } },
+          'Enter your registered email address and we will send you a password reset link.'
+        ),
+        renderErrorCard(displayError),
+        authLocal.infoMessage
+          ? View(
+              {
+                style: {
+                  backgroundColor: isNight ? 'rgba(16, 185, 129, 0.14)' : '#ECFDF5',
+                  borderWidth: 1,
+                  borderColor: 'rgba(16, 185, 129, 0.35)',
+                  borderRadius: 12,
+                  padding: 12,
+                  marginBottom: 14,
+                },
+              },
+              Text(
+                { style: { color: isNight ? '#34D399' : '#047857', fontSize: 12.5, fontWeight: '600', lineHeight: 18 } },
+                authLocal.infoMessage
+              )
+            )
+          : null,
+        Text({ style: { fontSize: 12, fontWeight: '700', color: subColor, marginBottom: 6 } }, 'Email'),
+        TextInput({
+          testId: 'forgot_email_input',
+          value: authLocal.campusEmail,
+          onChangeText: (v: string) => setAuthLocal({ campusEmail: v }),
+          placeholder: 'Email',
+          placeholderTextColor: subColor,
+          autoCapitalize: 'none',
+          keyboardType: 'email-address',
+          style: {
+            height: 44,
+            backgroundColor: inputBg,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: bdrColor,
+            paddingHorizontal: 14,
+            fontSize: 14,
+            color: txtColor,
+            marginBottom: 16,
+          },
+        }),
+        TouchableOpacity(
+          {
+            testId: 'forgot_submit_btn',
+            onPress: async () => {
+              if (authLocal.isSubmitting) return;
+              setAuthLocal({ isSubmitting: true, errorMessage: null, infoMessage: null });
+              try {
+                await firebaseSendPasswordReset(authLocal.campusEmail);
+                setAuthLocal({
+                  infoMessage: `Password reset link sent to ${authLocal.campusEmail.trim()}. Check your inbox and spam folder, set a new password, then sign in.`,
+                });
+              } catch (e: unknown) {
+                setAuthLocal({ errorMessage: e instanceof Error ? e.message : String(e) });
+              } finally {
+                setAuthLocal({ isSubmitting: false });
+              }
+            },
+            style: {
+              height: 46,
+              borderRadius: 14,
+              backgroundColor: '#EC297B',
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text(
+            { style: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '700' } },
+            authLocal.isSubmitting ? 'Sending...' : 'Send Reset Link'
+          )
+        )
+      )
+    );
+  }
 
   // Dedicated Full-Screen Email Verification Screen (FLARE Theme)
   if (isRegister && step === 3 && process.env['NODE_ENV'] !== 'test') {
@@ -785,12 +941,12 @@ export function renderMobileAuthScreen(
       !isRegister
         ? View(
             { testId: 'auth_signin_fields' },
-            Text({ style: labelStyle }, 'Email or Username'),
+            Text({ style: labelStyle }, '@username or Email'),
             TextInput({
               testId: 'auth_handle_input',
               value: authLocal.handle,
               onChangeText: (v: string) => setAuthLocal({ handle: v }),
-              placeholder: 'Email or Username',
+              placeholder: '@username or Email',
               placeholderTextColor: subColor,
               autoCapitalize: 'none',
               keyboardType: 'email-address',
@@ -805,7 +961,24 @@ export function renderMobileAuthScreen(
               placeholderTextColor: subColor,
               secureTextEntry: true,
               style: inputStyle,
-            })
+            }),
+            TouchableOpacity(
+              {
+                testId: 'auth_forgot_password_btn',
+                onPress: () =>
+                  setAuthLocal({
+                    mode: 'forgot',
+                    campusEmail: authLocal.handle.includes('@') && !authLocal.handle.startsWith('@') ? authLocal.handle.trim() : authLocal.campusEmail,
+                    errorMessage: null,
+                    infoMessage: null,
+                  }),
+                style: { alignSelf: 'flex-end', marginTop: -4, marginBottom: 8, paddingVertical: 4 },
+              },
+              Text(
+                { style: { fontSize: 12.5, fontWeight: '700', color: '#EC297B' } },
+                'Forgot password?'
+              )
+            )
           )
         : step === 1
           ? View(
@@ -1282,7 +1455,8 @@ export function renderMobileAuthScreen(
                         }
                       } else {
                         const identifier = authLocal.handle.trim();
-                        if (identifier.includes('@') && process.env['NODE_ENV'] !== 'test' && actions.loginWithFirebase) {
+                        const isEmail = identifier.includes('@') && !identifier.startsWith('@');
+                        if (isEmail && process.env['NODE_ENV'] !== 'test' && actions.loginWithFirebase) {
                           const fbRes = await firebaseSignInVerified(identifier, authLocal.password);
                           if (!fbRes.ok) {
                             setAuthLocal({
@@ -1294,7 +1468,8 @@ export function renderMobileAuthScreen(
                           }
                           await actions.loginWithFirebase(fbRes.idToken);
                         } else {
-                          await actions.login(identifier, authLocal.password);
+                          const cleanHandle = identifier.startsWith('@') ? identifier.slice(1) : identifier;
+                          await actions.login(cleanHandle, authLocal.password);
                         }
                       }
                     } catch (err: unknown) {
