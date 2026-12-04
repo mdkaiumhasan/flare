@@ -463,7 +463,7 @@ globalThis.FlareSessionStorage = {
 globalThis.FlareAuthBridge = {
   openGoogleSignIn: async () => {
     try {
-      await ReactNative.Linking.openURL('https://flare-tau-three.vercel.app/auth/google-mobile');
+      await ReactNative.Linking.openURL('https://flareapps.vercel.app/auth/google-mobile');
     } catch (e) {
       ReactNative.Alert.alert('Sign-In Error', 'Could not open browser for Google Sign-In.');
     }
