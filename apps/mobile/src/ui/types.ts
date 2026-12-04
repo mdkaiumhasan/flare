@@ -97,6 +97,7 @@ export interface MobileAppActions {
     over18Confirmed: boolean;
   }): Promise<void>;
   login(handle: string, password: string): Promise<void>;
+  loginWithFirebase?(idToken: string): Promise<void>;
   updateProfile(patch: Record<string, unknown>): Promise<void>;
   setComposerText(text: string): void;
   setComposerModality(modality: 'LIVE_KEYSTROKE' | 'VOICE_WAVEFORM' | 'DUAL_LIVE_LENS' | 'LIVE_VIDEO'): void;

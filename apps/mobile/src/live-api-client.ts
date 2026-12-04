@@ -272,6 +272,17 @@ export class FlareMobileLiveApiClient {
     return out;
   }
 
+  public async loginWithFirebase(idToken: string): Promise<{ token: string; user: Record<string, unknown> }> {
+    const out = await this.request<{ token: string; user: Record<string, unknown> }>(
+      'POST',
+      '/api/auth/firebase',
+      { idToken },
+      false
+    );
+    await this.setAuthToken(out.token);
+    return out;
+  }
+
   public async logout(): Promise<void> {
     const tokenToRevoke = this.authToken;
     await this.setAuthToken(null);

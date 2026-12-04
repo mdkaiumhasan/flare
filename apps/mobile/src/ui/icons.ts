@@ -72,4 +72,8 @@ export const IC = {
   SHIELD: 'shield-checkmark-outline',
   GLOBE: 'globe-outline',
   SPARKLES: 'sparkles-outline',
+  MAIL: 'mail-outline',
+  LOGO_GOOGLE: 'logo-google',
+  LOGO_APPLE: 'logo-apple',
+  LOGO_FACEBOOK: 'logo-facebook',
 } as const;

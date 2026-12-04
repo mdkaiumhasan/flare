@@ -315,17 +315,49 @@ export class FlareMobileAppController {
         this.updateState({ activeToast: null });
       },
       requestLogout: () => {
-        const modal = this.localEngine.requestLogout();
-        this.updateState({ logoutModal: modal });
+        const handle = this.state.currentUser?.handle ?? 'account';
+        try {
+          const modal = this.localEngine.requestLogout();
+          this.updateState({ logoutModal: modal });
+        } catch {
+          this.updateState({
+            logoutModal: {
+              isOpen: true,
+              title: 'Log out of Flare?',
+              message: `Are you sure you want to log out of @${handle} on this device? You can sign back in anytime.`,
+              cancelLabel: 'Cancel',
+              confirmLabel: 'Log Out',
+            },
+          });
+        }
       },
       cancelLogout: () => {
-        const modal = this.localEngine.cancelLogout();
-        this.updateState({ logoutModal: modal });
+        try {
+          const modal = this.localEngine.cancelLogout();
+          this.updateState({ logoutModal: modal });
+        } catch {
+          this.updateState({
+            logoutModal: {
+              ...this.state.logoutModal,
+              isOpen: false,
+            },
+          });
+        }
       },
       confirmLogout: () => {
-        this.localEngine.confirmLogout();
+        try {
+          this.localEngine.confirmLogout();
+        } catch {
+          // localEngine may not have a local user when logged in via liveApiClient
+        }
         this.remoteFeedCapsules = [];
-        const closedModal = this.localEngine.getLogoutConfirmationState();
+        const closedModal = {
+          isOpen: false,
+          title: 'Log out of Flare?',
+          message: '',
+          cancelLabel: 'Cancel' as const,
+          confirmLabel: 'Log Out' as const,
+        };
 
         if (process.env['NODE_ENV'] === 'test') {
           void this.liveApiClient.logout();
@@ -397,6 +429,17 @@ export class FlareMobileAppController {
         const user = res?.user
           ? normalizeRemoteUser(res.user as Record<string, unknown>)
           : this.localEngine.login(handle, password).user;
+        await this.persistUserSession(user);
+        this.updateState({
+          isAuthenticated: true,
+          currentUser: user,
+          activeSurface: 'radar',
+        });
+        void this.refreshRemoteState();
+      },
+      loginWithFirebase: async (idToken: string) => {
+        const res = await this.liveApiClient.loginWithFirebase(idToken);
+        const user = normalizeRemoteUser(res.user as Record<string, unknown>);
         await this.persistUserSession(user);
         this.updateState({
           isAuthenticated: true,

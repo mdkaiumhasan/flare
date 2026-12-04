@@ -3957,6 +3957,94 @@ export function createFlareWebServer(
         return;
       }
 
+      if (req.method === 'GET' && url === '/auth/google-mobile') {
+        const apiKey = process.env['FIREBASE_WEB_API_KEY']?.trim() || '';
+        const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Sign in to Flare with Google</title>
+<style>
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif; background:#0A0D14; color:#F8FAFC; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; }
+  .card { max-width:380px; width:100%; background:#121621; border:1px solid rgba(255,255,255,0.1); border-radius:24px; padding:28px; text-align:center; }
+  h1 { font-size:20px; margin:0 0 8px; }
+  p { font-size:13.5px; color:#94A3B8; margin:0 0 20px; line-height:1.5; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; width:100%; height:46px; border-radius:999px; border:none; background:#EC297B; color:#fff; font-size:14px; font-weight:700; cursor:pointer; text-decoration:none; }
+  .err { color:#FB7185; font-size:13px; margin-top:12px; }
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+</head>
+<body>
+<div class="card">
+  <h1>Sign in to Flare</h1>
+  <p id="status">Connecting to Google Sign-In...</p>
+  <button id="goBtn" class="btn" style="display:none;">Continue with Google</button>
+  <a id="openApp" class="btn" style="display:none;">Return to Flare App</a>
+  <div id="err" class="err"></div>
+</div>
+<script>
+  const apiKey = ${JSON.stringify(apiKey)};
+  const statusEl = document.getElementById('status');
+  const goBtn = document.getElementById('goBtn');
+  const openApp = document.getElementById('openApp');
+  const errEl = document.getElementById('err');
+  if (!apiKey) {
+    statusEl.textContent = 'Google Sign-In is not configured on the server.';
+  } else {
+    firebase.initializeApp({
+      apiKey,
+      authDomain: 'flareanalyticss.firebaseapp.com',
+      projectId: 'flareanalyticss'
+    });
+    const auth = firebase.auth();
+    const provider = new firebase.auth.GoogleAuthProvider();
+    async function finishWithUser(user) {
+      statusEl.textContent = 'Signing you into Flare...';
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/auth/firebase', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.token) {
+        throw new Error(data.error || 'Could not complete Flare sign-in.');
+      }
+      const deepLink = 'flare://auth?token=' + encodeURIComponent(data.token);
+      statusEl.textContent = 'Signed in! Returning to Flare...';
+      openApp.href = deepLink;
+      openApp.style.display = 'inline-flex';
+      window.location.href = deepLink;
+    }
+    auth.getRedirectResult().then(async (res) => {
+      if (res && res.user) {
+        await finishWithUser(res.user);
+      } else {
+        statusEl.textContent = 'Tap below to continue with your Google account.';
+        goBtn.style.display = 'inline-flex';
+      }
+    }).catch((e) => {
+      errEl.textContent = e && e.message ? e.message : String(e);
+      goBtn.style.display = 'inline-flex';
+    });
+    goBtn.addEventListener('click', () => {
+      errEl.textContent = '';
+      statusEl.textContent = 'Redirecting to Google...';
+      auth.signInWithRedirect(provider);
+    });
+  }
+</script>
+</body>
+</html>`;
+        res.setHeader('content-type', 'text/html; charset=utf-8');
+        res.setHeader('cache-control', 'no-store');
+        res.writeHead(200);
+        res.end(html);
+        return;
+      }
+
       if (req.method === 'POST' && url === '/api/auth/register') {
         const body = await readJsonBody(req);
         if (usePg) {

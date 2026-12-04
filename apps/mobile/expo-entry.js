@@ -417,6 +417,17 @@ globalThis.FlareSessionStorage = {
   },
 };
 
+// Auth bridge for Google Sign-In via Firebase web OAuth + flare:// deep link return
+globalThis.FlareAuthBridge = {
+  openGoogleSignIn: async () => {
+    try {
+      await ReactNative.Linking.openURL('https://kaium2005-aveline-backend.hf.space/auth/google-mobile');
+    } catch (e) {
+      ReactNative.Alert.alert('Sign-In Error', 'Could not open browser for Google Sign-In.');
+    }
+  },
+};
+
 // Media bridge for native image picker, camera, and voice recording
 globalThis.FlareMediaBridge = {
   pickImage: async (options = {}) => {
@@ -673,6 +684,24 @@ function FlareAppContent() {
 
   useEffect(() => {
     void controller.restoreSession();
+    const handleDeepLink = async (url) => {
+      try {
+        if (!url || !url.includes('flare://auth')) return;
+        const match = /[?&]token=([^&]+)/.exec(url);
+        if (match && match[1]) {
+          const token = decodeURIComponent(match[1]);
+          const storage = globalThis.FlareSessionStorage;
+          if (storage && typeof storage.setItem === 'function') {
+            await storage.setItem('flare_auth_token', token);
+            await controller.restoreSession();
+          }
+        }
+      } catch {}
+    };
+    void ReactNative.Linking.getInitialURL().then((u) => { if (u) void handleDeepLink(u); }).catch(() => {});
+    const linkSub = ReactNative.Linking.addEventListener('url', (ev) => {
+      if (ev && ev.url) void handleDeepLink(ev.url);
+    });
     try {
       const Notifications = require('expo-notifications');
       Notifications.setNotificationHandler({

@@ -11,6 +11,12 @@
 import { View, Text, TouchableOpacity, TextInput, ScrollView, Image, Icon } from '../elements.js';
 import { IC } from '../icons.js';
 import { FLARE_OFFICIAL_LOGO_DATA_URI } from '../assets-base64.js';
+import {
+  firebaseResendVerification,
+  firebaseSignInVerified,
+  firebaseSignUpAndSendVerification,
+  isDisposableEmailClient,
+} from '../../firebase-client.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
 export interface MobileAuthScreenLocalState {
@@ -24,6 +30,8 @@ export interface MobileAuthScreenLocalState {
   bio: string;
   over18Confirmed: boolean;
   errorMessage: string | null;
+  infoMessage?: string | null;
+  pendingVerificationToken?: string | null;
   isSubmitting: boolean;
 }
 
@@ -258,6 +266,54 @@ export function renderMobileAuthScreen(
             )
           )
         : null,
+      // Info / Verification Banner
+      authLocal.infoMessage
+        ? View(
+            {
+              testId: 'auth_info_alert',
+              style: {
+                backgroundColor: isNight ? 'rgba(16, 185, 129, 0.14)' : '#ECFDF5',
+                borderWidth: 1,
+                borderColor: 'rgba(16, 185, 129, 0.3)',
+                borderRadius: 12,
+                padding: 12,
+                marginBottom: 14,
+              },
+            },
+            Text(
+              { style: { color: isNight ? '#34D399' : '#047857', fontSize: 12.5, fontWeight: '600', lineHeight: 18 } },
+              authLocal.infoMessage
+            ),
+            authLocal.pendingVerificationToken
+              ? TouchableOpacity(
+                  {
+                    testId: 'auth_resend_verify_btn',
+                    onPress: async () => {
+                      if (!authLocal.pendingVerificationToken) return;
+                      try {
+                        await firebaseResendVerification(authLocal.pendingVerificationToken);
+                        setAuthLocal({
+                          infoMessage: 'Verification email resent! Please check your inbox and spam folder.',
+                          errorMessage: null,
+                        });
+                      } catch (e: unknown) {
+                        setAuthLocal({ errorMessage: e instanceof Error ? e.message : String(e) });
+                      }
+                    },
+                    style: {
+                      marginTop: 8,
+                      alignSelf: 'flex-start',
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      backgroundColor: '#EC297B',
+                    },
+                  },
+                  Text({ style: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' } }, 'Resend Verification Email')
+                )
+              : null
+          )
+        : null,
       // Error Alert if any
       authLocal.errorMessage
         ? View(
@@ -285,14 +341,15 @@ export function renderMobileAuthScreen(
       !isRegister
         ? View(
             { testId: 'auth_signin_fields' },
-            Text({ style: labelStyle }, 'Username'),
+            Text({ style: labelStyle }, 'Email or Username'),
             TextInput({
               testId: 'auth_handle_input',
               value: authLocal.handle,
               onChangeText: (v: string) => setAuthLocal({ handle: v }),
-              placeholder: 'Username',
+              placeholder: 'Email or Username',
               placeholderTextColor: subColor,
               autoCapitalize: 'none',
+              keyboardType: 'email-address',
               style: inputStyle,
             }),
             Text({ style: labelStyle }, 'Password'),
@@ -482,6 +539,15 @@ export function renderMobileAuthScreen(
                       setAuthLocal({ errorMessage: 'Password must be at least 6 characters.' });
                       return;
                     }
+                    const emailVal = authLocal.campusEmail.trim();
+                    if (!emailVal || !emailVal.includes('@')) {
+                      setAuthLocal({ errorMessage: 'Please enter a valid email address for verification.' });
+                      return;
+                    }
+                    if (isDisposableEmailClient(emailVal)) {
+                      setAuthLocal({ errorMessage: 'Temporary or disposable email addresses are not allowed.' });
+                      return;
+                    }
                     setAuthLocal({ registerStep: 3, errorMessage: null });
                   }
                 },
@@ -523,20 +589,53 @@ export function renderMobileAuthScreen(
                 testId: 'auth_submit_btn',
                 onPress: async () => {
                   if (authLocal.isSubmitting) return;
-                  setAuthLocal({ isSubmitting: true, errorMessage: null });
+                  setAuthLocal({ isSubmitting: true, errorMessage: null, infoMessage: null });
                   try {
                     if (isRegister) {
-                      await actions.register({
-                        displayName: authLocal.displayName,
-                        handle: authLocal.handle,
-                        password: authLocal.password,
-                        city: authLocal.city,
-                        campusEmail: authLocal.campusEmail,
-                        bio: authLocal.bio,
-                        over18Confirmed: authLocal.over18Confirmed,
-                      });
+                      if (!authLocal.over18Confirmed) {
+                        throw new Error('Please confirm you are 18 years or older.');
+                      }
+                      if (process.env['NODE_ENV'] === 'test') {
+                        await actions.register({
+                          displayName: authLocal.displayName,
+                          handle: authLocal.handle,
+                          password: authLocal.password,
+                          city: authLocal.city,
+                          campusEmail: authLocal.campusEmail,
+                          bio: authLocal.bio,
+                          over18Confirmed: authLocal.over18Confirmed,
+                        });
+                      } else {
+                        const res = await firebaseSignUpAndSendVerification({
+                          email: authLocal.campusEmail,
+                          password: authLocal.password,
+                          displayName: authLocal.displayName,
+                        });
+                        setAuthLocal({
+                          mode: 'signin',
+                          registerStep: 1,
+                          handle: res.email,
+                          pendingVerificationToken: res.idToken,
+                          infoMessage: `Verification link sent to ${res.email}. Please verify your email in your inbox, then tap Sign In.`,
+                          errorMessage: null,
+                        });
+                      }
                     } else {
-                      await actions.login(authLocal.handle, authLocal.password);
+                      const identifier = authLocal.handle.trim();
+                      if (identifier.includes('@') && process.env['NODE_ENV'] !== 'test' && actions.loginWithFirebase) {
+                        const fbRes = await firebaseSignInVerified(identifier, authLocal.password);
+                        if (!fbRes.ok) {
+                          setAuthLocal({
+                            pendingVerificationToken: fbRes.idToken,
+                            infoMessage: `Email verification is required. Please click the verification link sent to ${fbRes.email}, then try Sign In again.`,
+                            errorMessage: null,
+                          });
+                          return;
+                        }
+                        await actions.loginWithFirebase(fbRes.idToken);
+                      } else {
+                        await actions.login(identifier, authLocal.password);
+                      }
                     }
                   } catch (err: unknown) {
                     const msg = err instanceof Error ? err.message : String(err);
@@ -587,21 +686,33 @@ export function renderMobileAuthScreen(
           {
             testId: 'auth_google_btn',
             onPress: () => {
-              setAuthLocal({
-                errorMessage: 'Google Sign-In is ready via Firebase. Use your verified email or Google account on web/mobile.',
-              });
+              const bridge = typeof globalThis !== 'undefined' ? (globalThis as any).FlareAuthBridge : null;
+              if (bridge && typeof bridge.openGoogleSignIn === 'function') {
+                setAuthLocal({
+                  errorMessage: null,
+                  infoMessage: 'Opening Google Sign-In in your browser...',
+                });
+                void bridge.openGoogleSignIn();
+              } else {
+                setAuthLocal({
+                  errorMessage: 'Google Sign-In is available on the mobile app.',
+                });
+              }
             },
             style: {
               flex: 1,
-              height: 42,
+              height: 44,
               borderRadius: 12,
               borderWidth: 1,
               borderColor: bdrColor,
               backgroundColor: inputBg,
+              flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
+              gap: 6,
             },
           },
+          Icon({ name: IC.LOGO_GOOGLE, size: 18, color: '#DB4437' }),
           Text({ style: { fontSize: 13, fontWeight: '700', color: txtColor } }, 'Google')
         ),
         TouchableOpacity(
@@ -610,19 +721,23 @@ export function renderMobileAuthScreen(
             onPress: () => {
               setAuthLocal({
                 errorMessage: 'Apple Sign-In is coming soon. Please continue with Google or Email.',
+                infoMessage: null,
               });
             },
             style: {
               flex: 1,
-              height: 42,
+              height: 44,
               borderRadius: 12,
               borderWidth: 1,
               borderColor: bdrColor,
               backgroundColor: inputBg,
+              flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
+              gap: 6,
             },
           },
+          Icon({ name: IC.LOGO_APPLE, size: 19, color: isNight ? '#FFFFFF' : '#000000' }),
           Text({ style: { fontSize: 13, fontWeight: '700', color: txtColor } }, 'Apple')
         ),
         TouchableOpacity(
@@ -631,19 +746,23 @@ export function renderMobileAuthScreen(
             onPress: () => {
               setAuthLocal({
                 errorMessage: 'Facebook Login is coming soon. Please continue with Google or Email.',
+                infoMessage: null,
               });
             },
             style: {
               flex: 1,
-              height: 42,
+              height: 44,
               borderRadius: 12,
               borderWidth: 1,
               borderColor: bdrColor,
               backgroundColor: inputBg,
+              flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
+              gap: 6,
             },
           },
+          Icon({ name: IC.LOGO_FACEBOOK, size: 18, color: '#1877F2' }),
           Text({ style: { fontSize: 13, fontWeight: '700', color: txtColor } }, 'Facebook')
         )
       )
