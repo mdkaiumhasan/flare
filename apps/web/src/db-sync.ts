@@ -678,6 +678,7 @@ export class WebPostgresPersistence {
         CREATE INDEX IF NOT EXISTS idx_user_push_tokens_user
           ON core.user_push_tokens (user_id);
         ALTER TABLE core.web_accounts ADD COLUMN IF NOT EXISTS email TEXT;
+        DELETE FROM core.partner_venues WHERE venue_name ILIKE '%http://%' OR venue_name ILIKE '%https://%';
       `);
       this.isConnected = true;
       return true;
@@ -2617,6 +2618,9 @@ export class WebPostgresPersistence {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      if (/https?:\/\/|www\./i.test(input.venueName)) {
+        throw new Error('Venue name cannot contain URLs or links.');
+      }
       await client.query(
         `INSERT INTO core.partner_orgs (org_id, owner_user_id, org_name, billing_email, is_verified)
          VALUES ($1,$2,$3,$4,TRUE)`,
