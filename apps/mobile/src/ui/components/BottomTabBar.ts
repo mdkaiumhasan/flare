@@ -8,8 +8,9 @@
  * - Safe area bottom inset support
  */
 
-import { View, Text, TouchableOpacity, Icon } from '../elements.js';
+import { View, Text, TouchableOpacity, Icon, Image } from '../elements.js';
 import { IC } from '../icons.js';
+import { FLARE_TALKS_ICON_DATA_URI } from '../assets-base64.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
 export function renderMobileBottomTabBar(state: MobileAppState, actions: MobileAppActions): FlareUiNode {
@@ -99,12 +100,23 @@ export function renderMobileBottomTabBar(state: MobileAppState, actions: MobileA
             position: 'relative',
           },
         },
-        Icon({
-          testId: tab.id === 'talks' ? 'tab_talks_custom_icon' : `${tab.testId}_icon`,
-          name: tab.isActive ? tab.activeIcon : tab.icon,
-          size: 22,
-          color: tab.isActive ? activeColor : inactiveColor,
-        }),
+        tab.id === 'talks'
+          ? Image({
+              testId: 'tab_talks_custom_icon',
+              source: { uri: FLARE_TALKS_ICON_DATA_URI },
+              resizeMode: 'contain',
+              style: {
+                width: 22,
+                height: 22,
+                tintColor: tab.isActive ? activeColor : inactiveColor,
+              },
+            })
+          : Icon({
+              testId: `${tab.testId}_icon`,
+              name: tab.isActive ? tab.activeIcon : tab.icon,
+              size: 22,
+              color: tab.isActive ? activeColor : inactiveColor,
+            }),
         Text(
           {
             testId: `${tab.testId}_label`,
