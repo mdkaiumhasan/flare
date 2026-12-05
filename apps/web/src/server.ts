@@ -2419,7 +2419,14 @@ export function renderWebDashboardHtml(
           persistCachedState(state);
           render();
         }),
-        nav: act(async (surfaceId) => { stopStreams(); await api('POST', '/api/navigate', { surfaceId }); await sync(); }),
+        nav: (surfaceId) => {
+          stopStreams();
+          if (state) {
+            state.activeSurface = surfaceId;
+            render();
+          }
+          api('POST', '/api/navigate', { surfaceId }).then(() => sync()).catch(() => {});
+        },
         setMode: (m) => { stopStreams(); composerMode = m; render(); },
         setAud: (v) => { composerAudience = v; },
         startVoice: act(async () => {
