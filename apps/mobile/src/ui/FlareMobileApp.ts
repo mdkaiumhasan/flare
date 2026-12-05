@@ -185,6 +185,9 @@ export class FlareMobileAppController {
       videoDataUrl: (c['videoDataUrl'] as string | null) ?? null,
       videoDurationSec: Number(c['videoDurationSec'] ?? 0),
       isEdited: Boolean(c['isEdited']),
+      flareCount: Number(c['flareCount'] ?? 0),
+      viewerFlared: Boolean(c['viewerFlared']),
+      commentCount: Number(c['commentCount'] ?? 0),
       moderationStatus: (c['moderationStatus'] as MobileCapsule['moderationStatus']) ?? 'PUBLISHED',
       moderationReason: (c['moderationReason'] as string | null) ?? null,
       createdAtUnixMs: Number(c['createdAtUnixMs'] ?? Date.now()),
@@ -606,6 +609,85 @@ export class FlareMobileAppController {
       cancelEditPost: () => this.updateState({ editingPostId: null, editingPostText: '' }),
       togglePostMenu: (capsuleId) =>
         this.updateState({ openPostMenuId: this.state.openPostMenuId === capsuleId ? null : capsuleId }),
+      onTogglePostFlare: async (capsuleId) => {
+        try {
+          const token = this.liveApiClient.getAuthToken();
+          const res = await fetch(`${this.liveApiClient.baseUrl}/api/posts/${encodeURIComponent(capsuleId)}/flare`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: '{}',
+          });
+          if (!res.ok) return;
+          const data = (await res.json()) as { flareCount: number; viewerFlared: boolean };
+          this.remoteFeedCapsules = this.remoteFeedCapsules.map((c) =>
+            c.capsuleId === capsuleId
+              ? { ...c, flareCount: data.flareCount, viewerFlared: data.viewerFlared }
+              : c
+          );
+          this.updateState({ lastNotice: undefined });
+        } catch {
+          // ignore transient network error
+        }
+      },
+      onToggleComments: async (capsuleId) => {
+        if (this.state.openCommentsCapsuleId === capsuleId) {
+          this.updateState({ openCommentsCapsuleId: null });
+          return;
+        }
+        this.updateState({ openCommentsCapsuleId: capsuleId, commentDraft: '' });
+        try {
+          const res = await fetch(`${this.liveApiClient.baseUrl}/api/posts/${encodeURIComponent(capsuleId)}/comments`);
+          if (!res.ok) return;
+          const data = (await res.json()) as {
+            comments: Array<{ commentId: string; authorDisplayName: string; authorHandle: string; body: string }>;
+          };
+          this.updateState({
+            postCommentsByCapsule: {
+              ...(this.state.postCommentsByCapsule ?? {}),
+              [capsuleId]: data.comments ?? [],
+            },
+          });
+        } catch {
+          // ignore
+        }
+      },
+      onSetCommentDraft: (text) => this.updateState({ commentDraft: text }),
+      onSubmitComment: async (capsuleId) => {
+        const body = (this.state.commentDraft ?? '').trim();
+        if (!body) return;
+        try {
+          const token = this.liveApiClient.getAuthToken();
+          const res = await fetch(`${this.liveApiClient.baseUrl}/api/posts/${encodeURIComponent(capsuleId)}/comments`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            body: JSON.stringify({ body }),
+          });
+          if (!res.ok) return;
+          const data = (await res.json()) as {
+            comment: { commentId: string; authorDisplayName: string; authorHandle: string; body: string };
+            commentCount: number;
+          };
+          const prev = this.state.postCommentsByCapsule?.[capsuleId] ?? [];
+          this.remoteFeedCapsules = this.remoteFeedCapsules.map((c) =>
+            c.capsuleId === capsuleId ? { ...c, commentCount: data.commentCount } : c
+          );
+          this.updateState({
+            commentDraft: '',
+            postCommentsByCapsule: {
+              ...(this.state.postCommentsByCapsule ?? {}),
+              [capsuleId]: [...prev, data.comment],
+            },
+          });
+        } catch {
+          // ignore
+        }
+      },
       saveEditPost: async () => {
         const cid = this.state.editingPostId;
         const txt = (this.state.editingPostText ?? '').trim();

@@ -640,6 +640,29 @@ export class WebPostgresPersistence {
         CREATE INDEX IF NOT EXISTS idx_dm_reactions_message
           ON core.dm_message_reactions (message_id);
 
+        -- Post Flare Reactions (only 'flare' reaction) & Post Comments
+        CREATE TABLE IF NOT EXISTS core.post_reactions (
+          capsule_id            TEXT NOT NULL REFERENCES core.live_flare_capsules(capsule_id) ON DELETE CASCADE,
+          user_id               UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          reaction_type         TEXT NOT NULL DEFAULT 'flare' CHECK (reaction_type = 'flare'),
+          created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (capsule_id, user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_post_reactions_capsule
+          ON core.post_reactions (capsule_id);
+
+        CREATE TABLE IF NOT EXISTS core.post_comments (
+          comment_id            TEXT PRIMARY KEY,
+          capsule_id            TEXT NOT NULL REFERENCES core.live_flare_capsules(capsule_id) ON DELETE CASCADE,
+          author_user_id        UUID NOT NULL REFERENCES core.users(user_id) ON DELETE CASCADE,
+          author_display_name   TEXT NOT NULL,
+          author_handle         TEXT NOT NULL,
+          body                  TEXT NOT NULL,
+          created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_post_comments_capsule
+          ON core.post_comments (capsule_id, created_at ASC);
+
         ALTER TABLE core.live_flare_capsules
           ADD COLUMN IF NOT EXISTS media_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
           ADD COLUMN IF NOT EXISTS video_data_url TEXT,
@@ -1516,6 +1539,149 @@ export class WebPostgresPersistence {
     };
   }
 
+  public async togglePostFlare(
+    token: string,
+    capsuleId: string,
+  ): Promise<{ capsuleId: string; flareCount: number; viewerFlared: boolean }> {
+    const sess = await this.requireSession(token);
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const existing = await this.pool.query(
+      `SELECT 1 FROM core.post_reactions WHERE capsule_id = $1 AND user_id = $2`,
+      [capsuleId, sess.user.userId],
+    );
+    let viewerFlared = false;
+    if (existing.rowCount && existing.rowCount > 0) {
+      await this.pool.query(
+        `DELETE FROM core.post_reactions WHERE capsule_id = $1 AND user_id = $2`,
+        [capsuleId, sess.user.userId],
+      );
+      viewerFlared = false;
+    } else {
+      await this.pool.query(
+        `INSERT INTO core.post_reactions (capsule_id, user_id, reaction_type)
+         VALUES ($1, $2, 'flare')
+         ON CONFLICT (capsule_id, user_id) DO NOTHING`,
+        [capsuleId, sess.user.userId],
+      );
+      viewerFlared = true;
+      const postRes = await this.pool.query(
+        `SELECT author_user_id FROM core.live_flare_capsules WHERE capsule_id = $1`,
+        [capsuleId],
+      );
+      const authorId = postRes.rows[0]?.author_user_id ? String(postRes.rows[0].author_user_id) : null;
+      if (authorId && authorId !== sess.user.userId) {
+        void this.emitNotification(
+          authorId,
+          'FLARE_REACTION',
+          `${sess.user.displayName} flared your post`,
+          `@${sess.user.handle} sent a Flare reaction to your post.`,
+          { targetCapsuleId: capsuleId },
+        );
+      }
+    }
+    const cntRes = await this.pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM core.post_reactions WHERE capsule_id = $1`,
+      [capsuleId],
+    );
+    return {
+      capsuleId,
+      flareCount: Number(cntRes.rows[0]?.cnt ?? 0),
+      viewerFlared,
+    };
+  }
+
+  public async listPostComments(capsuleId: string): Promise<
+    Array<{
+      commentId: string;
+      capsuleId: string;
+      authorUserId: string;
+      authorDisplayName: string;
+      authorHandle: string;
+      body: string;
+      createdAtUnixMs: number;
+    }>
+  > {
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const res = await this.pool.query(
+      `SELECT comment_id, capsule_id, author_user_id, author_display_name, author_handle, body,
+              EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms
+       FROM core.post_comments
+       WHERE capsule_id = $1
+       ORDER BY created_at ASC
+       LIMIT 100`,
+      [capsuleId],
+    );
+    return res.rows.map((r) => ({
+      commentId: String(r.comment_id),
+      capsuleId: String(r.capsule_id),
+      authorUserId: String(r.author_user_id),
+      authorDisplayName: String(r.author_display_name),
+      authorHandle: String(r.author_handle),
+      body: String(r.body),
+      createdAtUnixMs: Math.round(Number(r.crt_ms)),
+    }));
+  }
+
+  public async addPostComment(
+    token: string,
+    capsuleId: string,
+    rawBody: string,
+  ): Promise<{
+    comment: {
+      commentId: string;
+      capsuleId: string;
+      authorUserId: string;
+      authorDisplayName: string;
+      authorHandle: string;
+      body: string;
+      createdAtUnixMs: number;
+    };
+    commentCount: number;
+  }> {
+    const sess = await this.requireSession(token);
+    if (!this.pool) throw new Error('Service is temporarily unavailable.');
+    const body = rawBody.trim();
+    if (!body) throw new Error('Comment cannot be empty.');
+    if (body.length > 500) throw new Error('Comment must be 500 characters or fewer.');
+    const commentId = `cmt_${randomUUID().slice(0, 12)}`;
+    const ins = await this.pool.query(
+      `INSERT INTO core.post_comments (comment_id, capsule_id, author_user_id, author_display_name, author_handle, body)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING EXTRACT(EPOCH FROM created_at)*1000 AS crt_ms`,
+      [commentId, capsuleId, sess.user.userId, sess.user.displayName, sess.user.handle, body],
+    );
+    const cntRes = await this.pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM core.post_comments WHERE capsule_id = $1`,
+      [capsuleId],
+    );
+    const postRes = await this.pool.query(
+      `SELECT author_user_id FROM core.live_flare_capsules WHERE capsule_id = $1`,
+      [capsuleId],
+    );
+    const authorId = postRes.rows[0]?.author_user_id ? String(postRes.rows[0].author_user_id) : null;
+    if (authorId && authorId !== sess.user.userId) {
+      void this.emitNotification(
+        authorId,
+        'POST_COMMENT',
+        `${sess.user.displayName} commented on your post`,
+        body.slice(0, 80),
+        { targetCapsuleId: capsuleId },
+      );
+    }
+    return {
+      comment: {
+        commentId,
+        capsuleId,
+        authorUserId: sess.user.userId,
+        authorDisplayName: sess.user.displayName,
+        authorHandle: sess.user.handle,
+        body,
+        createdAtUnixMs: Math.round(Number(ins.rows[0]?.crt_ms ?? Date.now())),
+      },
+      commentCount: Number(cntRes.rows[0]?.cnt ?? 1),
+    };
+  }
+
   /**
    * Enterprise Automated Content & Voice Abuse Report Verification Engine:
    * - Text/Post reports verified in <2ms via bilingual SafetyShield
@@ -1742,6 +1908,38 @@ export class WebPostgresPersistence {
     }
 
     const { hasMore, rows } = rawPage;
+    const capsuleIds = rows.map((r) => String(r.capsule_id));
+    const flareCountMap = new Map<string, number>();
+    const viewerFlaredSet = new Set<string>();
+    const commentCountMap = new Map<string, number>();
+    if (capsuleIds.length > 0) {
+      const [rxRes, cmtRes] = await Promise.all([
+        this.pool.query(
+          `SELECT capsule_id,
+                  COUNT(*)::int AS cnt,
+                  BOOL_OR(user_id = $2::uuid) AS viewer_flared
+           FROM core.post_reactions
+           WHERE capsule_id = ANY($1::text[])
+           GROUP BY capsule_id`,
+          [capsuleIds, sess.user.userId],
+        ),
+        this.pool.query(
+          `SELECT capsule_id, COUNT(*)::int AS cnt
+           FROM core.post_comments
+           WHERE capsule_id = ANY($1::text[])
+           GROUP BY capsule_id`,
+          [capsuleIds],
+        ),
+      ]);
+      for (const rx of rxRes.rows) {
+        const cid = String(rx.capsule_id);
+        flareCountMap.set(cid, Number(rx.cnt ?? 0));
+        if (rx.viewer_flared) viewerFlaredSet.add(cid);
+      }
+      for (const cm of cmtRes.rows) {
+        commentCountMap.set(String(cm.capsule_id), Number(cm.cnt ?? 0));
+      }
+    }
     const capsules = rows.map((r) => {
       const isMine = String(r.author_user_id) === sess.user.userId;
       const isUnlocked = isMine || sess.curiosityUnlocked;
@@ -1757,6 +1955,9 @@ export class WebPostgresPersistence {
       return {
         capsuleId: String(r.capsule_id),
         podId: String(r.pod_id),
+        flareCount: flareCountMap.get(String(r.capsule_id)) ?? 0,
+        viewerFlared: viewerFlaredSet.has(String(r.capsule_id)),
+        commentCount: commentCountMap.get(String(r.capsule_id)) ?? 0,
         cellId: String(r.cell_id),
         kind: String(r.kind),
         title: String(r.title),
@@ -4399,6 +4600,9 @@ export class WebPostgresPersistence {
       return {
         capsuleId: String(r.capsule_id),
         podId: String(r.pod_id),
+        flareCount: flareCountMap.get(String(r.capsule_id)) ?? 0,
+        viewerFlared: viewerFlaredSet.has(String(r.capsule_id)),
+        commentCount: commentCountMap.get(String(r.capsule_id)) ?? 0,
         cellId: String(r.cell_id),
         kind: String(r.kind),
         title: String(r.title),

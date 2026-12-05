@@ -63,6 +63,9 @@ export interface MobileAppState {
   readonly videoDurationSec?: number;
   readonly isUploadingVideo?: boolean;
   readonly editingPostId?: string | null;
+  readonly openCommentsCapsuleId?: string | null;
+  readonly postCommentsByCapsule?: Record<string, ReadonlyArray<{ commentId: string; authorDisplayName: string; authorHandle: string; body: string }>>;
+  readonly commentDraft?: string;
   readonly editingPostText?: string;
   readonly openPostMenuId?: string | null;
   readonly inspectedPost?: MobileCapsule | null;
@@ -125,6 +128,10 @@ export interface MobileAppActions {
   saveEditPost?(): Promise<void>;
   cancelEditPost?(): void;
   togglePostMenu?(capsuleId: string | null): void;
+  onTogglePostFlare?(capsuleId: string): Promise<void>;
+  onToggleComments?(capsuleId: string): Promise<void>;
+  onSetCommentDraft?(text: string): void;
+  onSubmitComment?(capsuleId: string): Promise<void>;
   deletePost?(capsuleId: string): Promise<void>;
   reportPost?(capsuleId: string, reasonCode?: string): Promise<void>;
   openNotificationPost?(capsuleId: string): Promise<void>;

@@ -125,6 +125,9 @@ export interface MobileAuthDraft {
 }
 
 export interface MobileCapsule {
+  readonly flareCount?: number;
+  readonly viewerFlared?: boolean;
+  readonly commentCount?: number;
   readonly capsuleId: string;
   readonly podId: string;
   readonly authorUserId: string;

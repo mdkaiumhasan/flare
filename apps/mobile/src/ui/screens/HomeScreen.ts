@@ -466,6 +466,142 @@ export function renderMobileHomeScreen(
                       durationSec: capsule.videoDurationSec ?? 0,
                     })
                   )
+                : null,
+              // Post Actions: Only Flare Reaction + Comment
+              View(
+                {
+                  style: {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    marginTop: 10,
+                    paddingTop: 10,
+                    borderTopWidth: 1,
+                    borderTopColor: borderCol,
+                  },
+                },
+                TouchableOpacity(
+                  {
+                    testId: `btn_flare_${capsule.capsuleId}`,
+                    onPress: () => void actions.onTogglePostFlare?.(capsule.capsuleId),
+                    style: {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      backgroundColor: capsule.viewerFlared
+                        ? '#FF2A5F'
+                        : isNight
+                          ? 'rgba(255,255,255,0.06)'
+                          : '#F1F5F9',
+                    },
+                  },
+                  Icon({
+                    name: IC.flame,
+                    size: 14,
+                    color: capsule.viewerFlared ? '#FFFFFF' : textSub,
+                  }),
+                  Text(
+                    {
+                      style: {
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: capsule.viewerFlared ? '#FFFFFF' : textMain,
+                      },
+                    },
+                    `Flare${(capsule.flareCount ?? 0) > 0 ? ` (${capsule.flareCount})` : ''}`
+                  )
+                ),
+                TouchableOpacity(
+                  {
+                    testId: `btn_comment_${capsule.capsuleId}`,
+                    onPress: () => void actions.onToggleComments?.(capsule.capsuleId),
+                    style: {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      backgroundColor: isNight ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                    },
+                  },
+                  Icon({ name: IC.message, size: 14, color: textSub }),
+                  Text(
+                    { style: { fontSize: 12, fontWeight: '700', color: textMain } },
+                    `Comment${(capsule.commentCount ?? 0) > 0 ? ` (${capsule.commentCount})` : ''}`
+                  )
+                )
+              ),
+              state.openCommentsCapsuleId === capsule.capsuleId
+                ? View(
+                    {
+                      style: {
+                        marginTop: 10,
+                        padding: 10,
+                        borderRadius: 12,
+                        backgroundColor: isNight ? 'rgba(255,255,255,0.03)' : '#F8FAFC',
+                        borderWidth: 1,
+                        borderColor: borderCol,
+                        gap: 8,
+                      },
+                    },
+                    ...((state.postCommentsByCapsule?.[capsule.capsuleId] ?? []).length > 0
+                      ? (state.postCommentsByCapsule?.[capsule.capsuleId] ?? []).map((cm) =>
+                          View(
+                            { key: cm.commentId, style: { gap: 2 } },
+                            Text(
+                              { style: { fontSize: 12, fontWeight: '700', color: textMain } },
+                              `${cm.authorDisplayName} @${cm.authorHandle}`
+                            ),
+                            Text({ style: { fontSize: 13, color: textMain } }, cm.body)
+                          )
+                        )
+                      : [
+                          Text(
+                            { style: { fontSize: 12, color: textSub } },
+                            'No comments yet. Be the first to reply.'
+                          ),
+                        ]),
+                    View(
+                      { style: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 } },
+                      TextInput({
+                        testId: `input_comment_${capsule.capsuleId}`,
+                        value: state.commentDraft ?? '',
+                        onChangeText: (t: string) => actions.onSetCommentDraft?.(t),
+                        placeholder: 'Write a comment...',
+                        placeholderTextColor: textSub,
+                        style: {
+                          flex: 1,
+                          height: 36,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderColor: borderCol,
+                          paddingHorizontal: 12,
+                          fontSize: 13,
+                          color: textMain,
+                          backgroundColor: cardBg,
+                        },
+                      }),
+                      TouchableOpacity(
+                        {
+                          testId: `btn_send_comment_${capsule.capsuleId}`,
+                          onPress: () => void actions.onSubmitComment?.(capsule.capsuleId),
+                          style: {
+                            paddingHorizontal: 14,
+                            height: 36,
+                            borderRadius: 999,
+                            backgroundColor: '#FF2A5F',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          },
+                        },
+                        Text({ style: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' } }, 'Send')
+                      )
+                    )
+                  )
                 : null
             )
           )

@@ -666,6 +666,8 @@ export function renderWebDashboardHtml(
       const svg = (body, w = 16, sw = 1.9) => '<svg width="' + w + '" height="' + w + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + sw + '" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>';
       const IC = {
         mark: '<img src="/logo.png" alt="Flare" class="brand-logo-img" />',
+        flame: svg('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>', 15),
+        comment: svg('<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>', 15),
         sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>', 15),
         moon: svg('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>', 15),
         user: svg('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'),
@@ -1246,8 +1248,27 @@ export function renderWebDashboardHtml(
                       (c.modality === 'DUAL_LIVE_LENS' && c.mediaDataUrl ? '<img src="' + c.mediaDataUrl + '" alt="Moment" style="width:100%;max-height:300px;border-radius:14px;object-fit:cover;margin:6px 0;" />' : '')
                     : '<div class="soft-box" style="margin:10px 0;"><div style="font-weight:600;font-size:13.5px;margin-bottom:8px;">Post a Flare or unlock to view nearby activity.</div><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.unlock(true)">' + IC.lock + '<span>Unlock Feed</span></button></div>'
                   ) +
-                  '<div class="post-actions"><div style="display:flex;gap:6px;"><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.joinPod(\\'' + esc(c.podId) + '\\')"><span>Join Pod</span>' + IC.arrow + '</button><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nav(\\'soundtrack-sync\\')">' + IC.music + '<span>Sync</span></button></div>' +
-                  (c.campusOnly ? '<span class="badge edu">Campus</span>' : '<span style="font-size:11.5px;color:var(--txt-muted);">45m pod</span>') + '</div></article>';
+                  '<div class="post-actions"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
+                    '<button type="button" class="btn btn-sm btn-pill ' + (c.viewerFlared ? 'btn-primary' : '') + '" onclick="window.flareApp.togglePostFlare(\\'' + esc(c.capsuleId) + '\\')">' + IC.flame + '<span>Flare' + (c.flareCount ? ' (' + c.flareCount + ')' : '') + '</span></button>' +
+                    '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.toggleComments(\\'' + esc(c.capsuleId) + '\\')">' + IC.comment + '<span>Comment' + (c.commentCount ? ' (' + c.commentCount + ')' : '') + '</span></button>' +
+                    '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.joinPod(\\'' + esc(c.podId) + '\\')"><span>Join Pod</span>' + IC.arrow + '</button>' +
+                    '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nav(\\'soundtrack-sync\\')">' + IC.music + '<span>Sync</span></button>' +
+                  '</div>' +
+                  (c.campusOnly ? '<span class="badge edu">Campus</span>' : '<span style="font-size:11.5px;color:var(--txt-muted);">45m pod</span>') + '</div>' +
+                  (window.__openCommentsId === c.capsuleId
+                    ? '<div class="soft-box" style="margin-top:10px;padding:10px 12px;">' +
+                        '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;">' +
+                          ((window.__commentsCache && window.__commentsCache[c.capsuleId] && window.__commentsCache[c.capsuleId].length)
+                            ? window.__commentsCache[c.capsuleId].map((cm) => '<div style="font-size:13px;line-height:1.4;"><strong>' + esc(cm.authorDisplayName) + '</strong> <span style="color:var(--txt-sub);font-size:11.5px;">@' + esc(cm.authorHandle) + '</span><div>' + esc(cm.body) + '</div></div>').join('')
+                            : '<div style="font-size:12.5px;color:var(--txt-sub);">No comments yet. Be the first to reply.</div>') +
+                        '</div>' +
+                        '<form onsubmit="event.preventDefault();window.flareApp.submitComment(\\'' + esc(c.capsuleId) + '\\',this.elements.cmt.value,this)" style="display:flex;gap:6px;">' +
+                          '<input name="cmt" type="text" maxlength="500" placeholder="Write a comment..." style="flex:1;height:34px;border-radius:999px;border:1px solid var(--border);background:var(--surface-1);color:var(--txt-main);padding:0 12px;font-size:13px;" />' +
+                          '<button type="submit" class="btn btn-primary btn-sm">Send</button>' +
+                        '</form>' +
+                      '</div>'
+                    : '') +
+                  '</article>';
               }).join('');
 
           return '<div class="page-header"><h1 class="page-title">Home</h1>' +
@@ -2460,6 +2481,42 @@ export function renderWebDashboardHtml(
           await sync('Flare posted');
         }),
         joinPod: act(async (podId) => { await api('POST', '/api/pod/join', { podId }); await sync('Joined pod'); }),
+        togglePostFlare: act(async (capsuleId) => {
+          const res = await api('POST', '/api/posts/' + encodeURIComponent(capsuleId) + '/flare', {});
+          const caps = (state && state.feed && state.feed.capsules) || [];
+          for (const c of caps) {
+            if (c.capsuleId === capsuleId) {
+              c.flareCount = res.flareCount;
+              c.viewerFlared = res.viewerFlared;
+            }
+          }
+          render();
+        }),
+        toggleComments: act(async (capsuleId) => {
+          if (window.__openCommentsId === capsuleId) {
+            window.__openCommentsId = null;
+            render();
+            return;
+          }
+          window.__openCommentsId = capsuleId;
+          window.__commentsCache = window.__commentsCache || {};
+          const res = await api('GET', '/api/posts/' + encodeURIComponent(capsuleId) + '/comments');
+          window.__commentsCache[capsuleId] = res.comments || [];
+          render();
+        }),
+        submitComment: act(async (capsuleId, text, formEl) => {
+          const body = String(text || '').trim();
+          if (!body) return;
+          const res = await api('POST', '/api/posts/' + encodeURIComponent(capsuleId) + '/comments', { body });
+          window.__commentsCache = window.__commentsCache || {};
+          window.__commentsCache[capsuleId] = (window.__commentsCache[capsuleId] || []).concat([res.comment]);
+          const caps = (state && state.feed && state.feed.capsules) || [];
+          for (const c of caps) {
+            if (c.capsuleId === capsuleId) c.commentCount = res.commentCount;
+          }
+          if (formEl && formEl.reset) formEl.reset();
+          render();
+        }),
         quorum: act(async (podId) => { await api('POST', '/api/pod/quorum-hold', { podId }); await sync('Extended +15m'); }),
         sendMsg: act(async (podId) => { const text = val('podMsgInput').trim(); if (!text) return; await api('POST', '/api/pod/message', { podId, text }); await sync(); }),
         resonate: act(async (podId, targetUserId) => { const r = await api('POST', '/api/pod/resonate', { podId, targetUserId }); await sync(r.isMutualSpark ? 'Matched! Added to Close Circle.' : 'Spark sent privately'); }),
@@ -4638,6 +4695,72 @@ function sanitizeClientError(err: unknown, fallback = 'Something went wrong. Ple
           return { ...c, isUnlockedForViewer: unlocked, unlockedTopic: unlocked ? c['unlockedTopic'] : '', audioDataUrl: unlocked ? c['audioDataUrl'] : null, mediaDataUrl: unlocked ? c['mediaDataUrl'] : null };
         });
         return sendJson(res, 200, { capsules: slice, hasMore: offset + limit < filtered.length, nextOffset: offset + slice.length });
+      }
+
+      const postFlareMatch = url.match(/^\/api\/posts\/([^/]+)\/flare$/);
+      if (req.method === 'POST' && postFlareMatch) {
+        const capsuleId = decodeURIComponent(postFlareMatch[1] ?? '');
+        if (!rawToken) return sendJson(res, 401, { error: 'Sign in required.' });
+        if (usePg) {
+          return sendJson(res, 200, await db.togglePostFlare(rawToken, capsuleId));
+        }
+        const ms = mem.sessions.get(rawToken);
+        if (!ms) return sendJson(res, 401, { error: 'Sign in required.' });
+        const cap = mem.capsules.find((c) => c['capsuleId'] === capsuleId);
+        if (!cap) return sendJson(res, 404, { error: 'Post not found.' });
+        const flaredBy = (cap['flaredBy'] as Set<string> | undefined) ?? new Set<string>();
+        cap['flaredBy'] = flaredBy;
+        let viewerFlared = false;
+        if (flaredBy.has(ms.userId)) {
+          flaredBy.delete(ms.userId);
+          viewerFlared = false;
+        } else {
+          flaredBy.add(ms.userId);
+          viewerFlared = true;
+        }
+        cap['flareCount'] = flaredBy.size;
+        return sendJson(res, 200, { capsuleId, flareCount: flaredBy.size, viewerFlared });
+      }
+
+      const postCommentsMatch = url.match(/^\/api\/posts\/([^/]+)\/comments$/);
+      if (req.method === 'GET' && postCommentsMatch) {
+        const capsuleId = decodeURIComponent(postCommentsMatch[1] ?? '');
+        if (usePg) {
+          return sendJson(res, 200, { comments: await db.listPostComments(capsuleId) });
+        }
+        const cap = mem.capsules.find((c) => c['capsuleId'] === capsuleId);
+        const comments = (cap?.['comments'] as Array<Record<string, unknown>> | undefined) ?? [];
+        return sendJson(res, 200, { comments });
+      }
+
+      if (req.method === 'POST' && postCommentsMatch) {
+        const capsuleId = decodeURIComponent(postCommentsMatch[1] ?? '');
+        if (!rawToken) return sendJson(res, 401, { error: 'Sign in required.' });
+        const body = await readJsonBody(req);
+        const text = String(body['body'] ?? '').trim();
+        if (usePg) {
+          return sendJson(res, 201, await db.addPostComment(rawToken, capsuleId, text));
+        }
+        const ms = mem.sessions.get(rawToken);
+        const u = ms ? mem.usersById.get(ms.userId) : undefined;
+        if (!ms || !u) return sendJson(res, 401, { error: 'Sign in required.' });
+        if (!text) return sendJson(res, 400, { error: 'Comment cannot be empty.' });
+        const cap = mem.capsules.find((c) => c['capsuleId'] === capsuleId);
+        if (!cap) return sendJson(res, 404, { error: 'Post not found.' });
+        const comments = (cap['comments'] as Array<Record<string, unknown>> | undefined) ?? [];
+        cap['comments'] = comments;
+        const comment = {
+          commentId: `cmt_${Date.now()}`,
+          capsuleId,
+          authorUserId: u.userId,
+          authorDisplayName: u.displayName,
+          authorHandle: u.handle,
+          body: text,
+          createdAtUnixMs: Date.now(),
+        };
+        comments.push(comment);
+        cap['commentCount'] = comments.length;
+        return sendJson(res, 201, { comment, commentCount: comments.length });
       }
 
       if (req.method === 'GET' && url === '/api/state') {
