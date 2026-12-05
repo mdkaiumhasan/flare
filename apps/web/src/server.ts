@@ -4307,174 +4307,147 @@ export function createFlareWebServer(
         return;
       }
 
-      if (req.method === 'GET' && (url === '/auth/fb-app.js' || url === '/auth/fb-auth.js')) {
-        const target =
-          url === '/auth/fb-app.js'
-            ? 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js'
-            : 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js';
+      if (req.method === 'GET' && url === '/auth/google-mobile') {
+        const apiKey = process.env['FIREBASE_WEB_API_KEY']?.trim() || '';
+        const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'flareapps.vercel.app').split(',')[0]?.trim() || 'flareapps.vercel.app';
+        const proto = host.includes('localhost') || host.startsWith('127.') ? 'http' : 'https';
+        const callbackUrl = `${proto}://${host}/auth/google-callback`;
         try {
-          const upstream = await fetch(target);
-          const js = await upstream.text();
-          res.setHeader('content-type', 'application/javascript; charset=utf-8');
-          res.setHeader('cache-control', 'public, max-age=86400');
-          res.writeHead(upstream.ok ? 200 : 502);
-          res.end(js);
-        } catch {
-          res.writeHead(502);
-          res.end('// failed to load sdk');
+          const uriRes = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                providerId: 'google.com',
+                continueUri: callbackUrl,
+                authFlowType: 'CODE_FLOW',
+              }),
+            },
+          );
+          const uriData = (await uriRes.json()) as { authUri?: string; sessionId?: string; error?: { message?: string } };
+          if (!uriRes.ok || !uriData.authUri || !uriData.sessionId) {
+            throw new Error(uriData.error?.message ?? 'Could not initiate Google Sign-In.');
+          }
+          res.setHeader(
+            'set-cookie',
+            `flare_g_sid=${encodeURIComponent(uriData.sessionId)}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=600`,
+          );
+          res.writeHead(302, { Location: uriData.authUri });
+          res.end();
+        } catch (err) {
+          res.setHeader('content-type', 'text/html; charset=utf-8');
+          res.writeHead(500);
+          res.end(`<html><body style="background:#0A0D14;color:#fff;font-family:sans-serif;padding:40px;text-align:center;"><h2>Google Sign-In Error</h2><p>${String(err instanceof Error ? err.message : err)}</p><a href="/" style="color:#EC297B;">Return to Flare</a></body></html>`);
         }
         return;
       }
 
-      if ((req.method === 'GET' || req.method === 'HEAD') && url === '/auth/google-mobile') {
-        const apiKey = process.env['FIREBASE_WEB_API_KEY']?.trim() || '';
+      if (req.method === 'GET' && url === '/auth/google-callback') {
         const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Sign in to Flare with Google</title>
+<title>Signing in to Flare...</title>
 <style>
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif; background:#0A0D14; color:#F8FAFC; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; }
-  .card { max-width:380px; width:100%; background:#121621; border:1px solid rgba(255,255,255,0.1); border-radius:24px; padding:28px; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,0.45); }
-  h1 { font-size:21px; margin:0 0 8px; letter-spacing:-0.3px; }
-  p { font-size:13.5px; color:#94A3B8; margin:0 0 22px; line-height:1.5; }
-  .btn { display:inline-flex; align-items:center; justify-content:center; gap:10px; width:100%; height:48px; border-radius:14px; border:none; background:#FFFFFF; color:#0F172A; font-size:15px; font-weight:700; cursor:pointer; text-decoration:none; }
-  .btn-pink { background:#EC297B; color:#FFFFFF; }
-  .err { display:none; margin-top:16px; padding:12px 14px; border-radius:12px; background:rgba(225,29,72,0.14); border:1px solid rgba(244,63,94,0.35); border-left:4px solid #E11D48; color:#FDA4AF; font-size:12.5px; text-align:left; line-height:1.45; }
-  @media (max-width: 440px) {
-    .composer-modes .btn span { display: none; }
-    .composer-modes .btn { padding: 0 10px; min-width: 36px; }
-  }
+  .card { max-width:380px; width:100%; background:#121621; border:1px solid rgba(255,255,255,0.1); border-radius:24px; padding:28px; text-align:center; }
+  h1 { font-size:20px; margin:0 0 8px; }
+  p { font-size:13.5px; color:#94A3B8; margin:0 0 18px; }
+  .btn { display:none; align-items:center; justify-content:center; width:100%; height:46px; border-radius:14px; background:#EC297B; color:#fff; font-weight:700; text-decoration:none; margin-top:10px; }
+  .err { display:none; padding:12px; border-radius:12px; background:rgba(225,29,72,0.14); border-left:4px solid #E11D48; color:#FDA4AF; font-size:12.5px; text-align:left; }
 </style>
-<script src="/auth/fb-app.js"></script>
-<script src="/auth/fb-auth.js"></script>
 </head>
 <body>
 <div class="card">
   <h1>Sign in to Flare</h1>
-  <p id="status">Tap below to sign in securely with your Google account.</p>
-  <button id="goBtn" class="btn">
-    <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z"/></svg>
-    <span>Continue with Google</span>
-  </button>
-  <a id="openApp" class="btn btn-pink" style="display:none;margin-top:10px;">Return to Flare App</a>
-  <a id="openWeb" href="/" class="btn" style="display:none;margin-top:10px;">Continue on Web</a>
+  <p id="st">Completing Google Sign-In...</p>
   <div id="err" class="err"></div>
+  <a id="openApp" class="btn">Return to Flare App</a>
+  <a id="openWeb" href="/" class="btn" style="background:#1E293B;">Continue on Web</a>
 </div>
 <script>
-  const apiKey = ${JSON.stringify(apiKey)};
-  const statusEl = document.getElementById('status');
-  const goBtn = document.getElementById('goBtn');
+  const st = document.getElementById('st');
+  const err = document.getElementById('err');
   const openApp = document.getElementById('openApp');
   const openWeb = document.getElementById('openWeb');
-  const errEl = document.getElementById('err');
   const isMobileUa = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-
-  function showErr(msg) {
-    errEl.textContent = msg;
-    errEl.style.display = 'block';
-    goBtn.disabled = false;
-    goBtn.style.opacity = '1';
-  }
-
-  if (!apiKey || typeof firebase === 'undefined') {
-    showErr('Google Sign-In SDK could not load. Please check your internet connection and refresh.');
-  } else {
-    firebase.initializeApp({
-      apiKey,
-      authDomain: window.location.hostname === 'flareapps.vercel.app' ? 'flareapps.vercel.app' : 'flareanalyticss.firebaseapp.com',
-      projectId: 'flareanalyticss'
-    });
-    const auth = firebase.auth();
-    const provider = new firebase.auth.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-
-    async function finishWithUser(user) {
-      statusEl.textContent = 'Signing you into Flare...';
-      goBtn.style.display = 'none';
-      const idToken = await user.getIdToken();
-      const res = await fetch('/api/auth/firebase', {
+  (async () => {
+    try {
+      const res = await fetch('/auth/google-complete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken })
+        body: JSON.stringify({ requestUri: window.location.href })
       });
       const data = await res.json();
-      if (!res.ok || !data.token) {
-        throw new Error(data.error || 'Could not complete Flare sign-in.');
-      }
+      if (!res.ok || !data.token) throw new Error(data.error || 'Google Sign-In failed.');
       try { sessionStorage.setItem('flare_auth_token', data.token); } catch (_e) {}
       if (!isMobileUa) {
-        statusEl.textContent = 'Signed in! Opening Flare...';
+        st.textContent = 'Signed in! Opening Flare...';
         window.location.href = '/';
         return;
       }
       const deepLink = 'flare://auth?token=' + encodeURIComponent(data.token);
-      statusEl.textContent = 'Signed in! Returning to Flare...';
+      st.textContent = 'Signed in! Returning to Flare...';
       openApp.href = deepLink;
       openApp.style.display = 'inline-flex';
       openWeb.style.display = 'inline-flex';
       window.location.href = deepLink;
+    } catch (e) {
+      st.textContent = 'Could not complete sign-in.';
+      err.textContent = e && e.message ? e.message : String(e);
+      err.style.display = 'block';
+      openWeb.style.display = 'inline-flex';
     }
-
-    auth.getRedirectResult().then(async (res) => {
-      if (res && res.user) {
-        await finishWithUser(res.user);
-      }
-    }).catch((e) => {
-      const code = e && e.code ? e.code : '';
-      if (code === 'auth/unauthorized-domain') {
-        showErr('Domain not authorized in Firebase. Add "' + window.location.hostname + '" to Firebase Console -> Authentication -> Settings -> Authorized domains.');
-      } else {
-        showErr(e && e.message ? e.message : String(e));
-      }
-    });
-
-    goBtn.addEventListener('click', async () => {
-      errEl.style.display = 'none';
-      goBtn.disabled = true;
-      goBtn.style.opacity = '0.7';
-      statusEl.textContent = 'Opening Google Accounts...';
-      try {
-        const res = await auth.signInWithPopup(provider);
-        if (res && res.user) {
-          await finishWithUser(res.user);
-        }
-      } catch (e) {
-        const code = e && e.code ? e.code : '';
-        if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-          try {
-            await auth.signInWithRedirect(provider);
-          } catch (re) {
-            showErr(re && re.message ? re.message : String(re));
-          }
-        } else if (code === 'auth/unauthorized-domain') {
-          showErr('Domain not authorized in Firebase. Add "' + window.location.hostname + '" to Firebase Console -> Authentication -> Settings -> Authorized domains.');
-        } else if (code === 'auth/popup-closed-by-user') {
-          statusEl.textContent = 'Sign-in cancelled. Tap below to try again.';
-          goBtn.disabled = false;
-          goBtn.style.opacity = '1';
-        } else {
-          showErr(e && e.message ? e.message : String(e));
-        }
-      }
-    });
-  }
+  })();
 </script>
 </body>
 </html>`;
-        res.setHeader(
-          'content-security-policy',
-          "default-src 'self' https://flareanalyticss.firebaseapp.com https://*.google.com https://*.googleapis.com https://www.gstatic.com; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://flareanalyticss.firebaseapp.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.googleapis.com https://*.google.com https://flareanalyticss.firebaseapp.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com; frame-src 'self' https://flareanalyticss.firebaseapp.com https://accounts.google.com;"
-        );
-        res.setHeader('cross-origin-opener-policy', 'same-origin-allow-popups');
-        res.setHeader('cross-origin-resource-policy', 'cross-origin');
-        res.removeHeader('x-frame-options');
         res.setHeader('content-type', 'text/html; charset=utf-8');
         res.setHeader('cache-control', 'no-store');
         res.writeHead(200);
-        res.end(req.method === 'HEAD' ? '' : html);
+        res.end(html);
         return;
+      }
+
+      if (req.method === 'POST' && url === '/auth/google-complete') {
+        const body = await readJsonBody(req);
+        const apiKey = process.env['FIREBASE_WEB_API_KEY']?.trim() || '';
+        const cookieHdr = String(req.headers.cookie ?? '');
+        const m = /(?:^|;\s*)flare_g_sid=([^;]+)/.exec(cookieHdr);
+        const sessionId = m && m[1] ? decodeURIComponent(m[1]) : '';
+        const requestUri = String(body['requestUri'] ?? '').trim();
+        if (!apiKey || !sessionId || !requestUri) {
+          return sendJson(res, 400, { error: 'Google Sign-In session expired. Please try again.' });
+        }
+        try {
+          const idpRes = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                requestUri,
+                sessionId,
+                returnIdpCredential: true,
+                returnSecureToken: true,
+              }),
+            },
+          );
+          const idpData = (await idpRes.json()) as { idToken?: string; error?: { message?: string } };
+          if (!idpRes.ok || !idpData.idToken) {
+            throw new Error(idpData.error?.message ?? 'Could not verify Google account.');
+          }
+          if (!usePg) return sendJson(res, 503, { error: 'Database unavailable.' });
+          const out = await db.authenticateWithFirebase(idpData.idToken);
+          res.setHeader('set-cookie', 'flare_g_sid=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0');
+          return sendJson(res, 200, { token: out.token, user: out.session.user });
+        } catch (err) {
+          return sendJson(res, 400, {
+            error: sanitizeClientError(err, 'Could not complete Google Sign-In. Please try again.'),
+          });
+        }
       }
 
       if (req.method === 'POST' && url === '/api/auth/register') {
