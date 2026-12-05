@@ -4307,6 +4307,25 @@ export function createFlareWebServer(
         return;
       }
 
+      if (req.method === 'GET' && (url === '/auth/fb-app.js' || url === '/auth/fb-auth.js')) {
+        const target =
+          url === '/auth/fb-app.js'
+            ? 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js'
+            : 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js';
+        try {
+          const upstream = await fetch(target);
+          const js = await upstream.text();
+          res.setHeader('content-type', 'application/javascript; charset=utf-8');
+          res.setHeader('cache-control', 'public, max-age=86400');
+          res.writeHead(upstream.ok ? 200 : 502);
+          res.end(js);
+        } catch {
+          res.writeHead(502);
+          res.end('// failed to load sdk');
+        }
+        return;
+      }
+
       if ((req.method === 'GET' || req.method === 'HEAD') && url === '/auth/google-mobile') {
         const apiKey = process.env['FIREBASE_WEB_API_KEY']?.trim() || '';
         const html = `<!doctype html>
@@ -4328,8 +4347,8 @@ export function createFlareWebServer(
     .composer-modes .btn { padding: 0 10px; min-width: 36px; }
   }
 </style>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="/auth/fb-app.js"></script>
+<script src="/auth/fb-auth.js"></script>
 </head>
 <body>
 <div class="card">
@@ -4340,6 +4359,7 @@ export function createFlareWebServer(
     <span>Continue with Google</span>
   </button>
   <a id="openApp" class="btn btn-pink" style="display:none;margin-top:10px;">Return to Flare App</a>
+  <a id="openWeb" href="/" class="btn" style="display:none;margin-top:10px;">Continue on Web</a>
   <div id="err" class="err"></div>
 </div>
 <script>
@@ -4347,7 +4367,9 @@ export function createFlareWebServer(
   const statusEl = document.getElementById('status');
   const goBtn = document.getElementById('goBtn');
   const openApp = document.getElementById('openApp');
+  const openWeb = document.getElementById('openWeb');
   const errEl = document.getElementById('err');
+  const isMobileUa = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
 
   function showErr(msg) {
     errEl.textContent = msg;
@@ -4381,10 +4403,17 @@ export function createFlareWebServer(
       if (!res.ok || !data.token) {
         throw new Error(data.error || 'Could not complete Flare sign-in.');
       }
+      try { sessionStorage.setItem('flare_auth_token', data.token); } catch (_e) {}
+      if (!isMobileUa) {
+        statusEl.textContent = 'Signed in! Opening Flare...';
+        window.location.href = '/';
+        return;
+      }
       const deepLink = 'flare://auth?token=' + encodeURIComponent(data.token);
       statusEl.textContent = 'Signed in! Returning to Flare...';
       openApp.href = deepLink;
       openApp.style.display = 'inline-flex';
+      openWeb.style.display = 'inline-flex';
       window.location.href = deepLink;
     }
 
