@@ -963,6 +963,9 @@ export function renderWebDashboardHtml(
             sessionStorage.removeItem('flare_cached_state');
           } catch (_e) {}
         }
+        if (window.__desiredSurface && snap && snap.authenticated) {
+          snap.activeSurface = window.__desiredSurface;
+        }
         state = snap;
         persistCachedState(snap);
         if (state.profile && (!viewedProfile || viewedProfile.isOwnProfile)) {
@@ -2421,11 +2424,12 @@ export function renderWebDashboardHtml(
         }),
         nav: (surfaceId) => {
           stopStreams();
+          window.__desiredSurface = surfaceId;
           if (state) {
             state.activeSurface = surfaceId;
             render();
           }
-          api('POST', '/api/navigate', { surfaceId }).then(() => sync()).catch(() => {});
+          api('POST', '/api/navigate', { surfaceId }).catch(() => {});
         },
         setMode: (m) => { stopStreams(); composerMode = m; render(); },
         setAud: (v) => { composerAudience = v; },
