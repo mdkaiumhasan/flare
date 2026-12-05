@@ -1543,7 +1543,8 @@ export class WebPostgresPersistence {
     token: string,
     capsuleId: string,
   ): Promise<{ capsuleId: string; flareCount: number; viewerFlared: boolean }> {
-    const sess = await this.requireSession(token);
+    const sess = await this.resolveSession(token);
+    if (!sess) throw new Error('Sign in required.');
     if (!this.pool) throw new Error('Service is temporarily unavailable.');
     const existing = await this.pool.query(
       `SELECT 1 FROM core.post_reactions WHERE capsule_id = $1 AND user_id = $2`,
@@ -1570,13 +1571,15 @@ export class WebPostgresPersistence {
       );
       const authorId = postRes.rows[0]?.author_user_id ? String(postRes.rows[0].author_user_id) : null;
       if (authorId && authorId !== sess.user.userId) {
-        void this.emitNotification(
-          authorId,
-          'FLARE_REACTION',
-          `${sess.user.displayName} flared your post`,
-          `@${sess.user.handle} sent a Flare reaction to your post.`,
-          { targetCapsuleId: capsuleId },
-        );
+        void this.emitNotification({
+          recipientUserId: authorId,
+          kind: 'mutual_spark',
+          title: `${sess.user.displayName} flared your post`,
+          body: `@${sess.user.handle} sent a Flare reaction to your post.`,
+          actorUserId: sess.user.userId,
+          targetSurface: 'radar',
+          targetCapsuleId: capsuleId,
+        });
       }
     }
     const cntRes = await this.pool.query(
@@ -1638,7 +1641,8 @@ export class WebPostgresPersistence {
     };
     commentCount: number;
   }> {
-    const sess = await this.requireSession(token);
+    const sess = await this.resolveSession(token);
+    if (!sess) throw new Error('Sign in required.');
     if (!this.pool) throw new Error('Service is temporarily unavailable.');
     const body = rawBody.trim();
     if (!body) throw new Error('Comment cannot be empty.');
@@ -1660,13 +1664,15 @@ export class WebPostgresPersistence {
     );
     const authorId = postRes.rows[0]?.author_user_id ? String(postRes.rows[0].author_user_id) : null;
     if (authorId && authorId !== sess.user.userId) {
-      void this.emitNotification(
-        authorId,
-        'POST_COMMENT',
-        `${sess.user.displayName} commented on your post`,
-        body.slice(0, 80),
-        { targetCapsuleId: capsuleId },
-      );
+      void this.emitNotification({
+        recipientUserId: authorId,
+        kind: 'mutual_spark',
+        title: `${sess.user.displayName} commented on your post`,
+        body: body.slice(0, 80),
+        actorUserId: sess.user.userId,
+        targetSurface: 'radar',
+        targetCapsuleId: capsuleId,
+      });
     }
     return {
       comment: {
@@ -1674,7 +1680,7 @@ export class WebPostgresPersistence {
         capsuleId,
         authorUserId: sess.user.userId,
         authorDisplayName: sess.user.displayName,
-        authorHandle: sess.user.handle,
+        authorHandle: sess.user.handle ?? '',
         body,
         createdAtUnixMs: Math.round(Number(ins.rows[0]?.crt_ms ?? Date.now())),
       },
@@ -4600,9 +4606,9 @@ export class WebPostgresPersistence {
       return {
         capsuleId: String(r.capsule_id),
         podId: String(r.pod_id),
-        flareCount: flareCountMap.get(String(r.capsule_id)) ?? 0,
-        viewerFlared: viewerFlaredSet.has(String(r.capsule_id)),
-        commentCount: commentCountMap.get(String(r.capsule_id)) ?? 0,
+        flareCount: 0,
+        viewerFlared: false,
+        commentCount: 0,
         cellId: String(r.cell_id),
         kind: String(r.kind),
         title: String(r.title),
