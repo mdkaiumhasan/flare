@@ -668,6 +668,7 @@ export function renderWebDashboardHtml(
         mark: '<img src="/logo.png" alt="Flare" class="brand-logo-img" />',
         flame: svg('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>', 15),
         comment: svg('<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>', 15),
+        share: svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>', 15),
         sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>', 15),
         moon: svg('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>', 15),
         user: svg('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'),
@@ -1248,13 +1249,14 @@ export function renderWebDashboardHtml(
                       (c.modality === 'DUAL_LIVE_LENS' && c.mediaDataUrl ? '<img src="' + c.mediaDataUrl + '" alt="Moment" style="width:100%;max-height:300px;border-radius:14px;object-fit:cover;margin:6px 0;" />' : '')
                     : '<div class="soft-box" style="margin:10px 0;"><div style="font-weight:600;font-size:13.5px;margin-bottom:8px;">Post a Flare or unlock to view nearby activity.</div><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.unlock(true)">' + IC.lock + '<span>Unlock Feed</span></button></div>'
                   ) +
-                  '<div class="post-actions"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
-                    '<button type="button" class="btn btn-sm btn-pill ' + (c.viewerFlared ? 'btn-primary' : '') + '" onclick="window.flareApp.togglePostFlare(\\'' + esc(c.capsuleId) + '\\')">' + IC.flame + '<span>Flare' + (c.flareCount ? ' (' + c.flareCount + ')' : '') + '</span></button>' +
-                    '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.toggleComments(\\'' + esc(c.capsuleId) + '\\')">' + IC.comment + '<span>Comment' + (c.commentCount ? ' (' + c.commentCount + ')' : '') + '</span></button>' +
-                    '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.joinPod(\\'' + esc(c.podId) + '\\')"><span>Join Pod</span>' + IC.arrow + '</button>' +
-                    '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nav(\\'soundtrack-sync\\')">' + IC.music + '<span>Sync</span></button>' +
-                  '</div>' +
-                  (c.campusOnly ? '<span class="badge edu">Campus</span>' : '<span style="font-size:11.5px;color:var(--txt-muted);">45m pod</span>') + '</div>' +
+                  '<style>.post-actions-row{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;}.post-actions-row::-webkit-scrollbar{display:none;}@media(max-width:520px){.post-actions-row .act-lbl{display:none;}.post-actions-row .btn-pill{padding:0 10px;}}</style>' +
+                  '<div class="post-actions"><div class="post-actions-row">' +
+                    '<button type="button" class="btn btn-sm btn-pill ' + (c.viewerFlared ? 'btn-primary' : '') + '" onclick="window.flareApp.togglePostFlare(\\'' + esc(c.capsuleId) + '\\')">' + IC.flame + '<span class="act-lbl">Flare</span>' + (c.flareCount ? '<span>' + c.flareCount + '</span>' : '') + '</button>' +
+                    '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.toggleComments(\\'' + esc(c.capsuleId) + '\\')">' + IC.comment + '<span class="act-lbl">Comment</span>' + (c.commentCount ? '<span>' + c.commentCount + '</span>' : '') + '</button>' +
+                    '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.sharePost(\\'' + esc(c.capsuleId) + '\\')">' + IC.share + '<span class="act-lbl">Share</span></button>' +
+                    '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.nav(\\'soundtrack-sync\\')">' + IC.music + '<span class="act-lbl">Sync</span></button>' +
+                    '<button type="button" class="btn btn-primary btn-sm" style="flex-shrink:0;" onclick="window.flareApp.joinPod(\\'' + esc(c.podId) + '\\')"><span>Join Pod</span>' + IC.arrow + '</button>' +
+                  '</div></div>' +
                   (window.__openCommentsId === c.capsuleId
                     ? '<div class="soft-box" style="margin-top:10px;padding:10px 12px;">' +
                         '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;">' +
@@ -2483,7 +2485,7 @@ export function renderWebDashboardHtml(
         joinPod: act(async (podId) => { await api('POST', '/api/pod/join', { podId }); await sync('Joined pod'); }),
         togglePostFlare: act(async (capsuleId) => {
           const res = await api('POST', '/api/posts/' + encodeURIComponent(capsuleId) + '/flare', {});
-          const caps = (state && state.feed && state.feed.capsules) || [];
+          const caps = (state && state.radar && state.radar.capsules) || [];
           for (const c of caps) {
             if (c.capsuleId === capsuleId) {
               c.flareCount = res.flareCount;
@@ -2491,6 +2493,16 @@ export function renderWebDashboardHtml(
             }
           }
           render();
+        }),
+        sharePost: act(async (capsuleId) => {
+          const shareUrl = location.origin + '/?post=' + encodeURIComponent(capsuleId);
+          if (navigator.share) {
+            try { await navigator.share({ title: 'Flare', url: shareUrl }); return; } catch {}
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(shareUrl);
+          }
+          toast('Post link copied', 'ok');
         }),
         toggleComments: act(async (capsuleId) => {
           if (window.__openCommentsId === capsuleId) {
@@ -2510,7 +2522,7 @@ export function renderWebDashboardHtml(
           const res = await api('POST', '/api/posts/' + encodeURIComponent(capsuleId) + '/comments', { body });
           window.__commentsCache = window.__commentsCache || {};
           window.__commentsCache[capsuleId] = (window.__commentsCache[capsuleId] || []).concat([res.comment]);
-          const caps = (state && state.feed && state.feed.capsules) || [];
+          const caps = (state && state.radar && state.radar.capsules) || [];
           for (const c of caps) {
             if (c.capsuleId === capsuleId) c.commentCount = res.commentCount;
           }

@@ -467,72 +467,127 @@ export function renderMobileHomeScreen(
                     })
                   )
                 : null,
-              // Post Actions: Only Flare Reaction + Comment
+              // Post Actions: Single-line (Flare, Comment, Share, Sync icon-only + Join Pod text button)
               View(
                 {
                   style: {
                     flexDirection: 'row',
                     alignItems: 'center',
-                    gap: 8,
+                    justifyContent: 'space-between',
+                    gap: 6,
                     marginTop: 10,
                     paddingTop: 10,
                     borderTopWidth: 1,
                     borderTopColor: borderCol,
                   },
                 },
-                TouchableOpacity(
-                  {
-                    testId: `btn_flare_${capsule.capsuleId}`,
-                    onPress: () => void actions.onTogglePostFlare?.(capsule.capsuleId),
-                    style: {
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 5,
-                      paddingHorizontal: 12,
-                      paddingVertical: 6,
-                      borderRadius: 999,
-                      backgroundColor: capsule.viewerFlared
-                        ? '#FF2A5F'
-                        : isNight
-                          ? 'rgba(255,255,255,0.06)'
-                          : '#F1F5F9',
-                    },
-                  },
-                  Icon({
-                    name: IC.flame,
-                    size: 14,
-                    color: capsule.viewerFlared ? '#FFFFFF' : textSub,
-                  }),
-                  Text(
+                View(
+                  { style: { flexDirection: 'row', alignItems: 'center', gap: 6 } },
+                  TouchableOpacity(
                     {
+                      testId: `btn_flare_${capsule.capsuleId}`,
+                      onPress: () => void actions.onTogglePostFlare?.(capsule.capsuleId),
                       style: {
-                        fontSize: 12,
-                        fontWeight: '700',
-                        color: capsule.viewerFlared ? '#FFFFFF' : textMain,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 999,
+                        backgroundColor: capsule.viewerFlared
+                          ? '#FF2A5F'
+                          : isNight
+                            ? 'rgba(255,255,255,0.06)'
+                            : '#F1F5F9',
                       },
                     },
-                    `Flare${(capsule.flareCount ?? 0) > 0 ? ` (${capsule.flareCount})` : ''}`
+                    Icon({
+                      name: IC.flame,
+                      size: 14,
+                      color: capsule.viewerFlared ? '#FFFFFF' : textSub,
+                    }),
+                    (capsule.flareCount ?? 0) > 0
+                      ? Text(
+                          {
+                            style: {
+                              fontSize: 11,
+                              fontWeight: '700',
+                              color: capsule.viewerFlared ? '#FFFFFF' : textMain,
+                            },
+                          },
+                          String(capsule.flareCount)
+                        )
+                      : null
+                  ),
+                  TouchableOpacity(
+                    {
+                      testId: `btn_comment_${capsule.capsuleId}`,
+                      onPress: () => void actions.onToggleComments?.(capsule.capsuleId),
+                      style: {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 999,
+                        backgroundColor: isNight ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                      },
+                    },
+                    Icon({ name: IC.message, size: 14, color: textSub }),
+                    (capsule.commentCount ?? 0) > 0
+                      ? Text(
+                          { style: { fontSize: 11, fontWeight: '700', color: textMain } },
+                          String(capsule.commentCount)
+                        )
+                      : null
+                  ),
+                  TouchableOpacity(
+                    {
+                      testId: `btn_share_${capsule.capsuleId}`,
+                      onPress: () => actions.onShowToast?.('Post link copied'),
+                      style: {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 999,
+                        backgroundColor: isNight ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                      },
+                    },
+                    Icon({ name: IC.share, size: 14, color: textSub })
+                  ),
+                  TouchableOpacity(
+                    {
+                      testId: `btn_sync_${capsule.capsuleId}`,
+                      onPress: () => actions.onNavigate?.('orbits'),
+                      style: {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 999,
+                        backgroundColor: isNight ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                      },
+                    },
+                    Icon({ name: IC.music, size: 14, color: textSub })
                   )
                 ),
                 TouchableOpacity(
                   {
-                    testId: `btn_comment_${capsule.capsuleId}`,
-                    onPress: () => void actions.onToggleComments?.(capsule.capsuleId),
+                    testId: `btn_join_pod_${capsule.capsuleId}`,
+                    onPress: () => void actions.onJoinPod?.(capsule.podId),
                     style: {
                       flexDirection: 'row',
                       alignItems: 'center',
-                      gap: 5,
+                      gap: 4,
                       paddingHorizontal: 12,
                       paddingVertical: 6,
                       borderRadius: 999,
-                      backgroundColor: isNight ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                      backgroundColor: '#FF2A5F',
                     },
                   },
-                  Icon({ name: IC.message, size: 14, color: textSub }),
-                  Text(
-                    { style: { fontSize: 12, fontWeight: '700', color: textMain } },
-                    `Comment${(capsule.commentCount ?? 0) > 0 ? ` (${capsule.commentCount})` : ''}`
-                  )
+                  Text({ style: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' } }, 'Join Pod'),
+                  Icon({ name: IC.arrowRight, size: 13, color: '#FFFFFF' })
                 )
               ),
               state.openCommentsCapsuleId === capsule.capsuleId
