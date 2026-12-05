@@ -4465,7 +4465,7 @@ export function createFlareWebServer(
 </html>`;
         res.setHeader(
           'content-security-policy',
-          "default-src 'self' https://flareanalyticss.firebaseapp.com https://*.google.com https://*.googleapis.com https://www.gstatic.com; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://flareanalyticss.firebaseapp.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.googleapis.com https://*.google.com https://flareanalyticss.firebaseapp.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com; frame-src https://flareanalyticss.firebaseapp.com https://accounts.google.com;"
+          "default-src 'self' https://flareanalyticss.firebaseapp.com https://*.google.com https://*.googleapis.com https://www.gstatic.com; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://flareanalyticss.firebaseapp.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.googleapis.com https://*.google.com https://flareanalyticss.firebaseapp.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com; frame-src 'self' https://flareanalyticss.firebaseapp.com https://accounts.google.com;"
         );
         res.setHeader('cross-origin-opener-policy', 'same-origin-allow-popups');
         res.setHeader('cross-origin-resource-policy', 'cross-origin');
