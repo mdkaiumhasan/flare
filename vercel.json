@@ -6,6 +6,10 @@
   "outputDirectory": "public",
   "rewrites": [
     {
+      "source": "/__/auth/(.*)",
+      "destination": "https://flareanalyticss.firebaseapp.com/__/auth/$1"
+    },
+    {
       "source": "/(.*)",
       "destination": "https://kaium2005-aveline-backend.hf.space/$1"
     }

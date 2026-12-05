@@ -4383,7 +4383,7 @@ export function createFlareWebServer(
   } else {
     firebase.initializeApp({
       apiKey,
-      authDomain: 'flareanalyticss.firebaseapp.com',
+      authDomain: window.location.hostname === 'flareapps.vercel.app' ? 'flareapps.vercel.app' : 'flareanalyticss.firebaseapp.com',
       projectId: 'flareanalyticss'
     });
     const auth = firebase.auth();
