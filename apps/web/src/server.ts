@@ -227,7 +227,7 @@ export function renderWebDashboardHtml(
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     button, .btn, .mob-tab, .nav-item, .seg-btn, .prof-link, .talks-thread-item, .talks-icon-btn { touch-action: manipulation; }
-    body { margin: 0; background: var(--bg-page); color: var(--txt-main); font-family: var(--font-sans); line-height: 1.45; -webkit-font-smoothing: antialiased; min-height: 100vh; min-height: 100dvh; overflow-x: hidden; overscroll-behavior-y: contain; }
+    body { margin: 0; background: var(--bg-page); color: var(--txt-main); font-family: var(--font-sans); line-height: 1.45; -webkit-font-smoothing: antialiased; min-height: 100vh; min-height: 100dvh; overflow-x: clip; overscroll-behavior-y: contain; }
     .ambient-bg { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
     .blob-tl { position: absolute; top: -150px; left: -130px; width: 440px; height: 400px; border-radius: 50%; background: var(--blob-tl); }
     .blob-br { position: absolute; bottom: -160px; right: -130px; width: 500px; height: 460px; border-radius: 50%; background: var(--blob-br); }
