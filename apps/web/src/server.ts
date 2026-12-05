@@ -2589,9 +2589,11 @@ export function renderWebDashboardHtml(
           const clean = String(handle || '').trim().replace(/^@+/, '');
           if (!clean) return;
           profEditing = false; profEditDraft = null; profTab = 'timeline'; editAvatarDraft = undefined; editCoverDraft = undefined; dirResults = null;
-          await api('POST', '/api/navigate', { surfaceId: 'profile' });
+          window.__desiredSurface = 'profile';
+          if (state) { state.activeSurface = 'profile'; render(); }
+          api('POST', '/api/navigate', { surfaceId: 'profile' }).catch(() => {});
           viewedProfile = await api('GET', '/api/profile/view?handle=' + encodeURIComponent(clean));
-          state.activeSurface = 'profile';
+          if (state) state.activeSurface = 'profile';
           render();
         }),
         toggleSidebar: () => {
