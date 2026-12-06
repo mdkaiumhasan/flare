@@ -78,7 +78,7 @@ export function renderMobileHomeScreen(
           backgroundColor: cardBg,
           borderRadius: 18,
           borderWidth: 1,
-          borderColor: bdrColor,
+          bdrColoror: bdrColor,
           marginBottom: 14,
         },
         contentContainerStyle: {
@@ -102,7 +102,7 @@ export function renderMobileHomeScreen(
               height: 54,
               borderRadius: 27,
               borderWidth: 2,
-              borderColor: '#EC297B',
+              bdrColoror: '#EC297B',
               padding: 2,
               alignItems: 'center',
               justifyContent: 'center',
@@ -150,7 +150,7 @@ export function renderMobileHomeScreen(
                 height: 54,
                 borderRadius: 27,
                 borderWidth: 2,
-                borderColor: '#EC297B',
+                bdrColoror: '#EC297B',
                 padding: 2,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -194,7 +194,7 @@ export function renderMobileHomeScreen(
               backgroundColor: cardBg,
               borderRadius: 18,
               borderWidth: 1,
-              borderColor: bdrColor,
+              bdrColoror: bdrColor,
               padding: 28,
               alignItems: 'center',
               justifyContent: 'center',
@@ -241,7 +241,7 @@ export function renderMobileHomeScreen(
                   backgroundColor: cardBg,
                   borderRadius: 18,
                   borderWidth: 1,
-                  borderColor: bdrColor,
+                  bdrColoror: bdrColor,
                   padding: 16,
                 },
               },
@@ -347,7 +347,7 @@ export function renderMobileHomeScreen(
                         backgroundColor: isNight ? '#171C2A' : '#F4F5FA',
                         borderRadius: 10,
                         borderWidth: 1,
-                        borderColor: '#EC297B',
+                        bdrColoror: '#EC297B',
                         paddingHorizontal: 10,
                         paddingVertical: 8,
                         fontSize: 13.5,
@@ -478,7 +478,7 @@ export function renderMobileHomeScreen(
                     marginTop: 10,
                     paddingTop: 10,
                     borderTopWidth: 1,
-                    borderTopColor: borderCol,
+                    borderTopColor: bdrColor,
                   },
                 },
                 View(
@@ -502,9 +502,9 @@ export function renderMobileHomeScreen(
                       },
                     },
                     Icon({
-                      name: IC.flame,
+                      name: 'flame-outline' as typeof IC.CHAT,
                       size: 14,
-                      color: capsule.viewerFlared ? '#FFFFFF' : textSub,
+                      color: capsule.viewerFlared ? '#FFFFFF' : subColor,
                     }),
                     (capsule.flareCount ?? 0) > 0
                       ? Text(
@@ -512,7 +512,7 @@ export function renderMobileHomeScreen(
                             style: {
                               fontSize: 11,
                               fontWeight: '700',
-                              color: capsule.viewerFlared ? '#FFFFFF' : textMain,
+                              color: capsule.viewerFlared ? '#FFFFFF' : txtColor,
                             },
                           },
                           String(capsule.flareCount)
@@ -533,10 +533,10 @@ export function renderMobileHomeScreen(
                         backgroundColor: isNight ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
                       },
                     },
-                    Icon({ name: IC.message, size: 14, color: textSub }),
+                    Icon({ name: IC.CHAT, size: 14, color: subColor }),
                     (capsule.commentCount ?? 0) > 0
                       ? Text(
-                          { style: { fontSize: 11, fontWeight: '700', color: textMain } },
+                          { style: { fontSize: 11, fontWeight: '700', color: txtColor } },
                           String(capsule.commentCount)
                         )
                       : null
@@ -544,7 +544,7 @@ export function renderMobileHomeScreen(
                   TouchableOpacity(
                     {
                       testId: `btn_share_${capsule.capsuleId}`,
-                      onPress: () => actions.onShowToast?.('Post link copied'),
+                      onPress: () => actions.showToast?.('Post link copied', false),
                       style: {
                         flexDirection: 'row',
                         alignItems: 'center',
@@ -554,12 +554,12 @@ export function renderMobileHomeScreen(
                         backgroundColor: isNight ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
                       },
                     },
-                    Icon({ name: IC.share, size: 14, color: textSub })
+                    Icon({ name: 'share-social-outline' as typeof IC.CHAT, size: 14, color: subColor })
                   ),
                   TouchableOpacity(
                     {
                       testId: `btn_sync_${capsule.capsuleId}`,
-                      onPress: () => actions.onNavigate?.('orbits'),
+                      onPress: () => actions.navigate?.('orbits'),
                       style: {
                         flexDirection: 'row',
                         alignItems: 'center',
@@ -569,13 +569,13 @@ export function renderMobileHomeScreen(
                         backgroundColor: isNight ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
                       },
                     },
-                    Icon({ name: IC.music, size: 14, color: textSub })
+                    Icon({ name: 'musical-notes-outline' as typeof IC.CHAT, size: 14, color: subColor })
                   )
                 ),
                 TouchableOpacity(
                   {
                     testId: `btn_join_pod_${capsule.capsuleId}`,
-                    onPress: () => void actions.onJoinPod?.(capsule.podId),
+                    onPress: () => void actions.joinPod?.(capsule.podId),
                     style: {
                       flexDirection: 'row',
                       alignItems: 'center',
@@ -587,7 +587,7 @@ export function renderMobileHomeScreen(
                     },
                   },
                   Text({ style: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' } }, 'Join Pod'),
-                  Icon({ name: IC.arrowRight, size: 13, color: '#FFFFFF' })
+                  Icon({ name: 'arrow-forward' as typeof IC.CHAT, size: 13, color: '#FFFFFF' })
                 )
               ),
               state.openCommentsCapsuleId === capsule.capsuleId
@@ -599,7 +599,7 @@ export function renderMobileHomeScreen(
                         borderRadius: 12,
                         backgroundColor: isNight ? 'rgba(255,255,255,0.03)' : '#F8FAFC',
                         borderWidth: 1,
-                        borderColor: borderCol,
+                        bdrColoror: bdrColor,
                         gap: 8,
                       },
                     },
@@ -608,15 +608,15 @@ export function renderMobileHomeScreen(
                           View(
                             { key: cm.commentId, style: { gap: 2 } },
                             Text(
-                              { style: { fontSize: 12, fontWeight: '700', color: textMain } },
+                              { style: { fontSize: 12, fontWeight: '700', color: txtColor } },
                               `${cm.authorDisplayName} @${cm.authorHandle}`
                             ),
-                            Text({ style: { fontSize: 13, color: textMain } }, cm.body)
+                            Text({ style: { fontSize: 13, color: txtColor } }, cm.body)
                           )
                         )
                       : [
                           Text(
-                            { style: { fontSize: 12, color: textSub } },
+                            { style: { fontSize: 12, color: subColor } },
                             'No comments yet. Be the first to reply.'
                           ),
                         ]),
@@ -627,16 +627,16 @@ export function renderMobileHomeScreen(
                         value: state.commentDraft ?? '',
                         onChangeText: (t: string) => actions.onSetCommentDraft?.(t),
                         placeholder: 'Write a comment...',
-                        placeholderTextColor: textSub,
+                        placeholderTextColor: subColor,
                         style: {
                           flex: 1,
                           height: 36,
                           borderRadius: 999,
                           borderWidth: 1,
-                          borderColor: borderCol,
+                          bdrColoror: bdrColor,
                           paddingHorizontal: 12,
                           fontSize: 13,
-                          color: textMain,
+                          color: txtColor,
                           backgroundColor: cardBg,
                         },
                       }),

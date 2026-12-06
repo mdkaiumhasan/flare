@@ -612,7 +612,7 @@ export class FlareMobileAppController {
       onTogglePostFlare: async (capsuleId) => {
         try {
           const token = this.liveApiClient.getAuthToken();
-          const res = await fetch(`${this.liveApiClient.baseUrl}/api/posts/${encodeURIComponent(capsuleId)}/flare`, {
+          const res = await fetch(`${(this.liveApiClient as unknown as { baseUrl: string }).baseUrl}/api/posts/${encodeURIComponent(capsuleId)}/flare`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -627,7 +627,7 @@ export class FlareMobileAppController {
               ? { ...c, flareCount: data.flareCount, viewerFlared: data.viewerFlared }
               : c
           );
-          this.updateState({ lastNotice: undefined });
+          this.updateState({});
         } catch {
           // ignore transient network error
         }
@@ -639,7 +639,7 @@ export class FlareMobileAppController {
         }
         this.updateState({ openCommentsCapsuleId: capsuleId, commentDraft: '' });
         try {
-          const res = await fetch(`${this.liveApiClient.baseUrl}/api/posts/${encodeURIComponent(capsuleId)}/comments`);
+          const res = await fetch(`${(this.liveApiClient as unknown as { baseUrl: string }).baseUrl}/api/posts/${encodeURIComponent(capsuleId)}/comments`);
           if (!res.ok) return;
           const data = (await res.json()) as {
             comments: Array<{ commentId: string; authorDisplayName: string; authorHandle: string; body: string }>;
@@ -660,7 +660,7 @@ export class FlareMobileAppController {
         if (!body) return;
         try {
           const token = this.liveApiClient.getAuthToken();
-          const res = await fetch(`${this.liveApiClient.baseUrl}/api/posts/${encodeURIComponent(capsuleId)}/comments`, {
+          const res = await fetch(`${(this.liveApiClient as unknown as { baseUrl: string }).baseUrl}/api/posts/${encodeURIComponent(capsuleId)}/comments`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
