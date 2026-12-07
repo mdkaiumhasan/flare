@@ -2804,9 +2804,16 @@ export function renderWebDashboardHtml(
         openMyProfile: act(async () => {
           stopStreams();
           profEditing = false; profEditDraft = null; editAvatarDraft = undefined; editCoverDraft = undefined;
-          await api('POST', '/api/navigate', { surfaceId: 'profile' });
+          window.__desiredSurface = 'profile';
+          if (state) {
+            if (state.profile) viewedProfile = state.profile;
+            state.activeSurface = 'profile';
+            render();
+          }
+          api('POST', '/api/navigate', { surfaceId: 'profile' }).catch(() => {});
           viewedProfile = await api('GET', '/api/profile/me');
-          await sync();
+          if (state) state.activeSurface = 'profile';
+          render();
         }),
         openProfile: act(async (handle) => {
           stopStreams();
