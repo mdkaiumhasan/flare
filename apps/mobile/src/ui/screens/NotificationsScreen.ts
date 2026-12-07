@@ -136,7 +136,7 @@ export function renderMobileNotificationsScreen(
                 key: n.notificationId,
                 testId: `notif_row_${n.notificationId}`,
                 onPress: () => {
-                  void actions.markNotificationsRead?.(n.notificationId);
+                  void actions.markNotificationsRead?.();
                   if (podId) {
                     actions.joinPod?.(podId);
                   } else if (surface && surface !== 'notifications') {
