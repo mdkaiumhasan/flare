@@ -1564,49 +1564,41 @@ export function renderWebDashboardHtml(
             return IC.pod;
           };
 
-          return '<div class="page-header">' +
-              '<div style="display:flex;align-items:center;gap:9px;"><h1 class="page-title">Notifications</h1>' + (unreadCnt > 0 ? '<span class="badge accent">' + unreadCnt + ' new</span>' : '') + '</div>' +
+          return '<style>' +
+            '.nf-list{display:flex;flex-direction:column;background:var(--bg-card);border:1px solid var(--bdr-input);border-radius:14px;overflow:hidden;}' +
+            '.nf-row{display:flex;align-items:flex-start;gap:11px;padding:12px 14px;border-bottom:1px solid var(--bdr-input);cursor:pointer;transition:background .14s;}' +
+            '.nf-row:last-child{border-bottom:0;}' +
+            '.nf-row:hover{background:var(--bg-soft);}' +
+            '.nf-row.unread{background:rgba(238,61,108,0.045);}' +
+            '.nf-row.unread:hover{background:rgba(238,61,108,0.08);}' +
+            '</style>' +
+            '<div style="display:flex;justify-content:flex-end;margin-bottom:10px;">' +
               '<div class="seg-track">' +
-                '<button type="button" class="seg-btn ' + (notifFilter === 'all' ? 'active' : '') + '" style="height:31px;font-size:12px;padding:0 13px;" onclick="window.flareApp.setNotifFilter(\\'all\\')">All</button>' +
-                '<button type="button" class="seg-btn ' + (notifFilter === 'unread' ? 'active' : '') + '" style="height:31px;font-size:12px;padding:0 13px;" onclick="window.flareApp.setNotifFilter(\\'unread\\')">Unread' + (unreadCnt ? ' (' + unreadCnt + ')' : '') + '</button>' +
+                '<button type="button" class="seg-btn ' + (notifFilter === 'all' ? 'active' : '') + '" style="height:30px;font-size:12px;padding:0 13px;" onclick="window.flareApp.setNotifFilter(\\'all\\')">All</button>' +
+                '<button type="button" class="seg-btn ' + (notifFilter === 'unread' ? 'active' : '') + '" style="height:30px;font-size:12px;padding:0 13px;" onclick="window.flareApp.setNotifFilter(\\'unread\\')">Unread' + (unreadCnt ? ' (' + unreadCnt + ')' : '') + '</button>' +
               '</div>' +
             '</div>' +
-            (allItems.length > 0
-              ? '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px;">' +
-                  (unreadCnt > 0 ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.markAllNotifsRead()">' + IC.check + '<span>Mark all read</span></button>' : '') +
-                  (hasRead ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.clearReadNotifs()">' + IC.trash + '<span>Clear read</span></button>' : '') +
-                '</div>'
-              : '') +
             (list.length === 0
-              ? '<div class="card" style="text-align:center;padding:34px 20px;">' +
-                  '<div style="display:inline-flex;width:44px;height:44px;border-radius:50%;background:var(--bg-soft);color:var(--pink);align-items:center;justify-content:center;margin-bottom:10px;">' + IC.bell + '</div>' +
-                  '<div style="font-family:var(--font-display);font-size:16px;font-weight:700;margin-bottom:4px;">' + (notifFilter === 'unread' ? 'You are all caught up' : 'No notifications yet') + '</div>' +
-                  '<p style="margin:0;font-size:13.5px;color:var(--txt-sub);">Mutual Sparks, Live Pod joins, Meet Halfway invites, Music Sync matches, and 9:09 Polls appear here.</p>' +
+              ? '<div style="min-height:calc(100vh - 200px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--txt-sub);font-size:14px;font-weight:500;">' +
+                  (notifFilter === 'unread' ? 'All caught up' : 'No notifications yet') +
                 '</div>'
-              : list.map((n) =>
-                  '<div class="notif-card ' + (n.isRead ? '' : 'unread') + '">' +
-                    (n.actorHandle
-                      ? '<div class="prof-link" onclick="window.flareApp.openNotif(\\'' + esc(n.notificationId) + '\\',\\'profile\\',\\'' + esc(n.actorHandle) + '\\')">' + avatar(n.actorHandle, false, n.actorAvatarDataUrl) + '</div>'
-                      : '<div class="notif-ico-wrap">' + kindIcon(n.kind) + '</div>'
-                    ) +
+              : '<div class="nf-list">' + list.map((n) => {
+                  const actionKind = n.targetPodId ? 'pod' : (n.targetSurface && n.targetSurface !== 'notifications' ? 'surface' : (n.actorHandle ? 'profile' : 'surface'));
+                  const targetVal = n.targetPodId ? n.targetPodId : (actionKind === 'profile' ? n.actorHandle : (n.targetSurface || 'radar'));
+                  return '<div class="nf-row ' + (n.isRead ? '' : 'unread') + '" onclick="window.flareApp.openNotif(\\'' + esc(n.notificationId) + '\\',\\'' + actionKind + '\\',\\'' + esc(targetVal) + '\\')">' +
+                    (n.actorHandle ? avatar(n.actorHandle, false, n.actorAvatarDataUrl) : '<div class="notif-ico-wrap">' + kindIcon(n.kind) + '</div>') +
                     '<div style="flex:1;min-width:0;">' +
                       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-                        '<div style="font-weight:700;font-size:14px;color:var(--txt-main);">' + esc(n.title) + '</div>' +
+                        '<div style="font-weight:600;font-size:13.5px;color:var(--txt-main);">' + esc(n.title) + '</div>' +
                         '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
                           '<span style="font-size:11.5px;color:var(--txt-muted);">' + esc(n.createdLabel || 'Now') + '</span>' +
-                          (!n.isRead ? '<span class="notif-dot" title="Unread"></span>' : '') +
+                          (!n.isRead ? '<span class="notif-dot"></span>' : '') +
                         '</div>' +
                       '</div>' +
-                      '<div style="font-size:13.5px;color:var(--txt-label);margin-top:3px;line-height:1.45;">' + esc(n.body) + '</div>' +
-                      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;">' +
-                        (n.targetPodId ? '<button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.openNotif(\\'' + esc(n.notificationId) + '\\',\\'pod\\',\\'' + esc(n.targetPodId) + '\\')"><span>Join Pod</span>' + IC.arrow + '</button>' : '') +
-                        (n.actorHandle ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openNotif(\\'' + esc(n.notificationId) + '\\',\\'profile\\',\\'' + esc(n.actorHandle) + '\\')">View Profile</button>' : '') +
-                        (!n.targetPodId ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.openNotif(\\'' + esc(n.notificationId) + '\\',\\'surface\\',\\'' + esc(n.targetSurface || 'radar') + '\\')">Open</button>' : '') +
-                        (!n.isRead ? '<button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.markNotifRead(\\'' + esc(n.notificationId) + '\\')">Mark read</button>' : '') +
-                      '</div>' +
+                      '<div style="font-size:13px;color:var(--txt-sub);margin-top:2px;line-height:1.4;">' + esc(n.body) + '</div>' +
                     '</div>' +
-                  '</div>'
-                ).join('')
+                  '</div>';
+                }).join('') + '</div>'
             );
         }
 

@@ -1,9 +1,7 @@
 /**
  * Mobile Native Notifications Screen Component
- * - Notification Center for Mutual Sparks, Pod Joins, Open Door Beacons, Knocks
- * - Segmented filter: [All | Unread]
- * - Mark All as Read & Clear All actions
- * - Strict zero-emoji compliance
+ * - Minimal standard flat list with ONLY [All | Unread] filter
+ * - Zero inner action buttons; tapping any row marks read and opens its linked target
  */
 
 import { View, Text, TouchableOpacity, ScrollView } from '../elements.js';
@@ -20,11 +18,12 @@ export function renderMobileNotificationsScreen(
   const isNight = state.theme === 'night';
   const pageBg = isNight ? '#0A0D14' : '#F8F9FD';
   const cardBg = isNight ? '#121621' : '#FFFFFF';
-  const bdrColor = isNight ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)';
+  const bdrColor = isNight ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
   const txtColor = isNight ? '#F8FAFC' : '#0F172A';
   const subColor = isNight ? '#94A3B8' : '#64748B';
 
   const isUnreadFilter = filter === 'unread';
+  const unreadCnt = notifications.filter((n) => !n.isRead).length;
   const filtered = notifications.filter((n) => (isUnreadFilter ? !n.isRead : true));
 
   return ScrollView(
@@ -33,30 +32,23 @@ export function renderMobileNotificationsScreen(
       style: { flex: 1, backgroundColor: pageBg },
       contentContainerStyle: { padding: 14, paddingBottom: 80 },
     },
-    // Top Bar with Filter and Clear Actions
+    // Top Filter Pill: ONLY All | Unread
     View(
       {
         testId: 'notifications_top_bar',
         style: {
           flexDirection: 'row',
           alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: 12,
+          justifyContent: 'flex-end',
+          marginBottom: 10,
         },
       },
-      Text(
-        {
-          testId: 'notifications_screen_title',
-          style: { fontSize: 20, fontWeight: '800', color: txtColor },
-        },
-        'Notifications'
-      ),
       View(
         {
           testId: 'notifications_filter_track',
           style: {
             flexDirection: 'row',
-            backgroundColor: isNight ? '#1B2132' : '#F4F5FA',
+            backgroundColor: isNight ? '#1B2132' : '#EEF2F6',
             borderRadius: 999,
             padding: 2,
           },
@@ -66,7 +58,7 @@ export function renderMobileNotificationsScreen(
             testId: 'notifications_filter_all',
             onPress: () => setFilter('all'),
             style: {
-              paddingHorizontal: 12,
+              paddingHorizontal: 13,
               height: 28,
               borderRadius: 999,
               backgroundColor: !isUnreadFilter ? '#EC297B' : 'transparent',
@@ -90,7 +82,7 @@ export function renderMobileNotificationsScreen(
             testId: 'notifications_filter_unread',
             onPress: () => setFilter('unread'),
             style: {
-              paddingHorizontal: 12,
+              paddingHorizontal: 13,
               height: 28,
               borderRadius: 999,
               backgroundColor: isUnreadFilter ? '#EC297B' : 'transparent',
@@ -106,165 +98,106 @@ export function renderMobileNotificationsScreen(
                 color: isUnreadFilter ? '#FFFFFF' : subColor,
               },
             },
-            'Unread'
+            `Unread${unreadCnt > 0 ? ` (${unreadCnt})` : ''}`
           )
         )
       )
     ),
-    // Notifications List
+    // Unified Flat Linked Notification List
     filtered.length === 0
       ? View(
           {
             testId: 'notifications_empty_state',
-            style: {
-              backgroundColor: cardBg,
-              borderRadius: 18,
-              borderWidth: 1,
-              borderColor: bdrColor,
-              padding: 32,
-              alignItems: 'center',
-              marginTop: 20,
-            },
+            style: { paddingVertical: 80, alignItems: 'center', justifyContent: 'center' },
           },
           Text(
-            {
-              testId: 'notifications_empty_title',
-              style: { fontSize: 16, fontWeight: '700', color: txtColor, marginBottom: 6 },
-            },
-            'No notifications yet'
-          ),
-          Text(
-            {
-              testId: 'notifications_empty_subtitle',
-              style: { fontSize: 13, color: subColor, textAlign: 'center', lineHeight: 18 },
-            },
-            'Mutual Sparks, Live Pod joins, Meet Halfway invites, and Knocks appear here.'
+            { testId: 'notifications_empty_title', style: { fontSize: 14, fontWeight: '500', color: subColor } },
+            isUnreadFilter ? 'All caught up' : 'No notifications yet'
           )
         )
       : View(
           {
-            testId: 'notifications_list',
-            style: { flexDirection: 'column', gap: 8 },
+            testId: 'notifications_flat_list',
+            style: {
+              backgroundColor: cardBg,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: bdrColor,
+              overflow: 'hidden',
+            },
           },
-          ...filtered.map((item) =>
-            View(
+          ...filtered.map((n, idx) =>
+            TouchableOpacity(
               {
-                key: item.notificationId,
-                testId: `notification_item_${item.notificationId}`,
+                key: n.notificationId,
+                testId: `notif_row_${n.notificationId}`,
+                onPress: () => {
+                  actions.markNotificationRead?.(n.notificationId);
+                  if (n.targetPodId) {
+                    actions.joinPod?.(n.targetPodId);
+                  } else if (n.targetSurface && n.targetSurface !== 'notifications') {
+                    actions.navigate?.(n.targetSurface);
+                  } else {
+                    actions.navigate?.('radar');
+                  }
+                },
                 style: {
-                  backgroundColor: cardBg,
-                  borderRadius: 16,
-                  borderWidth: 1,
-                  borderColor: bdrColor,
-                  borderLeftWidth: item.kind === 'moderation_aura' ? 4 : item.isRead ? 1 : 3.5,
-                  borderLeftColor: item.kind === 'moderation_aura' ? '#E11D48' : item.isRead ? bdrColor : '#EC297B',
-                  padding: 14,
-                  gap: 4,
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  paddingHorizontal: 14,
+                  paddingVertical: 12,
+                  borderBottomWidth: idx === filtered.length - 1 ? 0 : 1,
+                  borderBottomColor: bdrColor,
+                  backgroundColor: !n.isRead
+                    ? isNight
+                      ? 'rgba(236, 41, 123, 0.08)'
+                      : 'rgba(236, 41, 123, 0.04)'
+                    : 'transparent',
                 },
               },
               View(
-                { style: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
-                Text(
-                  {
-                    testId: `notification_title_${item.notificationId}`,
-                    style: {
-                      flex: 1,
-                      fontSize: 14,
-                      fontWeight: '700',
-                      color: item.kind === 'moderation_aura' ? '#E11D48' : txtColor,
-                    },
+                {
+                  style: {
+                    width: 36,
+                    height: 36,
+                    borderRadius: 18,
+                    backgroundColor: '#6B5BD6',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   },
-                  item.title
-                ),
-                item.postStatus
-                  ? View(
-                      {
-                        style: {
-                          paddingHorizontal: 8,
-                          paddingVertical: 2,
-                          borderRadius: 999,
-                          backgroundColor:
-                            item.postStatus === 'HIDDEN'
-                              ? 'rgba(225, 29, 72, 0.14)'
-                              : 'rgba(245, 158, 11, 0.16)',
-                        },
-                      },
-                      Text(
-                        {
-                          style: {
-                            fontSize: 10,
-                            fontWeight: '800',
-                            color: item.postStatus === 'HIDDEN' ? '#E11D48' : '#D97706',
-                          },
-                        },
-                        item.postStatus === 'HIDDEN' ? 'HIDDEN' : 'PENDING REVIEW'
-                      )
-                    )
-                  : null
+                },
+                Text(
+                  { style: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' } },
+                  (n.title || 'FL').slice(0, 2).toUpperCase()
+                )
               ),
-              Text(
-                { style: { fontSize: 12.5, color: subColor, lineHeight: 18 } },
-                item.body
-              ),
-              item.targetCapsuleId
-                ? TouchableOpacity(
-                    {
-                      testId: `notification_view_post_${item.notificationId}`,
-                      onPress: () => void actions.openNotificationPost?.(item.targetCapsuleId!),
-                      style: {
-                        alignSelf: 'flex-start',
-                        marginTop: 6,
-                        paddingHorizontal: 12,
-                        height: 28,
-                        borderRadius: 999,
-                        backgroundColor: isNight ? '#1B2132' : '#F4F5FA',
-                        borderWidth: 1,
-                        borderColor: bdrColor,
-                        justifyContent: 'center',
-                      },
-                    },
+              View(
+                { style: { flex: 1 } },
+                View(
+                  { style: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
+                  Text(
+                    { style: { fontSize: 13.5, fontWeight: '600', color: txtColor, flex: 1 } },
+                    n.title
+                  ),
+                  View(
+                    { style: { flexDirection: 'row', alignItems: 'center', gap: 6 } },
                     Text(
-                      { style: { fontSize: 11.5, fontWeight: '700', color: '#EC297B' } },
-                      'View Affected Post'
-                    )
+                      { style: { fontSize: 11, color: subColor } },
+                      n.createdLabel || 'Now'
+                    ),
+                    !n.isRead
+                      ? View({ style: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#EC297B' } })
+                      : null
                   )
-                : null
+                ),
+                Text(
+                  { style: { fontSize: 13, color: subColor, marginTop: 2, lineHeight: 18 } },
+                  n.body
+                )
+              )
             )
           )
-        ),
-    state.inspectedPost
-      ? View(
-          {
-            testId: 'notification_inspected_post_card',
-            style: {
-              marginTop: 14,
-              backgroundColor: cardBg,
-              borderRadius: 16,
-              borderWidth: 1.5,
-              borderColor: '#E11D48',
-              padding: 14,
-              gap: 6,
-            },
-          },
-          View(
-            { style: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' } },
-            Text(
-              { style: { fontSize: 13, fontWeight: '800', color: '#E11D48' } },
-              `Post Status: ${state.inspectedPost.moderationStatus ?? 'HIDDEN'}`
-            ),
-            TouchableOpacity(
-              { onPress: () => actions.closeInspectedPost?.() },
-              Text({ style: { fontSize: 12, fontWeight: '700', color: subColor } }, 'Close')
-            )
-          ),
-          Text({ style: { fontSize: 13.5, color: txtColor } }, state.inspectedPost.topicText),
-          state.inspectedPost.moderationReason
-            ? Text(
-                { style: { fontSize: 12, color: subColor } },
-                `Reason: ${state.inspectedPost.moderationReason}`
-              )
-            : null
         )
-      : null
   );
 }
