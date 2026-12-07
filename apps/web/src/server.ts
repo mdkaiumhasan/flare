@@ -1611,82 +1611,107 @@ export function renderWebDashboardHtml(
 
         if (surf === 'pod-room') {
           const p = state.pod, pods = state.openPods || [];
-          const vs = window.__flareVoice || { connected: false, connecting: false, micOn: false, deafened: false, handRaised: false, speakingIds: {}, localLevel: 0 };
-          const bar = pods.length ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">' + pods.map((op) => '<button type="button" class="btn btn-sm btn-pill ' + (op.podId === p.podId ? 'btn-primary' : '') + '" onclick="window.flareApp.joinPod(\\'' + esc(op.podId) + '\\')">' + IC.mic + '<span>' + esc(op.title) + ' (' + op.memberCount + '/6)</span></button>').join('') + '</div>' : '';
-          if (!p.podId) return '<div class="page-header"><h1 class="page-title">Live Pod</h1></div>' + bar + '<div class="card" style="text-align:center;padding:24px 16px;"><div style="font-weight:700;font-size:15px;margin-bottom:6px;">No active pod</div><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.nav(\\'radar\\')"><span>Home</span>' + IC.arrow + '</button></div>';
+          const vs = window.__flareVoice || { connected: false, connecting: false, micOn: false, deafened: false, handRaised: false, speakingIds: {}, localLevel: 0, showLeaveConfirm: false };
+          const bar = pods.length > 1 ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">' + pods.map((op) => '<button type="button" class="btn btn-sm btn-pill ' + (op.podId === p.podId ? 'btn-primary' : '') + '" onclick="window.flareApp.joinPod(\\'' + esc(op.podId) + '\\')">' + esc(op.title) + ' (' + op.memberCount + '/6)</button>').join('') + '</div>' : '';
+          if (!p.podId) return '<div class="page-header"><h1 class="page-title">Live Pod</h1></div>' + bar + '<div class="card" style="text-align:center;padding:24px 16px;"><div style="font-weight:600;font-size:15px;margin-bottom:8px;">No active pod</div><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.nav(\\'radar\\')"><span>Home</span>' + IC.arrow + '</button></div>';
 
+          const seatColors = ['#6b5bd6', '#475467', '#ec297b', '#0ea5e9', '#10b981', '#f59e0b'];
           const emptySlots = Math.max(0, 6 - p.participants.length);
+          const pctLeft = Math.max(4, Math.min(100, Math.round((Number(p.remainingSeconds || 0) / 2700) * 100)));
           const seatHtml = p.participants.map((m, idx) => {
             const me = m.userId === s.userId;
             const isSpeaking = Boolean((me && vs.micOn && vs.localLevel > 14) || (vs.speakingIds && vs.speakingIds[m.userId]));
             const isLiveMic = me ? vs.micOn : Boolean(vs.connected);
-            return '<div class="voice-seat ' + (isSpeaking ? 'speaking' : '') + '">' +
-              '<div class="voice-av-wrap prof-link" onclick="window.flareApp.openProfile(\\'' + esc(m.handle) + '\\')">' +
-                '<div class="voice-ring"></div>' +
-                avatar(m.handle || m.displayName, false) +
-                '<span class="voice-mic-dot ' + (isLiveMic ? 'on' : 'off') + '">' + (isLiveMic ? IC.mic : IC.micOff) + '</span>' +
-                (me && vs.handRaised ? '<span class="voice-hand-dot">' + IC.hand + '</span>' : '') +
-              '</div>' +
-              '<div class="voice-seat-name">' + esc(m.displayName.split(' ')[0]) + (idx === 0 ? ' • Host' : '') + '</div>' +
-              (!me ? '<button type="button" class="btn btn-sm btn-pill ' + (m.isMutualSpark ? 'btn-safe' : m.myResonateCast ? 'btn-primary' : '') + '" style="margin-top:4px;height:22px;font-size:10.5px;padding:0 8px;" onclick="window.flareApp.resonate(\\'' + esc(p.podId) + '\\',\\'' + esc(m.userId) + '\\')">' + IC.spark + '<span>' + (m.isMutualSpark ? 'Matched' : m.myResonateCast ? 'Sent' : 'Spark') + '</span></button>' : '') +
+            const avBg = seatColors[idx % seatColors.length];
+            const initials = String(m.displayName || m.handle || 'U').trim().slice(0, 2).toUpperCase();
+            const roleLbl = me ? 'You' : idx === 0 ? 'Host' : (m.isMutualSpark ? 'Matched' : m.myResonateCast ? 'Sparked' : '@' + m.handle);
+            const lvl = isSpeaking ? 4 : isLiveMic ? 2 : 0;
+            const bars = [0, 1, 2, 3, 4].map((bi) => '<i class="' + (bi < lvl ? 'on' : '') + '" style="height:' + (bi < lvl ? (3 + bi) : 3) + 'px"></i>').join('');
+            return '<div class="fp-seat" onclick="' + (!me ? 'window.flareApp.resonate(\\'' + esc(p.podId) + '\\',\\'' + esc(m.userId) + '\\')' : 'window.flareApp.openProfile(\\'' + esc(m.handle) + '\\')') + '" title="' + (!me ? 'Tap to Spark ' + esc(m.displayName) : esc(m.displayName)) + '">' +
+              '<div class="fp-av" style="background:' + avBg + ';">' + esc(initials) + (!isLiveMic ? '<span class="fp-mk">' + IC.micOff + '</span>' : '') + '</div>' +
+              '<div class="fp-tx"><div class="fp-nm">' + esc(m.displayName.split(' ')[0]) + '</div><div class="fp-role">' + esc(roleLbl) + '</div><div class="fp-lv">' + bars + '</div></div>' +
             '</div>';
           }).join('') + Array.from({ length: emptySlots }).map(() =>
-            '<div class="voice-seat empty"><div class="voice-empty-circle">+</div></div>'
+            '<button type="button" class="fp-seat empty" aria-label="Open seat" onclick="window.flareApp.sharePost(\\'' + esc(p.podId) + '\\')"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>'
           ).join('');
 
           return '<style>' +
-            '.voice-stage{padding:14px;border:1px solid rgba(236,41,123,0.18);background:var(--bg-card);}' +
-            '.voice-live-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:rgba(16,185,129,0.14);color:#10B981;font-size:10.5px;font-weight:800;}' +
-            '.voice-live-dot{width:6px;height:6px;border-radius:50%;background:#10B981;animation:vpulse 1.4s infinite;}' +
-            '@keyframes vpulse{0%,100%{transform:scale(1);opacity:1;}50%{transform:scale(1.4);opacity:0.45;}}' +
-            '.voice-stage-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0;}' +
-            '.voice-seat{display:flex;flex-direction:column;align-items:center;text-align:center;padding:8px 4px;border-radius:12px;background:var(--bg-soft);border:1px solid var(--bdr-input);transition:border-color .15s,box-shadow .15s;}' +
-            '.voice-seat.speaking{border-color:#10B981;box-shadow:0 0 0 2px rgba(16,185,129,0.22);}' +
-            '.voice-seat.empty{justify-content:center;border-style:dashed;opacity:0.45;min-height:74px;}' +
-            '.voice-empty-circle{width:36px;height:36px;border-radius:50%;border:1.5px dashed var(--bdr-input);display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--txt-muted);}' +
-            '.voice-av-wrap{position:relative;width:46px;height:46px;display:flex;align-items:center;justify-content:center;margin-bottom:5px;}' +
-            '.voice-av-wrap .avatar{width:44px!important;height:44px!important;font-size:14px!important;}' +
-            '.voice-ring{position:absolute;inset:-3px;border-radius:50%;border:2px solid transparent;pointer-events:none;}' +
-            '.voice-seat.speaking .voice-ring{border-color:#10B981;box-shadow:0 0 12px rgba(16,185,129,0.5);animation:vpulse 1s infinite;}' +
-            '.voice-mic-dot{position:absolute;right:-2px;bottom:-2px;width:19px;height:19px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg-card);}' +
-            '.voice-mic-dot svg{width:10px;height:10px;}' +
-            '.voice-mic-dot.on{background:#10B981;color:#fff;}' +
-            '.voice-mic-dot.off{background:#64748B;color:#fff;}' +
-            '.voice-hand-dot{position:absolute;left:-3px;top:-3px;width:19px;height:19px;border-radius:50%;background:#F59E0B;color:#fff;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg-card);}' +
-            '.voice-hand-dot svg{width:10px;height:10px;}' +
-            '.voice-seat-name{font-weight:700;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
-            '.voice-dock{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;border-radius:14px;background:var(--bg-soft);border:1px solid var(--bdr-input);margin-bottom:10px;}' +
-            '.voice-eq{display:inline-flex;align-items:center;gap:2px;height:12px;margin-left:2px;}' +
-            '.voice-eq span{width:2.5px;border-radius:2px;background:currentColor;animation:veq .65s ease-in-out infinite alternate;}' +
-            '.voice-eq span:nth-child(2){animation-delay:.18s;}.voice-eq span:nth-child(3){animation-delay:.34s;}' +
-            '@keyframes veq{0%{height:3px;}100%{height:12px;}}' +
+            '.fp-room{position:relative;display:flex;flex-direction:column;background:var(--bg-card);border:1px solid var(--bdr-input);border-radius:16px;overflow:hidden;min-height:calc(100vh - 150px);max-height:740px;}' +
+            '.fp-hdr{position:relative;display:flex;align-items:center;gap:6px;padding:10px 12px;background:var(--bg-card);border-bottom:1px solid var(--bdr-input);}' +
+            '.fp-ib{flex-shrink:0;width:36px;height:36px;border-radius:10px;border:0;background:transparent;display:grid;place-items:center;color:var(--txt-main);cursor:pointer;transition:background .15s;}' +
+            '.fp-ib:hover{background:var(--bg-soft);}' +
+            '.fp-ib svg{width:19px;height:19px;}' +
+            '.fp-ib.on{background:rgba(238,61,108,0.14);color:#ee3d6c;}' +
+            '.fp-ib.mic{background:var(--txt-main);color:var(--bg-card);}' +
+            '.fp-ib.mic.muted{background:linear-gradient(135deg,#ff5a3c,#e6308a);color:#fff;}' +
+            '.fp-ib.leave{background:rgba(239,68,68,0.12);color:#ef4444;}' +
+            '.fp-ib.hand{width:38px;height:38px;border:1px solid var(--bdr-input);}' +
+            '.fp-ttl{flex:1;min-width:0;}' +
+            '.fp-ttl h1{margin:0;font-size:15.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--txt-main);}' +
+            '.fp-live{display:flex;align-items:center;gap:6px;color:var(--txt-sub);font-size:12px;white-space:nowrap;margin-top:1px;}' +
+            '.fp-live b{font-weight:600;color:var(--txt-main);font-variant-numeric:tabular-nums;}' +
+            '.fp-dot{width:7px;height:7px;border-radius:50%;background:#12a150;}' +
+            '.fp-ext{height:20px;padding:0 8px;border:0;border-radius:10px;font-weight:600;font-size:11px;color:#ee3d6c;background:rgba(238,61,108,0.12);cursor:pointer;}' +
+            '.fp-bar{position:absolute;left:0;right:0;bottom:-1px;height:2px;overflow:hidden;}' +
+            '.fp-bar i{display:block;height:100%;background:linear-gradient(135deg,#ff5a3c,#e6308a);transition:width .6s;}' +
+            '.fp-seats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:10px 12px 4px;background:var(--bg-soft);}' +
+            '.fp-seat{background:var(--bg-card);border:1px solid var(--bdr-input);border-radius:10px;padding:8px;display:flex;align-items:center;gap:8px;min-height:52px;min-width:0;cursor:pointer;text-align:left;}' +
+            '.fp-seat.empty{border-style:dashed;background:transparent;color:var(--txt-muted);justify-content:center;}' +
+            '.fp-seat.empty:hover{background:var(--bg-card);color:var(--txt-sub);}' +
+            '.fp-seat.empty svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;}' +
+            '.fp-av{width:34px;height:34px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:12px;color:#fff;position:relative;}' +
+            '.fp-mk{position:absolute;right:-4px;bottom:-4px;width:15px;height:15px;border-radius:50%;background:var(--bg-card);border:1px solid var(--bdr-input);display:grid;place-items:center;color:var(--txt-sub);}' +
+            '.fp-mk svg{width:9px;height:9px;}' +
+            '.fp-tx{min-width:0;flex:1;}' +
+            '.fp-nm{font-weight:600;font-size:12.5px;line-height:1.2;color:var(--txt-main);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+            '.fp-role{font-size:11px;line-height:1.2;color:var(--txt-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+            '.fp-lv{display:flex;gap:2px;align-items:flex-end;height:7px;margin-top:3px;}' +
+            '.fp-lv i{width:3px;border-radius:1px;background:var(--bdr-input);transition:height .12s,background .12s;}' +
+            '.fp-lv i.on{background:#12a150;}' +
+            '.fp-chat{flex:1;min-height:220px;display:flex;flex-direction:column;margin:8px 12px 12px;background:var(--bg-card);border:1px solid var(--bdr-input);border-radius:12px;overflow:hidden;}' +
+            '.fp-chead{padding:9px 12px;border-bottom:1px solid var(--bdr-input);font-weight:600;font-size:12px;color:var(--txt-sub);}' +
+            '.fp-msgs{flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px;}' +
+            '.fp-m{display:grid;grid-template-columns:1fr auto;gap:0 8px;}' +
+            '.fp-m b{font-weight:600;font-size:12px;color:var(--txt-main);}' +
+            '.fp-m.me b{color:#ee3d6c;}' +
+            '.fp-m time{font-size:11px;color:var(--txt-muted);font-variant-numeric:tabular-nums;}' +
+            '.fp-m p{grid-column:1/-1;margin:2px 0 0;font-size:13.5px;color:var(--txt-main);overflow-wrap:anywhere;}' +
+            '.fp-cmp{display:flex;gap:8px;padding:8px;border-top:1px solid var(--bdr-input);align-items:center;}' +
+            '.fp-cmp input{flex:1;min-width:0;height:38px;padding:0 12px;border:1px solid var(--bdr-input);border-radius:8px;background:var(--bg-soft);color:var(--txt-main);font-size:13.5px;}' +
+            '.fp-send{height:38px;padding:0 16px;border:0;border-radius:8px;background:linear-gradient(135deg,#ff5a3c,#e6308a);color:#fff;font-weight:600;cursor:pointer;flex-shrink:0;}' +
+            '.fp-scrim{position:absolute;inset:0;background:rgba(16,24,40,.5);display:flex;align-items:flex-end;z-index:10;}' +
+            '.fp-sheet{width:100%;background:var(--bg-card);border-radius:16px 16px 0 0;padding:18px 16px 16px;}' +
+            '.fp-sheet h2{margin:0;font-size:16px;font-weight:600;color:var(--txt-main);}' +
+            '.fp-sheet p{margin:4px 0 14px;font-size:13px;color:var(--txt-sub);}' +
+            '.fp-srow{display:flex;gap:8px;}' +
+            '.fp-srow button{flex:1;height:42px;border-radius:10px;font-weight:600;border:1px solid var(--bdr-input);background:var(--bg-card);color:var(--txt-main);cursor:pointer;}' +
+            '.fp-srow .del{background:#b42318;color:#fff;border-color:#b42318;}' +
             '</style>' +
-            '<div class="page-header" style="margin-bottom:10px;"><div style="display:flex;align-items:center;gap:8px;"><h1 class="page-title">Live Pod</h1><span class="voice-live-pill"><span class="voice-live-dot"></span>LIVE</span></div><span class="badge live">' + fmtTime(p.remainingSeconds) + '</span></div>' + bar +
-            '<div class="card voice-stage">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-                '<div style="min-width:0;"><div style="font-weight:800;font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(p.title) + '</div><div style="font-size:11.5px;color:var(--txt-sub);">' + p.participants.length + '/6</div></div>' +
-                '<button type="button" class="btn btn-sm ' + (p.quorumLocked ? 'btn-safe' : 'btn-primary') + '" style="height:28px;padding:0 10px;font-size:11.5px;flex-shrink:0;" onclick="window.flareApp.quorum(\\'' + esc(p.podId) + '\\')">' + (p.quorumLocked ? '+15m On' : '+15m') + '</button>' +
-              '</div>' +
-              '<div class="voice-stage-grid">' + seatHtml + '</div>' +
-              '<div class="voice-dock">' +
-                '<div style="display:flex;align-items:center;gap:6px;">' +
-                  '<button type="button" class="btn btn-sm ' + (vs.micOn ? 'btn-safe' : 'btn-primary') + '" style="height:34px;padding:0 12px;font-weight:700;" onclick="window.flareApp.toggleVoiceMic(\\'' + esc(p.podId) + '\\')">' +
-                    (vs.micOn ? IC.mic : IC.micOff) +
-                    '<span>' + (vs.connecting ? '...' : vs.micOn ? 'Mute' : 'Unmute') + '</span>' +
-                    (vs.micOn ? '<span class="voice-eq"><span></span><span></span><span></span></span>' : '') +
-                  '</button>' +
-                  '<button type="button" class="btn btn-sm btn-pill" style="height:34px;width:34px;padding:0;justify-content:center;" title="Audio" onclick="window.flareApp.toggleVoiceDeafen()">' + (vs.deafened ? IC.volOff : IC.vol) + '</button>' +
-                  '<button type="button" class="btn btn-sm btn-pill ' + (vs.handRaised ? 'btn-primary' : '') + '" style="height:34px;width:34px;padding:0;justify-content:center;" title="Raise Hand" onclick="window.flareApp.toggleRaiseHand()">' + IC.hand + '</button>' +
+            bar +
+            '<div class="fp-room">' +
+              '<header class="fp-hdr">' +
+                '<button type="button" class="fp-ib" aria-label="Back" onclick="window.flareApp.promptLeavePod()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>' +
+                '<div class="fp-ttl"><h1>' + esc(p.title) + '</h1><div class="fp-live"><span class="fp-dot" title="Live"></span><b>' + fmtTime(p.remainingSeconds) + '</b><span>' + p.participants.length + '/6</span><button type="button" class="fp-ext" onclick="window.flareApp.quorum(\\'' + esc(p.podId) + '\\')">' + (p.quorumLocked ? '+15m On' : '+15m') + '</button></div></div>' +
+                '<button type="button" class="fp-ib mic ' + (vs.micOn ? '' : 'muted') + '" aria-label="' + (vs.micOn ? 'Mute' : 'Unmute') + '" title="' + (vs.micOn ? 'Mute' : 'Unmute') + '" onclick="window.flareApp.toggleVoiceMic(\\'' + esc(p.podId) + '\\')">' + (vs.micOn ? IC.mic : IC.micOff) + '</button>' +
+                '<button type="button" class="fp-ib ' + (vs.deafened ? 'on' : '') + '" aria-label="Speaker" title="Speaker" onclick="window.flareApp.toggleVoiceDeafen()">' + (vs.deafened ? IC.volOff : IC.vol) + '</button>' +
+                '<button type="button" class="fp-ib leave" aria-label="Leave room" title="Leave" onclick="window.flareApp.promptLeavePod()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg></button>' +
+                '<div class="fp-bar"><i style="width:' + pctLeft + '%;"></i></div>' +
+              '</header>' +
+              '<div class="fp-seats">' + seatHtml + '</div>' +
+              '<section class="fp-chat" aria-label="Room chat">' +
+                '<div class="fp-chead">Room chat</div>' +
+                '<div class="fp-msgs">' +
+                  (p.messages.length === 0 ? '<div style="font-size:12.5px;color:var(--txt-muted);">No messages yet.</div>' : p.messages.map((m) => '<div class="fp-m' + (m.senderName === s.displayName ? ' me' : '') + '"><b>' + esc(m.senderName) + '</b><time>' + esc(m.sentAtLabel) + '</time><p>' + esc(m.text) + '</p></div>').join('')) +
                 '</div>' +
-                '<button type="button" class="btn btn-sm" style="height:34px;padding:0 10px;background:rgba(239,68,68,0.12);color:#EF4444;border:1px solid rgba(239,68,68,0.28);" onclick="window.flareApp.leavePod()">' + IC.phoneOff + '<span>Leave</span></button>' +
-              '</div>' +
-              '<div id="flareVoiceAudioMount" style="display:none;"></div>' +
-              '<div class="soft-box" style="padding:10px;">' +
-                '<div style="max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;margin-bottom:8px;">' +
-                  (p.messages.length === 0 ? '<div style="font-size:12px;color:var(--txt-muted);">No messages yet.</div>' : p.messages.map((m) => '<div style="background:var(--bg-card);padding:7px 10px;border-radius:10px;border:1px solid var(--bdr-input);"><div style="display:flex;justify-content:space-between;font-size:11px;"><strong>' + esc(m.senderName) + '</strong><span style="color:var(--txt-muted);">' + esc(m.sentAtLabel) + '</span></div><div style="font-size:13px;">' + esc(m.text) + '</div></div>').join('')) +
-                '</div>' +
-                '<form onsubmit="event.preventDefault();window.flareApp.sendMsg(\\'' + esc(p.podId) + '\\');" style="display:flex;gap:6px;"><input id="podMsgInput" class="input" style="height:36px;" placeholder="Message..." /><button type="submit" class="btn btn-primary" style="height:36px;padding:0 14px;">Send</button></form>' +
-              '</div>' +
+                '<form class="fp-cmp" onsubmit="event.preventDefault();window.flareApp.sendMsg(\\'' + esc(p.podId) + '\\');">' +
+                  '<button type="button" class="fp-ib hand ' + (vs.handRaised ? 'on' : '') + '" aria-label="Raise hand" title="Raise hand" onclick="window.flareApp.toggleRaiseHand()">' + IC.hand + '</button>' +
+                  '<input id="podMsgInput" placeholder="Message the room" autocomplete="off" />' +
+                  '<button type="submit" class="fp-send">Send</button>' +
+                '</form>' +
+              '</section>' +
+              (vs.showLeaveConfirm
+                ? '<div class="fp-scrim" onclick="if(event.target===this)window.flareApp.cancelLeavePod()"><div class="fp-sheet" role="dialog" aria-modal="true"><h2>Leave this room?</h2><p>You can rejoin while the room is live and seats are open.</p><div class="fp-srow"><button type="button" onclick="window.flareApp.cancelLeavePod()">Stay</button><button type="button" class="del" onclick="window.flareApp.leavePod()">Leave room</button></div></div></div>'
+                : '') +
             '</div>';
         }
 
@@ -2718,6 +2743,15 @@ export function renderWebDashboardHtml(
         toggleRaiseHand: () => {
           const vs = window.__flareVoice || (window.__flareVoice = { connected: false, connecting: false, micOn: false, deafened: false, handRaised: false, speakingIds: {}, localLevel: 0, statusText: 'Tap Unmute to join live voice' });
           vs.handRaised = !vs.handRaised;
+          render();
+        },
+        promptLeavePod: () => {
+          const vs = window.__flareVoice || (window.__flareVoice = { connected: false, connecting: false, micOn: false, deafened: false, handRaised: false, speakingIds: {}, localLevel: 0, showLeaveConfirm: false });
+          vs.showLeaveConfirm = true;
+          render();
+        },
+        cancelLeavePod: () => {
+          if (window.__flareVoice) window.__flareVoice.showLeaveConfirm = false;
           render();
         },
         leavePod: async () => {
