@@ -3,7 +3,7 @@
  * Minimal Light-First Standard UI — Concise Production Architecture (Zero Mock Data, Zero Emojis)
  */
 
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
@@ -669,6 +669,12 @@ export function renderWebDashboardHtml(
         flame: svg('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>', 15),
         comment: svg('<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>', 15),
         share: svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>', 15),
+        mic: svg('<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>', 16),
+        micOff: svg('<line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>', 16),
+        vol: svg('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>', 16),
+        volOff: svg('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>', 16),
+        hand: svg('<path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>', 15),
+        phoneOff: svg('<path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/>', 15),
         sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>', 15),
         moon: svg('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>', 15),
         user: svg('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'),
@@ -1605,25 +1611,85 @@ export function renderWebDashboardHtml(
 
         if (surf === 'pod-room') {
           const p = state.pod, pods = state.openPods || [];
-          const bar = pods.length ? '<div class="card"><div style="font-size:12.5px;font-weight:700;color:var(--txt-sub);margin-bottom:8px;">Open Pods</div><div style="display:flex;gap:6px;flex-wrap:wrap;">' + pods.map((op) => '<button type="button" class="btn btn-sm btn-pill ' + (op.podId === p.podId ? 'btn-primary' : '') + '" onclick="window.flareApp.joinPod(\\'' + esc(op.podId) + '\\')">' + esc(op.title) + ' (' + op.memberCount + '/6)</button>').join('') + '</div></div>' : '';
-          if (!p.podId) return '<div class="page-header"><h1 class="page-title">Live Pod</h1></div>' + bar + '<div class="card" style="text-align:center;padding:30px 20px;"><div style="font-weight:700;font-size:16px;margin-bottom:6px;">No active pod</div><p style="margin:0 0 14px;font-size:13.5px;color:var(--txt-sub);">Join an open pod or share a post on Home.</p><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.nav(\\'radar\\')"><span>Go to Home</span>' + IC.arrow + '</button></div>';
+          const vs = window.__flareVoice || { connected: false, connecting: false, micOn: false, deafened: false, handRaised: false, speakingIds: {}, localLevel: 0, statusText: 'Tap Unmute to join live voice' };
+          const bar = pods.length ? '<div class="card" style="padding:12px 14px;"><div style="font-size:12px;font-weight:700;color:var(--txt-sub);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.05em;">Open Voice Rooms</div><div style="display:flex;gap:6px;flex-wrap:wrap;">' + pods.map((op) => '<button type="button" class="btn btn-sm btn-pill ' + (op.podId === p.podId ? 'btn-primary' : '') + '" onclick="window.flareApp.joinPod(\\'' + esc(op.podId) + '\\')">' + IC.mic + '<span>' + esc(op.title) + ' (' + op.memberCount + '/6)</span></button>').join('') + '</div></div>' : '';
+          if (!p.podId) return '<div class="page-header"><h1 class="page-title">Live Pod</h1></div>' + bar + '<div class="card" style="text-align:center;padding:34px 20px;"><div style="width:54px;height:54px;border-radius:50%;margin:0 auto 12px;background:rgba(236,41,123,0.12);color:#EC297B;display:flex;align-items:center;justify-content:center;">' + IC.mic + '</div><div style="font-weight:700;font-size:16px;margin-bottom:6px;">No active voice pod</div><p style="margin:0 0 14px;font-size:13.5px;color:var(--txt-sub);">Join an open voice room above or tap Join Pod on any post on Home.</p><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.nav(\\'radar\\')"><span>Go to Home</span>' + IC.arrow + '</button></div>';
 
-          return '<div class="page-header"><h1 class="page-title">Live Pod</h1><span class="badge live">' + fmtTime(p.remainingSeconds) + ' left</span></div>' + bar +
-            '<div class="card">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;"><div><div style="font-weight:700;font-size:17px;">' + esc(p.title) + '</div><div style="font-size:12.5px;color:var(--txt-sub);">' + p.participants.length + '/6 joined</div></div>' +
-              '<button type="button" class="btn btn-sm ' + (p.quorumLocked ? 'btn-safe' : 'btn-primary') + '" onclick="window.flareApp.quorum(\\'' + esc(p.podId) + '\\')">' + (p.quorumLocked ? '+15m Active' : 'Extend +15m') + '</button></div>' +
-              '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:14px;">' +
-                p.participants.map((m) => {
-                  const me = m.userId === s.userId;
-                  return '<div class="soft-box" style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><div class="prof-link" onclick="window.flareApp.openProfile(\\'' + esc(m.handle) + '\\')" style="display:flex;align-items:center;gap:9px;min-width:0;">' + avatar(m.handle, true) + '<div style="min-width:0;"><div style="font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(m.displayName) + (me ? ' (You)' : '') + '</div><div style="font-size:11.5px;color:var(--txt-sub);">@' + esc(m.handle) + '</div></div></div>' +
-                    (!me ? '<button type="button" class="btn btn-sm btn-pill ' + (m.isMutualSpark ? 'btn-safe' : m.myResonateCast ? 'btn-primary' : '') + '" onclick="window.flareApp.resonate(\\'' + esc(p.podId) + '\\',\\'' + esc(m.userId) + '\\')">' + IC.spark + '<span>' + (m.isMutualSpark ? 'Matched' : m.myResonateCast ? 'Sent' : 'Spark') + '</span></button>' : '') + '</div>';
-                }).join('') +
+          const emptySlots = Math.max(0, 6 - p.participants.length);
+          const seatHtml = p.participants.map((m, idx) => {
+            const me = m.userId === s.userId;
+            const isSpeaking = Boolean((me && vs.micOn && vs.localLevel > 14) || (vs.speakingIds && vs.speakingIds[m.userId]));
+            const isLiveMic = me ? vs.micOn : Boolean(vs.connected);
+            return '<div class="voice-seat ' + (isSpeaking ? 'speaking' : '') + '">' +
+              '<div class="voice-av-wrap prof-link" onclick="window.flareApp.openProfile(\\'' + esc(m.handle) + '\\')">' +
+                '<div class="voice-ring"></div>' +
+                avatar(m.handle, true) +
+                '<span class="voice-mic-dot ' + (isLiveMic ? 'on' : 'off') + '">' + (isLiveMic ? IC.mic : IC.micOff) + '</span>' +
+                (me && vs.handRaised ? '<span class="voice-hand-dot">' + IC.hand + '</span>' : '') +
               '</div>' +
-              '<div class="soft-box">' +
-                '<div style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">' +
-                  (p.messages.length === 0 ? '<div style="font-size:13px;color:var(--txt-muted);">Say hello to the pod.</div>' : p.messages.map((m) => '<div style="background:var(--bg-card);padding:9px 12px;border-radius:12px;border:1px solid var(--bdr-input);"><div style="display:flex;justify-content:space-between;font-size:11.5px;"><strong>' + esc(m.senderName) + '</strong><span style="color:var(--txt-muted);">' + esc(m.sentAtLabel) + '</span></div><div style="font-size:13.5px;">' + esc(m.text) + '</div></div>').join('')) +
+              '<div class="voice-seat-name">' + esc(m.displayName) + (me ? ' (You)' : '') + '</div>' +
+              '<div class="voice-seat-sub">' + (idx === 0 ? 'Host • ' : '') + '@' + esc(m.handle) + '</div>' +
+              (!me ? '<button type="button" class="btn btn-sm btn-pill ' + (m.isMutualSpark ? 'btn-safe' : m.myResonateCast ? 'btn-primary' : '') + '" style="margin-top:6px;height:26px;font-size:11px;padding:0 10px;" onclick="window.flareApp.resonate(\\'' + esc(p.podId) + '\\',\\'' + esc(m.userId) + '\\')">' + IC.spark + '<span>' + (m.isMutualSpark ? 'Matched' : m.myResonateCast ? 'Sent' : 'Spark') + '</span></button>' : '<span style="margin-top:6px;font-size:11px;font-weight:700;color:' + (vs.micOn ? '#10B981' : 'var(--txt-muted)') + ';">' + (vs.micOn ? 'Speaking Live' : 'Mic Muted') + '</span>') +
+            '</div>';
+          }).join('') + Array.from({ length: emptySlots }).map(() =>
+            '<div class="voice-seat empty"><div class="voice-empty-circle">+</div><div class="voice-seat-sub">Open Seat</div></div>'
+          ).join('');
+
+          return '<style>' +
+            '.voice-stage{position:relative;overflow:hidden;border:1px solid rgba(236,41,123,0.22);background:radial-gradient(circle at top right,rgba(236,41,123,0.10),transparent 52%),var(--bg-card);}' +
+            '.voice-live-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(16,185,129,0.14);color:#10B981;font-size:11px;font-weight:800;letter-spacing:0.04em;}' +
+            '.voice-live-dot{width:7px;height:7px;border-radius:50%;background:#10B981;animation:vpulse 1.4s infinite;}' +
+            '@keyframes vpulse{0%,100%{transform:scale(1);opacity:1;}50%{transform:scale(1.45);opacity:0.45;}}' +
+            '.voice-stage-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0;}' +
+            '@media(max-width:560px){.voice-stage-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}' +
+            '.voice-seat{display:flex;flex-direction:column;align-items:center;text-align:center;padding:14px 8px;border-radius:16px;background:var(--bg-soft);border:1px solid var(--bdr-input);transition:border-color .18s,box-shadow .18s;}' +
+            '.voice-seat.speaking{border-color:#10B981;box-shadow:0 0 0 3px rgba(16,185,129,0.18);}' +
+            '.voice-seat.empty{justify-content:center;border-style:dashed;opacity:0.55;min-height:132px;}' +
+            '.voice-empty-circle{width:54px;height:54px;border-radius:50%;border:2px dashed var(--bdr-input);display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--txt-muted);margin-bottom:6px;}' +
+            '.voice-av-wrap{position:relative;width:62px;height:62px;display:flex;align-items:center;justify-content:center;margin-bottom:8px;}' +
+            '.voice-av-wrap .avatar{width:58px!important;height:58px!important;font-size:18px!important;}' +
+            '.voice-ring{position:absolute;inset:-4px;border-radius:50%;border:2.5px solid transparent;pointer-events:none;transition:all .15s;}' +
+            '.voice-seat.speaking .voice-ring{border-color:#10B981;box-shadow:0 0 16px rgba(16,185,129,0.55);animation:vpulse 1s infinite;}' +
+            '.voice-mic-dot{position:absolute;right:-2px;bottom:-2px;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg-card);}' +
+            '.voice-mic-dot svg{width:12px;height:12px;}' +
+            '.voice-mic-dot.on{background:#10B981;color:#fff;}' +
+            '.voice-mic-dot.off{background:#64748B;color:#fff;}' +
+            '.voice-hand-dot{position:absolute;left:-4px;top:-4px;width:24px;height:24px;border-radius:50%;background:#F59E0B;color:#fff;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg-card);}' +
+            '.voice-hand-dot svg{width:12px;height:12px;}' +
+            '.voice-seat-name{font-weight:700;font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+            '.voice-seat-sub{font-size:11.5px;color:var(--txt-sub);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+            '.voice-dock{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:12px 14px;border-radius:16px;background:var(--bg-soft);border:1px solid var(--bdr-input);margin-bottom:14px;}' +
+            '.voice-eq{display:inline-flex;align-items:center;gap:2px;height:14px;margin-left:2px;}' +
+            '.voice-eq span{width:3px;border-radius:2px;background:currentColor;animation:veq .65s ease-in-out infinite alternate;}' +
+            '.voice-eq span:nth-child(2){animation-delay:.18s;}.voice-eq span:nth-child(3){animation-delay:.34s;}' +
+            '@keyframes veq{0%{height:4px;}100%{height:14px;}}' +
+            '</style>' +
+            '<div class="page-header"><div style="display:flex;align-items:center;gap:10px;"><h1 class="page-title">Live Pod</h1><span class="voice-live-pill"><span class="voice-live-dot"></span>LIVE AUDIO</span></div><span class="badge live">' + fmtTime(p.remainingSeconds) + ' left</span></div>' + bar +
+            '<div class="card voice-stage">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">' +
+                '<div><div style="font-weight:800;font-size:18px;">' + esc(p.title) + '</div><div style="font-size:12.5px;color:var(--txt-sub);">' + p.participants.length + '/6 in voice room • ' + esc(vs.statusText) + '</div></div>' +
+                '<button type="button" class="btn btn-sm ' + (p.quorumLocked ? 'btn-safe' : 'btn-primary') + '" onclick="window.flareApp.quorum(\\'' + esc(p.podId) + '\\')">' + (p.quorumLocked ? '+15m Active' : 'Extend +15m') + '</button>' +
+              '</div>' +
+              '<div class="voice-stage-grid">' + seatHtml + '</div>' +
+              '<div class="voice-dock">' +
+                '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                  '<button type="button" class="btn btn-sm ' + (vs.micOn ? 'btn-safe' : 'btn-primary') + '" style="height:40px;padding:0 16px;font-weight:700;" onclick="window.flareApp.toggleVoiceMic(\\'' + esc(p.podId) + '\\')">' +
+                    (vs.micOn ? IC.mic : IC.micOff) +
+                    '<span>' + (vs.connecting ? 'Connecting...' : vs.micOn ? 'Mic Live (Mute)' : 'Unmute & Speak') + '</span>' +
+                    (vs.micOn ? '<span class="voice-eq"><span></span><span></span><span></span></span>' : '') +
+                  '</button>' +
+                  '<button type="button" class="btn btn-sm btn-pill" style="height:38px;" onclick="window.flareApp.toggleVoiceDeafen()">' + (vs.deafened ? IC.volOff : IC.vol) + '<span>' + (vs.deafened ? 'Audio Off' : 'Audio On') + '</span></button>' +
+                  '<button type="button" class="btn btn-sm btn-pill ' + (vs.handRaised ? 'btn-primary' : '') + '" style="height:38px;" onclick="window.flareApp.toggleRaiseHand()">' + IC.hand + '<span>' + (vs.handRaised ? 'Hand Up' : 'Raise Hand') + '</span></button>' +
                 '</div>' +
-                '<form onsubmit="event.preventDefault();window.flareApp.sendMsg(\\'' + esc(p.podId) + '\\');" style="display:flex;gap:8px;"><input id="podMsgInput" class="input" placeholder="Message..." /><button type="submit" class="btn btn-primary" style="height:41px;padding:0 18px;">Send</button></form>' +
+                '<button type="button" class="btn btn-sm" style="height:38px;background:rgba(239,68,68,0.12);color:#EF4444;border:1px solid rgba(239,68,68,0.28);" onclick="window.flareApp.leavePod()">' + IC.phoneOff + '<span>Leave</span></button>' +
+              '</div>' +
+              '<div id="flareVoiceAudioMount" style="display:none;"></div>' +
+              '<div class="soft-box">' +
+                '<div style="font-size:12px;font-weight:700;color:var(--txt-sub);margin-bottom:8px;">Room Chat (' + p.messages.length + ')</div>' +
+                '<div style="max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">' +
+                  (p.messages.length === 0 ? '<div style="font-size:13px;color:var(--txt-muted);">Say hello to the voice room.</div>' : p.messages.map((m) => '<div style="background:var(--bg-card);padding:9px 12px;border-radius:12px;border:1px solid var(--bdr-input);"><div style="display:flex;justify-content:space-between;font-size:11.5px;"><strong>' + esc(m.senderName) + '</strong><span style="color:var(--txt-muted);">' + esc(m.sentAtLabel) + '</span></div><div style="font-size:13.5px;">' + esc(m.text) + '</div></div>').join('')) +
+                '</div>' +
+                '<form onsubmit="event.preventDefault();window.flareApp.sendMsg(\\'' + esc(p.podId) + '\\');" style="display:flex;gap:8px;"><input id="podMsgInput" class="input" placeholder="Send a message to the room..." /><button type="submit" class="btn btn-primary" style="height:41px;padding:0 18px;">Send</button></form>' +
               '</div>' +
             '</div>';
         }
@@ -2493,7 +2559,16 @@ export function renderWebDashboardHtml(
           composerDraft = ''; pasteFlag = false; keystrokes = []; recAudioUrl = null; recAudioDur = 0; camImgUrl = null; composerMode = 'LIVE_KEYSTROKE';
           await sync('Flare posted');
         }),
-        joinPod: act(async (podId) => { await api('POST', '/api/pod/join', { podId }); await sync('Joined pod'); }),
+        joinPod: act(async (podId) => {
+          stopStreams();
+          window.__desiredSurface = 'pod-room';
+          if (state) {
+            state.activeSurface = 'pod-room';
+            render();
+          }
+          await api('POST', '/api/pod/join', { podId });
+          await sync('Joined Live Voice Pod');
+        }),
         togglePostFlare: act(async (capsuleId) => {
           const res = await api('POST', '/api/posts/' + encodeURIComponent(capsuleId) + '/flare', {});
           const caps = (state && state.radar && state.radar.capsules) || [];
@@ -2543,6 +2618,124 @@ export function renderWebDashboardHtml(
         quorum: act(async (podId) => { await api('POST', '/api/pod/quorum-hold', { podId }); await sync('Extended +15m'); }),
         sendMsg: act(async (podId) => { const text = val('podMsgInput').trim(); if (!text) return; await api('POST', '/api/pod/message', { podId, text }); await sync(); }),
         resonate: act(async (podId, targetUserId) => { const r = await api('POST', '/api/pod/resonate', { podId, targetUserId }); await sync(r.isMutualSpark ? 'Matched! Added to Close Circle.' : 'Spark sent privately'); }),
+        toggleVoiceMic: act(async (podId) => {
+          const vs = window.__flareVoice || (window.__flareVoice = { connected: false, connecting: false, micOn: false, deafened: false, handRaised: false, speakingIds: {}, localLevel: 0, statusText: 'Tap Unmute to join live voice', room: null, stream: null, meterTimer: null, audioCtx: null, podId: null });
+          if (vs.micOn) {
+            vs.micOn = false;
+            vs.localLevel = 0;
+            vs.statusText = vs.connected ? 'Connected • Mic muted' : 'Mic muted';
+            try { if (vs.room) await vs.room.localParticipant.setMicrophoneEnabled(false); } catch {}
+            try { if (vs.stream) vs.stream.getAudioTracks().forEach((t) => { t.enabled = false; }); } catch {}
+            render();
+            return;
+          }
+          vs.connecting = true;
+          vs.statusText = 'Connecting microphone...';
+          render();
+          try {
+            if (!vs.stream) {
+              vs.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+            } else {
+              vs.stream.getAudioTracks().forEach((t) => { t.enabled = true; });
+            }
+            if (!vs.audioCtx) {
+              const AC = window.AudioContext || window.webkitAudioContext;
+              if (AC) {
+                vs.audioCtx = new AC();
+                const src = vs.audioCtx.createMediaStreamSource(vs.stream);
+                const analyser = vs.audioCtx.createAnalyser();
+                analyser.fftSize = 256;
+                src.connect(analyser);
+                const dataArr = new Uint8Array(analyser.frequencyBinCount);
+                if (vs.meterTimer) clearInterval(vs.meterTimer);
+                vs.meterTimer = setInterval(() => {
+                  if (!vs.micOn) return;
+                  analyser.getByteFrequencyData(dataArr);
+                  let sum = 0;
+                  for (let i = 0; i < dataArr.length; i++) sum += dataArr[i];
+                  const avg = sum / dataArr.length;
+                  const wasSpeaking = vs.localLevel > 14;
+                  const nowSpeaking = avg > 14;
+                  vs.localLevel = avg;
+                  if (wasSpeaking !== nowSpeaking && state && state.activeSurface === 'pod-room') render();
+                }, 180);
+              }
+            }
+            const vt = await api('POST', '/api/pod/voice-token', { podId });
+            if (vt && vt.configured && vt.url && vt.token) {
+              if (!window.LivekitClient) {
+                await new Promise((resolve, reject) => {
+                  const sc = document.createElement('script');
+                  sc.src = '/auth/lk-client.js';
+                  sc.onload = resolve;
+                  sc.onerror = reject;
+                  document.head.appendChild(sc);
+                });
+              }
+              if (window.LivekitClient) {
+                if (vs.room && vs.podId !== podId) {
+                  try { await vs.room.disconnect(); } catch {}
+                  vs.room = null;
+                }
+                if (!vs.room) {
+                  const room = new window.LivekitClient.Room({ adaptiveStream: true, dynacast: true });
+                  room.on(window.LivekitClient.RoomEvent.TrackSubscribed, (track) => {
+                    if (track.kind === 'audio') {
+                      const el = track.attach();
+                      el.muted = Boolean(vs.deafened);
+                      el.setAttribute('data-flare-voice', '1');
+                      document.body.appendChild(el);
+                    }
+                  });
+                  room.on(window.LivekitClient.RoomEvent.ActiveSpeakersChanged, (speakers) => {
+                    const map = {};
+                    (speakers || []).forEach((sp) => { if (sp && sp.identity) map[sp.identity] = true; });
+                    vs.speakingIds = map;
+                    if (state && state.activeSurface === 'pod-room') render();
+                  });
+                  await room.connect(vt.url, vt.token);
+                  vs.room = room;
+                  vs.podId = podId;
+                  vs.connected = true;
+                }
+                await vs.room.localParticipant.setMicrophoneEnabled(true);
+              }
+            }
+            vs.micOn = true;
+            vs.connecting = false;
+            vs.statusText = vs.connected ? 'Live Audio Connected' : 'Mic Live';
+            toast('Microphone is live', 'ok');
+          } catch (err) {
+            vs.connecting = false;
+            vs.micOn = false;
+            vs.statusText = 'Microphone permission required';
+            toast('Allow microphone access to speak in Live Pod', 'err');
+          }
+          render();
+        }),
+        toggleVoiceDeafen: () => {
+          const vs = window.__flareVoice || (window.__flareVoice = { connected: false, connecting: false, micOn: false, deafened: false, handRaised: false, speakingIds: {}, localLevel: 0, statusText: 'Tap Unmute to join live voice' });
+          vs.deafened = !vs.deafened;
+          document.querySelectorAll('audio[data-flare-voice="1"]').forEach((el) => { el.muted = vs.deafened; });
+          render();
+        },
+        toggleRaiseHand: () => {
+          const vs = window.__flareVoice || (window.__flareVoice = { connected: false, connecting: false, micOn: false, deafened: false, handRaised: false, speakingIds: {}, localLevel: 0, statusText: 'Tap Unmute to join live voice' });
+          vs.handRaised = !vs.handRaised;
+          render();
+        },
+        leavePod: async () => {
+          const vs = window.__flareVoice;
+          if (vs) {
+            try { if (vs.room) await vs.room.disconnect(); } catch {}
+            try { if (vs.stream) vs.stream.getTracks().forEach((t) => t.stop()); } catch {}
+            try { if (vs.meterTimer) clearInterval(vs.meterTimer); } catch {}
+            try { if (vs.audioCtx) await vs.audioCtx.close(); } catch {}
+            document.querySelectorAll('audio[data-flare-voice="1"]').forEach((el) => el.remove());
+            window.__flareVoice = null;
+          }
+          window.flareApp.nav('radar');
+        },
         syncMusic: act(async () => {
           const trackTitle = val('syncTrackTitle'), myIsrc = val('syncIsrcInput') || trackTitle, myOffsetSec = Number(val('syncOffsetInput', 0));
           const r = await api('POST', '/api/sync/evaluate', { trackTitle, myIsrc, myOffsetSec });
@@ -2770,12 +2963,17 @@ export function renderWebDashboardHtml(
         openNotif: act(async (notificationId, actionKind, targetVal) => {
           await api('POST', '/api/notifications/read', { notificationId });
           if (actionKind === 'pod' && targetVal) {
+            window.__desiredSurface = 'pod-room';
+            if (state) { state.activeSurface = 'pod-room'; render(); }
             await api('POST', '/api/pod/join', { podId: targetVal });
-            await sync('Joined pod');
+            await sync('Joined Live Voice Pod');
           } else if (actionKind === 'profile' && targetVal) {
             await window.flareApp.openProfile(targetVal);
           } else {
-            await api('POST', '/api/navigate', { surfaceId: targetVal || 'radar' });
+            const dest = targetVal || 'radar';
+            window.__desiredSurface = dest;
+            if (state) { state.activeSurface = dest; render(); }
+            await api('POST', '/api/navigate', { surfaceId: dest });
             await sync();
           }
         }),
@@ -3226,9 +3424,39 @@ function readJsonBody(req: IncomingMessage, maxBytes = 16 * 1024 * 1024): Promis
   });
 }
 
+let cachedLkClientJs: string | null = null;
+function mintLiveKitJwt(userId: string, displayName: string, roomName: string): { configured: boolean; url: string; token: string; room: string; identity: string; displayName: string } {
+  const url = (process.env['LIVEKIT_URL'] ?? process.env['LIVEKIT_WS_URL'] ?? '').trim();
+  const apiKey = (process.env['LIVEKIT_API_KEY'] ?? '').trim();
+  const apiSecret = (process.env['LIVEKIT_API_SECRET'] ?? '').trim();
+  if (!url || !apiKey || !apiSecret) {
+    return { configured: false, url: '', token: '', room: roomName, identity: userId, displayName };
+  }
+  const b64u = (obj: unknown) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64u({ alg: 'HS256', typ: 'JWT' });
+  const payload = b64u({
+    iss: apiKey,
+    sub: userId,
+    name: displayName,
+    iat: now,
+    nbf: now - 5,
+    exp: now + 3600,
+    video: {
+      roomJoin: true,
+      room: roomName,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+    },
+  });
+  const sig = createHmac('sha256', apiSecret).update(`${header}.${payload}`).digest('base64url');
+  return { configured: true, url, token: `${header}.${payload}.${sig}`, room: roomName, identity: userId, displayName };
+}
+
 export const WEB_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'content-security-policy':
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://res.cloudinary.com data: blob:; media-src 'self' https://res.cloudinary.com data: blob:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://api.cloudinary.com ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://res.cloudinary.com data: blob:; media-src 'self' https://res.cloudinary.com data: blob:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://api.cloudinary.com https://*.livekit.cloud ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'x-xss-protection': '1; mode=block',
@@ -4389,6 +4617,25 @@ export function createFlareWebServer(
         return;
       }
 
+      if (req.method === 'GET' && url === '/auth/lk-client.js') {
+        try {
+          if (!cachedLkClientJs) {
+            const lkRes = await fetch('https://cdn.jsdelivr.net/npm/livekit-client@2.5.9/dist/livekit-client.umd.min.js');
+            if (!lkRes.ok) return sendJson(res, 502, { error: 'Voice engine unavailable.' });
+            cachedLkClientJs = await lkRes.text();
+          }
+          res.writeHead(200, {
+            ...WEB_SECURITY_HEADERS,
+            'content-type': 'application/javascript; charset=utf-8',
+            'cache-control': 'public, max-age=86400',
+          });
+          res.end(cachedLkClientJs);
+          return;
+        } catch {
+          return sendJson(res, 502, { error: 'Voice engine unavailable.' });
+        }
+      }
+
       if (req.method === 'GET' && url === '/auth/google-mobile') {
         const apiKey = process.env['FIREBASE_WEB_API_KEY']?.trim() || '';
         const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'flareapps.vercel.app').split(',')[0]?.trim() || 'flareapps.vercel.app';
@@ -4951,6 +5198,11 @@ function sanitizeClientError(err: unknown, fallback = 'Something went wrong. Ple
           return sendJson(res, 200, { ...created, isCuriosityUnlocked: true });
         }
         if (url === '/api/pod/join') return sendJson(res, 200, await db.joinPod(sess, String(body['podId'] ?? '')));
+        if (url === '/api/pod/voice-token') {
+          const podId = String(body['podId'] || sess.activePodId || '').trim();
+          if (!podId) return sendJson(res, 400, { error: 'Pod ID is required.' });
+          return sendJson(res, 200, mintLiveKitJwt(sess.user.userId, sess.user.displayName, podId));
+        }
         if (url === '/api/pod/quorum-hold') return sendJson(res, 200, await db.holdPodQuorum(sess, String(body['podId'] || sess.activePodId || '')));
         if (url === '/api/pod/message') return sendJson(res, 200, await db.sendPodMessage(sess, String(body['podId'] || sess.activePodId || ''), String(body['text'] ?? '')));
         if (url === '/api/pod/resonate') return sendJson(res, 200, await db.castPodResonate(sess, String(body['podId'] || sess.activePodId || ''), String(body['targetUserId'] ?? '')));

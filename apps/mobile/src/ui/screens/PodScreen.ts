@@ -7,7 +7,8 @@
  * - Pod chat stream with kinematics verification
  */
 
-import { View, Text, TouchableOpacity, ScrollView } from '../elements.js';
+import { View, Text, TouchableOpacity, ScrollView, Icon } from '../elements.js';
+import { IC } from '../icons.js';
 import type { FlareUiNode, MobileAppState, MobileAppActions } from '../types.js';
 
 export function renderMobilePodScreen(
@@ -70,8 +71,8 @@ export function renderMobilePodScreen(
             },
           },
           Text(
-            { style: { color: '#059669', fontSize: 11, fontWeight: '700' } },
-            'Live'
+            { style: { color: '#059669', fontSize: 11, fontWeight: '800' } },
+            'LIVE AUDIO'
           )
         )
       ),
@@ -80,43 +81,108 @@ export function renderMobilePodScreen(
           testId: 'pod_session_timer',
           style: { fontSize: 12.5, color: subColor, marginBottom: 14 },
         },
-        '45m Ephemeral Session - Binary Quorum Active'
+        `${membersCount}/6 in Voice Room • 45m Live Audio Session`
       ),
-      // Campfire Spatial Seating Visualizer
+      // 6-Seat Voice Room Stage Grid
       View(
         {
           testId: 'pod_seating_visualizer',
           style: {
-            height: 180,
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 10,
+            padding: 12,
             borderRadius: 16,
             backgroundColor: isNight ? '#171C2A' : '#F4F5FA',
-            alignItems: 'center',
-            justifyContent: 'center',
-            position: 'relative',
+            justifyContent: 'space-between',
           },
         },
-        // Central Quorum Fire Orb
-        View(
+        ...[0, 1, 2, 3, 4, 5].map((idx) => {
+          const occupied = idx < Math.min(6, Math.max(1, membersCount));
+          const isMe = idx === 0;
+          return View(
+            {
+              key: `seat_${idx}`,
+              style: {
+                width: '30%',
+                alignItems: 'center',
+                paddingVertical: 10,
+                paddingHorizontal: 6,
+                borderRadius: 14,
+                backgroundColor: occupied ? cardBg : 'transparent',
+                borderWidth: 1,
+                borderStyle: occupied ? 'solid' : 'dashed',
+                borderColor: isMe ? '#10B981' : bdrColor,
+              },
+            },
+            View(
+              {
+                style: {
+                  width: 48,
+                  height: 48,
+                  borderRadius: 24,
+                  backgroundColor: occupied ? (isMe ? '#EC297B' : '#3B82F6') : 'transparent',
+                  borderWidth: occupied ? 2 : 1,
+                  borderColor: isMe ? '#10B981' : bdrColor,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: 6,
+                },
+              },
+              occupied
+                ? Icon({ name: IC.MIC, size: 18, color: '#FFFFFF' })
+                : Text({ style: { fontSize: 18, color: subColor } }, '+')
+            ),
+            Text(
+              { style: { fontSize: 11, fontWeight: '700', color: occupied ? txtColor : subColor } },
+              occupied ? (isMe ? 'You (Host)' : `Speaker ${idx + 1}`) : 'Open Seat'
+            )
+          );
+        })
+      ),
+      // Voice Room Control Dock
+      View(
+        {
+          testId: 'pod_voice_dock',
+          style: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            marginTop: 12,
+          },
+        },
+        TouchableOpacity(
           {
-            testId: 'pod_quorum_orb',
+            testId: 'pod_mic_btn',
+            onPress: () => actions.showToast?.('Live Voice Microphone Enabled', false),
             style: {
-              width: 64,
-              height: 64,
-              borderRadius: 32,
-              backgroundColor: '#EC297B',
+              flex: 1,
+              flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'center',
-              shadowColor: '#EC297B',
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.5,
-              shadowRadius: 16,
-              elevation: 8,
+              gap: 6,
+              height: 40,
+              borderRadius: 999,
+              backgroundColor: '#10B981',
             },
           },
-          Text(
-            { style: { color: '#FFF', fontSize: 11, fontWeight: '800' } },
-            'HOLD'
-          )
+          Icon({ name: IC.MIC, size: 15, color: '#FFFFFF' }),
+          Text({ style: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' } }, 'Unmute & Speak')
+        ),
+        TouchableOpacity(
+          {
+            testId: 'pod_leave_btn',
+            onPress: () => actions.navigate?.('radar'),
+            style: {
+              paddingHorizontal: 14,
+              height: 40,
+              borderRadius: 999,
+              backgroundColor: isNight ? 'rgba(239,68,68,0.18)' : '#FEE2E2',
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          },
+          Text({ style: { color: '#EF4444', fontSize: 12, fontWeight: '700' } }, 'Leave')
         )
       )
     ),
