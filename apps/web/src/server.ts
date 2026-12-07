@@ -373,8 +373,9 @@ export function renderWebDashboardHtml(
       transform: translateY(-50%) translateX(0);
     }
 
-    .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 10px; }
-    .page-title { margin: 0; font-family: var(--font-display); font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+    .page-header { display: flex; align-items: center; justify-content: flex-end; margin-bottom: 10px; gap: 10px; }
+    .page-header:not(:has(> :not(.page-title))) { display: none; }
+    .page-title { display: none !important; }
     .right-sidebar { position: sticky; top: 18px; flex: 0 0 292px; width: 292px; display: flex; flex-direction: column; gap: 14px; }
 
     .card { background: var(--bg-card); border: 1px solid var(--bdr-card); border-radius: 20px; padding: 18px 20px; margin-bottom: 14px; box-shadow: var(--shadow); }
