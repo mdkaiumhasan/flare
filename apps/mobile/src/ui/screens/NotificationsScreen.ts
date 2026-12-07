@@ -126,17 +126,21 @@ export function renderMobileNotificationsScreen(
               overflow: 'hidden',
             },
           },
-          ...filtered.map((n, idx) =>
-            TouchableOpacity(
+          ...filtered.map((n, idx) => {
+            const raw = n as unknown as Record<string, unknown>;
+            const podId = typeof raw['targetPodId'] === 'string' ? raw['targetPodId'] : null;
+            const surface = typeof raw['targetSurface'] === 'string' ? raw['targetSurface'] : null;
+            const timeLabel = typeof raw['createdLabel'] === 'string' ? raw['createdLabel'] : 'Now';
+            return TouchableOpacity(
               {
                 key: n.notificationId,
                 testId: `notif_row_${n.notificationId}`,
                 onPress: () => {
-                  actions.markNotificationRead?.(n.notificationId);
-                  if (n.targetPodId) {
-                    actions.joinPod?.(n.targetPodId);
-                  } else if (n.targetSurface && n.targetSurface !== 'notifications') {
-                    actions.navigate?.(n.targetSurface);
+                  void actions.markNotificationsRead?.(n.notificationId);
+                  if (podId) {
+                    actions.joinPod?.(podId);
+                  } else if (surface && surface !== 'notifications') {
+                    actions.navigate?.(surface as 'radar');
                   } else {
                     actions.navigate?.('radar');
                   }
@@ -184,7 +188,7 @@ export function renderMobileNotificationsScreen(
                     { style: { flexDirection: 'row', alignItems: 'center', gap: 6 } },
                     Text(
                       { style: { fontSize: 11, color: subColor } },
-                      n.createdLabel || 'Now'
+                      timeLabel
                     ),
                     !n.isRead
                       ? View({ style: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#EC297B' } })
@@ -196,8 +200,8 @@ export function renderMobileNotificationsScreen(
                   n.body
                 )
               )
-            )
-          )
+            );
+          })
         )
   );
 }
