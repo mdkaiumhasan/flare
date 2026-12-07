@@ -72,7 +72,7 @@ export function renderMobilePodScreen(
           },
           Text(
             { style: { color: '#059669', fontSize: 11, fontWeight: '800' } },
-            'LIVE AUDIO'
+            'LIVE'
           )
         )
       ),
@@ -81,7 +81,7 @@ export function renderMobilePodScreen(
           testId: 'pod_session_timer',
           style: { fontSize: 12.5, color: subColor, marginBottom: 14 },
         },
-        `${membersCount}/6 in Voice Room • 45m Live Audio Session`
+        `${membersCount}/6`
       ),
       // 6-Seat Voice Room Stage Grid
       View(
@@ -135,7 +135,7 @@ export function renderMobilePodScreen(
             ),
             Text(
               { style: { fontSize: 11, fontWeight: '700', color: occupied ? txtColor : subColor } },
-              occupied ? (isMe ? 'You (Host)' : `Speaker ${idx + 1}`) : 'Open Seat'
+              occupied ? (isMe ? 'You' : `User ${idx + 1}`) : ''
             )
           );
         })
@@ -167,7 +167,7 @@ export function renderMobilePodScreen(
             },
           },
           Icon({ name: IC.MIC, size: 15, color: '#FFFFFF' }),
-          Text({ style: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' } }, 'Unmute & Speak')
+          Text({ style: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' } }, 'Unmute')
         ),
         TouchableOpacity(
           {
