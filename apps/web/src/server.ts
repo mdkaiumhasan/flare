@@ -1614,7 +1614,7 @@ export function renderWebDashboardHtml(
           const p = state.pod, pods = state.openPods || [];
           const vs = window.__flareVoice || { connected: false, connecting: false, micOn: false, deafened: false, handRaised: false, speakingIds: {}, localLevel: 0, showLeaveConfirm: false };
           const bar = pods.length > 1 ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">' + pods.map((op) => '<button type="button" class="btn btn-sm btn-pill ' + (op.podId === p.podId ? 'btn-primary' : '') + '" onclick="window.flareApp.joinPod(\\'' + esc(op.podId) + '\\')">' + esc(op.title) + ' (' + op.memberCount + '/6)</button>').join('') + '</div>' : '';
-          if (!p.podId) return '<div class="page-header"><h1 class="page-title">Live Pod</h1></div>' + bar + '<div class="card" style="text-align:center;padding:24px 16px;"><div style="font-weight:600;font-size:15px;margin-bottom:8px;">No active pod</div><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.nav(\\'radar\\')"><span>Home</span>' + IC.arrow + '</button></div>';
+          if (!p.podId) return bar + '<div style="min-height:calc(100vh - 180px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;"><div style="font-weight:600;font-size:15px;color:var(--txt-sub);">No active pod</div><button type="button" class="btn btn-primary btn-sm" onclick="window.flareApp.nav(\\'radar\\')"><span>Home</span>' + IC.arrow + '</button></div>';
 
           const seatColors = ['#6b5bd6', '#475467', '#ec297b', '#0ea5e9', '#10b981', '#f59e0b'];
           const emptySlots = Math.max(0, 6 - p.participants.length);
