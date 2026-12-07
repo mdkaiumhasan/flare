@@ -1778,32 +1778,7 @@ export function renderWebDashboardHtml(
           const previewCover = isMe && editCoverDraft !== undefined ? editCoverDraft : p.coverPhotoDataUrl;
           const coverStyle = previewCover ? 'background-image:url(' + esc(previewCover) + ');' : '';
 
-          const searchBar = '<div class="card" style="padding:12px 14px;margin-bottom:14px;">' +
-            '<form onsubmit="event.preventDefault();window.flareApp.searchPeople();" style="display:flex;gap:8px;align-items:center;">' +
-              '<div class="field-wrap" style="flex:1;"><span class="field-icon-l">' + IC.search + '</span><input id="profDirInput" class="input has-l" style="height:38px;" placeholder="Find people by @username, name, work, university, or city..." value="' + esc(dirQuery) + '" /></div>' +
-              '<button type="submit" class="btn btn-primary btn-sm" style="height:38px;padding:0 15px;">Search</button>' +
-              (dirResults !== null ? '<button type="button" class="btn btn-sm btn-pill" style="height:38px;" onclick="window.flareApp.clearSearch()">Close</button>' : '') +
-            '</form>' +
-            (dirResults !== null
-              ? '<div style="margin-top:10px;border-top:1px solid var(--bdr-input);padding-top:10px;display:flex;flex-direction:column;gap:8px;">' +
-                  (dirResults.length === 0
-                    ? '<div style="font-size:13px;color:var(--txt-sub);text-align:center;padding:6px 0;">No matching members found.</div>'
-                    : dirResults.map((u) =>
-                        '<div class="soft-box prof-link" onclick="window.flareApp.openProfile(\\'' + esc(u.handle) + '\\')" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;">' +
-                          '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
-                            avatar(u.handle, false, u.avatarDataUrl) +
-                            '<div style="min-width:0;">' +
-                              '<div style="font-weight:700;font-size:13.5px;">' + esc(u.displayName) + ' <span style="font-weight:500;color:var(--txt-sub);font-size:12px;">@' + esc(u.handle) + '</span>' + (u.campusDomain ? ' <span class="badge edu">' + esc(u.campusDomain) + '</span>' : '') + '</div>' +
-                              '<div style="font-size:12px;color:var(--txt-sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(u.headline || (u.jobTitle && u.workplace ? u.jobTitle + ' at ' + u.workplace : u.workplace || u.education || u.cityLabel)) + '</div>' +
-                            '</div>' +
-                          '</div>' +
-                          '<span class="btn btn-sm btn-pill">View</span>' +
-                        '</div>'
-                      ).join('')
-                  ) +
-                '</div>'
-              : '') +
-          '</div>';
+          const searchBar = '';
 
           const introRows = [];
           if (p.jobTitle || p.workplace) {
