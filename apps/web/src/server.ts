@@ -1242,12 +1242,14 @@ export function renderWebDashboardHtml(
             near.map((u) => '<div class="story-item prof-link" onclick="window.flareApp.openProfile(\\'' + esc(u.handle) + '\\')"><div class="story-ring"><div class="story-ring-in">' + avatar(u.handle, false, u.avatarDataUrl) + '</div></div><span class="story-name">' + esc(u.displayName) + '</span></div>').join('') +
           '</div>';
 
-          const feed = r.capsules.length === 0
+          const focusedId = window.__focusedCapsuleId || null;
+          const visibleCapsules = focusedId ? r.capsules.filter((c) => c.capsuleId === focusedId) : r.capsules;
+          const feed = visibleCapsules.length === 0
             ? '<div class="card" style="text-align:center;padding:30px 20px;">' +
-                '<div style="font-family:var(--font-display);font-size:16px;font-weight:700;margin-bottom:4px;">No live posts nearby</div>' +
-                '<p style="margin:0;font-size:13.5px;color:var(--txt-sub);">Share a moment above to open the first pod in ' + esc(s.cityLabel || 'your area') + '.</p>' +
+                '<div style="font-family:var(--font-display);font-size:16px;font-weight:700;margin-bottom:4px;">' + (focusedId ? 'Post not found' : 'No live posts nearby') + '</div>' +
+                '<p style="margin:0;font-size:13.5px;color:var(--txt-sub);">' + (focusedId ? 'This post may have expired or been removed.' : 'Share a moment above to open the first pod in ' + esc(s.cityLabel || 'your area') + '.') + '</p>' +
               '</div>'
-            : r.capsules.map((c) => {
+            : visibleCapsules.map((c) => {
                 const mine = c.authorUserId === s.userId, open = Boolean(c.isUnlockedForViewer);
                 return '<article class="card">' +
                   '<div class="post-header"><div class="post-author prof-link" onclick="window.flareApp.openProfile(\\'' + esc(c.authorHandle) + '\\')">' + avatar(c.authorHandle || c.authorDisplayName, false, c.authorAvatarDataUrl) +
@@ -1283,6 +1285,9 @@ export function renderWebDashboardHtml(
                   '</article>';
               }).join('');
 
+          if (focusedId) {
+            return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;"><button type="button" class="btn btn-sm btn-pill" onclick="window.flareApp.clearFocusedPost()">' + '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg><span>Back</span></button></div>' + feed;
+          }
           return '<div class="page-header"><h1 class="page-title">Home</h1>' +
             '<div class="seg-track"><button type="button" class="seg-btn ' + (!r.campusRingActive ? 'active' : '') + '" style="height:31px;font-size:12px;padding:0 12px;" onclick="if(' + r.campusRingActive + ')window.flareApp.toggleCampus()">Everyone</button><button type="button" class="seg-btn ' + (r.campusRingActive ? 'active' : '') + '" style="height:31px;font-size:12px;padding:0 12px;" onclick="if(!' + r.campusRingActive + ')window.flareApp.toggleCampus()">Campus</button></div></div>' +
             stories + renderComposer() + feed;
@@ -1583,8 +1588,8 @@ export function renderWebDashboardHtml(
                   (notifFilter === 'unread' ? 'All caught up' : 'No notifications yet') +
                 '</div>'
               : '<div class="nf-list">' + list.map((n) => {
-                  const actionKind = n.targetPodId ? 'pod' : (n.targetSurface && n.targetSurface !== 'notifications' ? 'surface' : (n.actorHandle ? 'profile' : 'surface'));
-                  const targetVal = n.targetPodId ? n.targetPodId : (actionKind === 'profile' ? n.actorHandle : (n.targetSurface || 'radar'));
+                  const actionKind = n.targetCapsuleId ? 'post' : (n.targetPodId ? 'pod' : (n.targetSurface && n.targetSurface !== 'notifications' ? 'surface' : (n.actorHandle ? 'profile' : 'surface')));
+                  const targetVal = n.targetCapsuleId ? n.targetCapsuleId : (n.targetPodId ? n.targetPodId : (actionKind === 'profile' ? n.actorHandle : (n.targetSurface || 'radar')));
                   return '<div class="nf-row ' + (n.isRead ? '' : 'unread') + '" onclick="window.flareApp.openNotif(\\'' + esc(n.notificationId) + '\\',\\'' + actionKind + '\\',\\'' + esc(targetVal) + '\\')">' +
                     (n.actorHandle ? avatar(n.actorHandle, false, n.actorAvatarDataUrl) : '<div class="notif-ico-wrap">' + kindIcon(n.kind) + '</div>') +
                     '<div style="flex:1;min-width:0;">' +
@@ -2504,12 +2509,17 @@ export function renderWebDashboardHtml(
         }),
         nav: (surfaceId) => {
           stopStreams();
+          window.__focusedCapsuleId = null;
           window.__desiredSurface = surfaceId;
           if (state) {
             state.activeSurface = surfaceId;
             render();
           }
           api('POST', '/api/navigate', { surfaceId }).catch(() => {});
+        },
+        clearFocusedPost: () => {
+          window.__focusedCapsuleId = null;
+          render();
         },
         setMode: (m) => { stopStreams(); composerMode = m; render(); },
         setAud: (v) => { composerAudience = v; },
@@ -2991,8 +3001,20 @@ export function renderWebDashboardHtml(
           await sync('Cleared read notifications');
         }),
         openNotif: act(async (notificationId, actionKind, targetVal) => {
-          await api('POST', '/api/notifications/read', { notificationId });
-          if (actionKind === 'pod' && targetVal) {
+          api('POST', '/api/notifications/read', { notificationId }).catch(() => {});
+          if (actionKind === 'post' && targetVal) {
+            window.__focusedCapsuleId = targetVal;
+            window.__openCommentsId = targetVal;
+            window.__desiredSurface = 'radar';
+            if (state) { state.activeSurface = 'radar'; render(); }
+            api('POST', '/api/navigate', { surfaceId: 'radar' }).catch(() => {});
+            try {
+              const res = await api('GET', '/api/posts/' + encodeURIComponent(targetVal) + '/comments');
+              window.__commentsCache = window.__commentsCache || {};
+              window.__commentsCache[targetVal] = res.comments || [];
+              render();
+            } catch {}
+          } else if (actionKind === 'pod' && targetVal) {
             window.__desiredSurface = 'pod-room';
             if (state) { state.activeSurface = 'pod-room'; render(); }
             await api('POST', '/api/pod/join', { podId: targetVal });
